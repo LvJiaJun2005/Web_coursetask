@@ -36,7 +36,7 @@ test('real backend: session, user CRUD, role replacement, disable, grants and lo
   await page.getByLabel('我确认执行上述变更').check()
   await page.getByRole('button', { name: '提交操作' }).click()
   await expect(row).toContainText('验收人员')
-  const other = await page.context().browser()!.newPage()
+  const other = await page.context().browser()!.newPage({ baseURL: 'http://127.0.0.1:5173' })
   try {
     await login(other, 'ci-browser-user', password)
     await expect(other).toHaveURL(/\/acceptor$/)
