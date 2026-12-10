@@ -47,5 +47,6 @@ workbook("invalid.xlsx",[row("D22 blocked valid"),row("D22 outside area",region=
 workbook("stale.xlsx",[row("D22 stale category")])
 workbook("revoked.xlsx",[row("D22 revoked region")])
 workbook("formula.xlsx",[row("D22 formula")],formula=True)
+workbook("rollback.xlsx",[row("D22 rollback first"),row("D22 rollback second")])
 workbook("browser.xlsx",[row("D22 browser facility")])
 (directory/"plain.xlsx").write_text("not a workbook",encoding="utf-8")

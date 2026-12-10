@@ -182,6 +182,31 @@ test('real backend: facility import authorization, validation, idempotency and b
     expect(denied.preview[0].issues.map((i:{code:string})=>i.code)).toContain('REGION_UNAVAILABLE')
     await noFacilities(page,'D22 revoked region')
 
+    // Ordinary relational constraint failure on row two of a valid batch.
+    // This fixture exists only in the throwaway CI database, not application code.
+    if(process.env.GITHUB_ACTIONS!=='true'||process.env.DB_HOST!=='localhost'||process.env.DB_NAME!=='campus_ops_db')
+      throw new Error('Disposable CI database required for rollback fixture.')
+    const rollback=(await json(await upload(page,file('rollback.xlsx'),'d22-rollback-upload'),201)).data.id as number
+    expect((await json(await write(page,'/api/facility-imports/'+rollback+'/validation','POST'))).batch.status).toBe('READY')
+    const dbFixture=(statement:string)=>execFileSync('docker',['compose','exec','-T','db','psql','-X','-v','ON_ERROR_STOP=1','-U','postgres','-d','campus_ops_db','-c',statement],{cwd:resolve('..')})
+    dbFixture("ALTER TABLE app.facilities ADD CONSTRAINT ci_import_second_row CHECK (name <> 'D22 rollback second')")
+    const rollbackBody=confirmation(1,'CI ordinary constraint rollback')
+    try{
+      expect((await commit(page,rollback,rollbackBody,'d22-rollback-commit')).status()).toBe(409)
+      await noFacilities(page,'D22 rollback')
+      const failed=await json(await page.request.get('/api/facility-imports/'+rollback))
+      expect(failed.batch.status).toBe('READY')
+      expect(failed.batch.successCount).toBe(0)
+      expect(failed.results).toHaveLength(0)
+    }finally{
+      dbFixture('ALTER TABLE app.facilities DROP CONSTRAINT ci_import_second_row')
+    }
+    const retried=await json(await commit(page,rollback,rollbackBody,'d22-rollback-commit'))
+    expect(retried.batch.successCount).toBe(2)
+    expect(retried.results).toHaveLength(2)
+    expect((await json(await commit(page,rollback,rollbackBody,'d22-rollback-commit'))).results).toEqual(retried.results)
+    expect((await json(await page.request.get('/api/facilities?view=management&q=D22%20rollback'))).total).toBe(2)
+
     // The actual Vue page uses the same upload/validation/commit endpoints.
     await page.getByRole('link',{name:'批量导入'}).click()
     await expect(page.getByRole('heading',{name:'设施档案批量导入'})).toBeVisible()
@@ -193,7 +218,7 @@ test('real backend: facility import authorization, validation, idempotency and b
     await expect(page.getByRole('heading',{name:/批次 #\d+ · 待校验/})).toBeVisible()
     await page.getByRole('button',{name:'执行预校验'}).click()
     await expect(page.getByRole('heading',{name:/批次 #\d+ · 待确认/})).toBeVisible()
-    await expect(page.getByText('D22 browser facility',{exact:true})).toBeVisible()
+    await expect(page.locator('strong').filter({hasText:/^D22 browser facility$/})).toBeVisible()
     await page.getByLabel('导入原因').fill('CI browser import')
     await page.getByLabel('我已核对并接受全部非阻断警告').check()
     await page.getByLabel('我确认提交本批次并新增设施档案').check()
