@@ -224,6 +224,64 @@ jobs:
             http://localhost:8080/api/admin/region-grants)"
           test "$TECH_ACCESS" = "403"
 
+          USER_CREATE_STATUS="$(curl -sS -o /tmp/created-user.json -w '%{http_code}' \
+            -c /tmp/cookies.txt -b /tmp/cookies.txt \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
+            -d "{\"username\":\"ci-managed-tech\",\"displayName\":\"CI Managed Technician\",\"password\":\"ManagedUser-2026-Strong!\",\"roleCode\":\"TECHNICIAN\",\"regionIds\":[$REGION_ID]}" \
+            http://localhost:8080/api/users)"
+          test "$USER_CREATE_STATUS" = "201"
+          MANAGED_USER_ID="$(jq -r '.data.id' /tmp/created-user.json)"
+          grep -q '"roleCode":"TECHNICIAN"' /tmp/created-user.json
+
+          curl -fsS -c /tmp/cookies.txt -b /tmp/cookies.txt \
+            "http://localhost:8080/api/users?regionId=$REGION_ID" >/tmp/user-list.json
+          grep -q 'ci-managed-tech' /tmp/user-list.json
+
+          PATCH_STATUS="$(curl -sS -o /tmp/user-updated.json -D /tmp/user-update.headers -w '%{http_code}' \
+            -c /tmp/cookies.txt -b /tmp/cookies.txt -X PATCH \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" -H 'If-Match: "0"' \
+            -d '{"displayName":"CI Technician Updated"}' \
+            "http://localhost:8080/api/users/$MANAGED_USER_ID")"
+          test "$PATCH_STATUS" = "200"
+          grep -qi '^ETag: "1"' /tmp/user-update.headers
+
+          VERSION_CONFLICT_STATUS="$(curl -sS -o /tmp/user-conflict.json -w '%{http_code}' \
+            -c /tmp/cookies.txt -b /tmp/cookies.txt -X PATCH \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" -H 'If-Match: "0"' \
+            -d '{"displayName":"stale write"}' \
+            "http://localhost:8080/api/users/$MANAGED_USER_ID")"
+          test "$VERSION_CONFLICT_STATUS" = "409"
+
+          curl -fsS -c /tmp/managed-cookies.txt -b /tmp/managed-cookies.txt \
+            http://localhost:8080/api/auth/csrf >/tmp/managed-csrf.json
+          MANAGED_CSRF="$(awk '$6=="XSRF-TOKEN" {print $7}' /tmp/managed-cookies.txt | tail -n1)"
+          MANAGED_LOGIN="$(curl -sS -o /tmp/managed-login.json -w '%{http_code}' \
+            -c /tmp/managed-cookies.txt -b /tmp/managed-cookies.txt \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $MANAGED_CSRF" \
+            -d '{"username":"ci-managed-tech","password":"ManagedUser-2026-Strong!"}' \
+            http://localhost:8080/api/auth/login)"
+          test "$MANAGED_LOGIN" = "200"
+
+          ROLE_CHANGE_STATUS="$(curl -sS -o /tmp/role-change.json -w '%{http_code}' \
+            -c /tmp/cookies.txt -b /tmp/cookies.txt \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
+            -d "{\"newRoleCode\":\"ACCEPTOR\",\"reason\":\"CI single-role replacement test\",\"confirmed\":true,\"regionIds\":[$REGION_ID]}" \
+            "http://localhost:8080/api/users/$MANAGED_USER_ID/role-changes")"
+          test "$ROLE_CHANGE_STATUS" = "200"
+          grep -q '"roleCode":"ACCEPTOR"' /tmp/role-change.json
+
+          curl -fsS -c /tmp/managed-cookies.txt -b /tmp/managed-cookies.txt \
+            http://localhost:8080/api/auth/session >/tmp/managed-session-revoked.json
+          grep -q '"authenticated":false' /tmp/managed-session-revoked.json
+
+          STATUS_CHANGE="$(curl -sS -o /tmp/user-disabled.json -w '%{http_code}' \
+            -c /tmp/cookies.txt -b /tmp/cookies.txt \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
+            -d '{"status":"DISABLED","reason":"CI account disable test","confirmed":true}' \
+            "http://localhost:8080/api/users/$MANAGED_USER_ID/status-changes")"
+          test "$STATUS_CHANGE" = "200"
+          grep -q '"status":"DISABLED"' /tmp/user-disabled.json
+
           LOGOUT_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' \
             -c /tmp/cookies.txt -b /tmp/cookies.txt -X POST \
             -H "X-XSRF-TOKEN: $CSRF_TOKEN" http://localhost:8080/api/auth/logout)"

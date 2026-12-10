@@ -53,6 +53,25 @@ public class RegionAuthorizationService {
   return Boolean.TRUE.equals(allowed);
  }
 
+
+ public List<Long> accessibleRegionIds(long userId){
+  if(isCampusAdministrator(userId)){
+   return jdbcTemplate.query("SELECT id FROM app.regions WHERE status='ACTIVE' ORDER BY id",
+    (rs,rowNum)->rs.getLong(1));
+  }
+  return jdbcTemplate.query("""
+   WITH RECURSIVE scope_regions(id) AS (
+    SELECT region_id FROM app.region_grants WHERE grantee_admin_user_id=? AND scope_type='REGION'
+     AND revoked_at IS NULL AND valid_from<=CURRENT_TIMESTAMP
+     AND (valid_to IS NULL OR valid_to>CURRENT_TIMESTAMP)
+    UNION
+    SELECT child.id FROM app.regions child JOIN scope_regions parent ON child.parent_id=parent.id
+     WHERE child.status='ACTIVE'
+   )
+   SELECT id FROM scope_regions ORDER BY id
+   """,(rs,rowNum)->rs.getLong(1),userId);
+ }
+
  public Set<String> effectivePermissions(long userId){
   List<String> codes=jdbcTemplate.query("""
    SELECT DISTINCT unnest(g.permission_codes) AS permission_code FROM app.region_grants g

@@ -1,6 +1,8 @@
 package com.webcoursetask.platform.common.api;
 
 import com.webcoursetask.platform.auth.RegionAuthorizationService;
+import com.webcoursetask.platform.users.UserManagementService;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -21,13 +23,43 @@ public class ApiExceptionHandler {
     }
 
     @ExceptionHandler(RegionAuthorizationService.RegionAccessDeniedException.class)
-    public ResponseEntity<Map<String, Object>> accessDenied(RegionAuthorizationService.RegionAccessDeniedException ex) {
+    public ResponseEntity<Map<String, Object>> regionAccessDenied() {
         return response(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "The requested action is not permitted.");
     }
 
     @ExceptionHandler(RegionAuthorizationService.RegionGrantConflictException.class)
     public ResponseEntity<Map<String, Object>> grantConflict() {
         return response(HttpStatus.CONFLICT, "STATE_CONFLICT", "The grant is already active or has been revoked.");
+    }
+
+    @ExceptionHandler(UserManagementService.UserScopeDeniedException.class)
+    public ResponseEntity<Map<String, Object>> userScopeDenied() {
+        return response(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "The requested user is unavailable.");
+    }
+
+    @ExceptionHandler(UserManagementService.UserNotFoundException.class)
+    public ResponseEntity<Map<String, Object>> userNotFound() {
+        return response(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND", "The requested user was not found.");
+    }
+
+    @ExceptionHandler(UserManagementService.UserAccessDeniedException.class)
+    public ResponseEntity<Map<String, Object>> userAccessDenied() {
+        return response(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "The requested action is not permitted.");
+    }
+
+    @ExceptionHandler(UserManagementService.UserVersionConflictException.class)
+    public ResponseEntity<Map<String, Object>> userVersionConflict() {
+        return response(HttpStatus.CONFLICT, "VERSION_CONFLICT", "The user record has changed. Reload and retry.");
+    }
+
+    @ExceptionHandler(UserManagementService.PreconditionRequiredException.class)
+    public ResponseEntity<Map<String, Object>> preconditionRequired() {
+        return response(HttpStatus.PRECONDITION_REQUIRED, "PRECONDITION_REQUIRED", "If-Match is required.");
+    }
+
+    @ExceptionHandler(DuplicateKeyException.class)
+    public ResponseEntity<Map<String, Object>> duplicateKey() {
+        return response(HttpStatus.CONFLICT, "STATE_CONFLICT", "A username, email or phone number is already in use.");
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
