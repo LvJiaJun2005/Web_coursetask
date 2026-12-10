@@ -8,8 +8,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.List;
 
 @Component
 public class BootstrapAdminRunner implements ApplicationRunner {
@@ -55,6 +55,14 @@ public class BootstrapAdminRunner implements ApplicationRunner {
                 username
         );
         if (existing != null && existing > 0) {
+            String existingRole = jdbcTemplate.queryForObject("""
+                    SELECT r.role_code
+                    FROM app.sys_user u JOIN app.sys_role r ON r.id = u.role_id
+                    WHERE LOWER(u.username) = LOWER(?)
+                    """, String.class, username);
+            if (!"BUSINESS_ADMIN".equals(existingRole)) {
+                throw new IllegalStateException("Bootstrap username already belongs to a non-administrator account.");
+            }
             return;
         }
 
@@ -89,7 +97,7 @@ public class BootstrapAdminRunner implements ApplicationRunner {
                 """,
                 userId,
                 rootRegionId,
-                Instant.now(),
+                Timestamp.from(Instant.now()),
                 "One-time bootstrap root region grant"
         );
 
