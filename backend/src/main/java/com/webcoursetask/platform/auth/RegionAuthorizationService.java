@@ -15,186 +15,223 @@ import java.util.Set;
 
 @Service
 public class RegionAuthorizationService {
- private final JdbcTemplate jdbcTemplate;
- public RegionAuthorizationService(JdbcTemplate jdbcTemplate){this.jdbcTemplate=jdbcTemplate;}
+    private final JdbcTemplate jdbc;
+    public RegionAuthorizationService(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
- public boolean hasPermission(long userId,String permissionCode){
-  Boolean allowed=jdbcTemplate.query("""
-   SELECT EXISTS(SELECT 1 FROM app.region_grants g
-    WHERE g.grantee_admin_user_id=? AND g.revoked_at IS NULL
-     AND g.valid_from<=CURRENT_TIMESTAMP AND (g.valid_to IS NULL OR g.valid_to>CURRENT_TIMESTAMP)
-     AND ('*'=ANY(g.permission_codes) OR ?=ANY(g.permission_codes)))
-   """,rs->rs.next()&&rs.getBoolean(1),userId,permissionCode);
-  return Boolean.TRUE.equals(allowed);
- }
+    private boolean exists(String sql, Object... args) {
+        return Boolean.TRUE.equals(jdbc.query(sql, rs -> rs.next() && rs.getBoolean(1), args));
+    }
 
- public boolean isCampusAdministrator(long userId){
-  Boolean allowed=jdbcTemplate.query("""
-   SELECT EXISTS(SELECT 1 FROM app.region_grants WHERE grantee_admin_user_id=?
-    AND scope_type='CAMPUS' AND revoked_at IS NULL
-    AND valid_from<=CURRENT_TIMESTAMP AND (valid_to IS NULL OR valid_to>CURRENT_TIMESTAMP))
-   """,rs->rs.next()&&rs.getBoolean(1),userId);
-  return Boolean.TRUE.equals(allowed);
- }
+    // Serializes identity/authorization mutations, including revocation and account changes.
+    // Call inside the same transaction before checking the actor and object.
+    public void lockIdentityWrites() { jdbc.execute("SELECT pg_advisory_xact_lock(2026121101)"); }
 
- public boolean canAccessRegion(long userId,long regionId){
-  Boolean allowed=jdbcTemplate.query("""
-   WITH RECURSIVE granted_regions(id) AS (
-    SELECT region_id FROM app.region_grants WHERE grantee_admin_user_id=? AND scope_type='REGION'
-     AND revoked_at IS NULL AND valid_from<=CURRENT_TIMESTAMP AND (valid_to IS NULL OR valid_to>CURRENT_TIMESTAMP)
-    UNION
-    SELECT child.id FROM app.regions child JOIN granted_regions parent ON child.parent_id=parent.id
-     WHERE child.status='ACTIVE'
-   )
-   SELECT EXISTS(SELECT 1 FROM app.region_grants WHERE grantee_admin_user_id=? AND scope_type='CAMPUS'
-      AND revoked_at IS NULL AND valid_from<=CURRENT_TIMESTAMP AND (valid_to IS NULL OR valid_to>CURRENT_TIMESTAMP)
-    ) OR EXISTS(SELECT 1 FROM granted_regions WHERE id=?)
-   """,rs->rs.next()&&rs.getBoolean(1),userId,userId,regionId);
-  return Boolean.TRUE.equals(allowed);
- }
+    public void assertCurrentActor(AppUserPrincipal actor) {
+        if (!exists("""
+            SELECT EXISTS(SELECT 1 FROM app.users
+            WHERE id=? AND status='ACTIVE' AND role_code=? AND credential_version=?)
+            """, actor.id(), actor.roleCode().name(), actor.credentialVersion())) {
+            throw new RegionAccessDeniedException("The account authority has changed.");
+        }
+    }
 
+    public boolean hasPermission(long userId, String permission) {
+        return exists("""
+            SELECT EXISTS(SELECT 1 FROM app.effective_region_permissions
+            WHERE user_id=? AND permission_code=?)
+            """, userId, permission);
+    }
 
- public List<Long> accessibleRegionIds(long userId){
-  if(isCampusAdministrator(userId)){
-   return jdbcTemplate.query("SELECT id FROM app.regions WHERE status='ACTIVE' ORDER BY id",
-    (rs,rowNum)->rs.getLong(1));
-  }
-  return jdbcTemplate.query("""
-   WITH RECURSIVE scope_regions(id) AS (
-    SELECT region_id FROM app.region_grants WHERE grantee_admin_user_id=? AND scope_type='REGION'
-     AND revoked_at IS NULL AND valid_from<=CURRENT_TIMESTAMP
-     AND (valid_to IS NULL OR valid_to>CURRENT_TIMESTAMP)
-    UNION
-    SELECT child.id FROM app.regions child JOIN scope_regions parent ON child.parent_id=parent.id
-     WHERE child.status='ACTIVE'
-   )
-   SELECT id FROM scope_regions ORDER BY id
-   """,(rs,rowNum)->rs.getLong(1),userId);
- }
+    public boolean hasCampusPermission(long userId, String permission) {
+        return exists("""
+            SELECT EXISTS(SELECT 1 FROM app.effective_region_permissions
+            WHERE user_id=? AND permission_code=? AND region_id IS NULL)
+            """, userId, permission);
+    }
 
- public Set<String> effectivePermissions(long userId){
-  List<String> codes=jdbcTemplate.query("""
-   SELECT DISTINCT unnest(g.permission_codes) AS permission_code FROM app.region_grants g
-   WHERE g.grantee_admin_user_id=? AND g.revoked_at IS NULL
-    AND g.valid_from<=CURRENT_TIMESTAMP AND (g.valid_to IS NULL OR g.valid_to>CURRENT_TIMESTAMP)
-   """,(rs,rowNum)->rs.getString("permission_code"),userId);
-  if(codes.contains("*")) return new LinkedHashSet<>(jdbcTemplate.query(
-   "SELECT permission_code FROM app.permissions ORDER BY permission_code",(rs,rowNum)->rs.getString(1)));
-  return new LinkedHashSet<>(codes);
- }
+    public boolean canAccessRegion(long userId, long regionId, String permission) {
+        return exists("""
+            SELECT EXISTS(
+              SELECT 1 FROM app.effective_region_permissions p
+              JOIN app.active_region_ancestry r ON p.region_id IS NULL OR p.region_id=r.ancestor_id
+              WHERE p.user_id=? AND p.permission_code=? AND r.region_id=?
+            )
+            """, userId, permission, regionId);
+    }
 
- public boolean isValidRegion(long regionId){
-  Boolean exists=jdbcTemplate.query("SELECT EXISTS(SELECT 1 FROM app.regions WHERE id=? AND status='ACTIVE')",
-   rs->rs.next()&&rs.getBoolean(1),regionId);
-  return Boolean.TRUE.equals(exists);
- }
+    public List<Long> accessibleRegionIds(long userId, String permission) {
+        return jdbc.query("""
+            SELECT DISTINCT r.region_id FROM app.effective_region_permissions p
+            JOIN app.active_region_ancestry r ON p.region_id IS NULL OR p.region_id=r.ancestor_id
+            WHERE p.user_id=? AND p.permission_code=? ORDER BY r.region_id
+            """, (rs, row) -> rs.getLong(1), userId, permission);
+    }
 
- public List<RegionGrantView> listVisibleGrants(long userId){
-  return jdbcTemplate.query("""
-   WITH RECURSIVE granted_regions(id) AS (
-    SELECT region_id FROM app.region_grants WHERE grantee_admin_user_id=? AND scope_type='REGION'
-     AND revoked_at IS NULL AND valid_from<=CURRENT_TIMESTAMP AND (valid_to IS NULL OR valid_to>CURRENT_TIMESTAMP)
-    UNION
-    SELECT child.id FROM app.regions child JOIN granted_regions parent ON child.parent_id=parent.id WHERE child.status='ACTIVE'
-   )
-   SELECT g.id,g.grantor_admin_user_id,g.grantee_admin_user_id,g.region_id,r.region_code,r.region_name,
-    g.permission_codes,g.valid_from,g.valid_to,g.revoked_at,g.reason,g.created_at
-   FROM app.region_grants g LEFT JOIN app.regions r ON r.id=g.region_id
-   WHERE g.grantor_admin_user_id=?
-    OR EXISTS(SELECT 1 FROM granted_regions WHERE id=g.region_id)
-    OR EXISTS(SELECT 1 FROM app.region_grants campus WHERE campus.grantee_admin_user_id=?
-      AND campus.scope_type='CAMPUS' AND campus.revoked_at IS NULL
-      AND campus.valid_from<=CURRENT_TIMESTAMP AND (campus.valid_to IS NULL OR campus.valid_to>CURRENT_TIMESTAMP))
-   ORDER BY g.created_at DESC
-   """,this::mapGrant,userId,userId,userId);
- }
+    public boolean isBootstrapAdmin(long userId) {
+        return exists("""
+            SELECT EXISTS(SELECT 1 FROM app.region_grants
+            WHERE grantee_admin_user_id=? AND is_bootstrap_grant AND scope_type='CAMPUS')
+            """, userId);
+    }
 
- @Transactional
- public RegionGrantView createGrant(long grantorId,long granteeAdminId,long regionId,Instant validFrom,
-  Instant validTo,List<String> requestedPermissionCodes,String reason){
-  if(!hasPermission(grantorId,"REGION_GRANT_CREATE"))
-   throw new RegionAccessDeniedException("REGION_GRANT_CREATE permission is required.");
-  if(!canAccessRegion(grantorId,regionId)) throw new RegionScopeDeniedException();
-  if(!isValidRegion(regionId)) throw new RegionNotFoundException();
-  Boolean targetIsAdmin=jdbcTemplate.query("""
-   SELECT EXISTS(SELECT 1 FROM app.users WHERE id=? AND role_code='BUSINESS_ADMIN' AND status='ACTIVE')
-   """,rs->rs.next()&&rs.getBoolean(1),granteeAdminId);
-  if(!Boolean.TRUE.equals(targetIsAdmin)||grantorId==granteeAdminId)
-   throw new RegionAccessDeniedException("Target must be another active business administrator.");
-  if(validTo!=null&&!validTo.isAfter(validFrom)) throw new IllegalArgumentException("validTo must be later than validFrom.");
-  Set<String> delegable=effectivePermissions(grantorId);
-  Set<String> selected=requestedPermissionCodes==null||requestedPermissionCodes.isEmpty()
-   ?delegable:new LinkedHashSet<>(requestedPermissionCodes);
-  if(selected.isEmpty()||!delegable.containsAll(selected))
-   throw new RegionAccessDeniedException("A grant cannot contain permissions the grantor does not possess.");
-  Boolean overlap=jdbcTemplate.query("""
-   SELECT EXISTS(SELECT 1 FROM app.region_grants
-    WHERE grantor_admin_user_id=? AND grantee_admin_user_id=? AND region_id=? AND revoked_at IS NULL
-     AND (valid_to IS NULL OR valid_to>?)
-     AND (?::timestamptz IS NULL OR valid_from<?::timestamptz))
-   """,rs->rs.next()&&rs.getBoolean(1),grantorId,granteeAdminId,regionId,
-    Timestamp.from(validFrom),validTo==null?null:Timestamp.from(validTo),validTo==null?null:Timestamp.from(validTo));
-  if(Boolean.TRUE.equals(overlap)) throw new RegionGrantConflictException();
-  String[] permissions=selected.toArray(String[]::new);
-  jdbcTemplate.update("""
-   INSERT INTO app.region_grants(grantor_admin_user_id,grantee_admin_user_id,region_id,permission_codes,valid_from,valid_to,reason,scope_type)
-   VALUES(?,?,?,?,?,?,?,'REGION')
-   """,grantorId,granteeAdminId,regionId,permissions,Timestamp.from(validFrom),
-    validTo==null?null:Timestamp.from(validTo),reason.trim());
-  Long id=jdbcTemplate.queryForObject("SELECT currval(pg_get_serial_sequence('app.region_grants','id'))",Long.class);
-  jdbcTemplate.update("""
-   INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-   VALUES(?,'REGION_GRANT_CREATE','REGION_GRANT',?,'SUCCESS',
-    jsonb_build_object('granteeAdminUserId',?,'regionId',?,'permissionCount',?))
-   """,grantorId,id.toString(),granteeAdminId,regionId,permissions.length);
-  return findGrant(id);
- }
+    public boolean isValidRegion(long regionId) {
+        return exists("SELECT EXISTS(SELECT 1 FROM app.active_region_ancestry WHERE region_id=?)", regionId);
+    }
 
- @Transactional
- public RegionGrantView revokeGrant(long actorId,long grantId,String reason){
-  if(!hasPermission(actorId,"REGION_GRANT_REVOKE"))
-   throw new RegionAccessDeniedException("REGION_GRANT_REVOKE permission is required.");
-  RegionGrantView grant=findGrant(grantId);
-  if(grant.revokedAt()!=null) throw new RegionGrantConflictException();
-  if(grant.grantorAdminUserId()!=actorId&&(grant.regionId()==null||!canAccessRegion(actorId,grant.regionId())))
-   throw new RegionScopeDeniedException();
-  jdbcTemplate.update("""
-   UPDATE app.region_grants SET revoked_at=CURRENT_TIMESTAMP,reason=reason||E'\\nRevocation: '||?
-   WHERE id=? AND revoked_at IS NULL
-   """,reason.trim(),grantId);
-  jdbcTemplate.update("""
-   INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-   VALUES(?,'REGION_GRANT_REVOKE','REGION_GRANT',?,'SUCCESS',
-    jsonb_build_object('granteeAdminUserId',?,'regionId',?,'reason',?))
-   """,actorId,Long.toString(grantId),grant.granteeAdminUserId(),grant.regionId(),reason.trim());
-  return findGrant(grantId);
- }
+    private static final String GRANT_SELECT = """
+        SELECT g.id,g.grantor_admin_user_id,g.grantee_admin_user_id,g.region_id,
+          r.region_code,r.region_name,g.permission_codes,g.valid_from,g.valid_to,
+          g.revoked_at,g.reason,g.created_at,g.revocation_reason,
+          EXISTS(SELECT 1 FROM app.effective_region_permissions p WHERE p.grant_id=g.id) AS effective
+        FROM app.region_grants g LEFT JOIN app.regions r ON r.id=g.region_id
+        """;
 
- private RegionGrantView findGrant(long id){
-  return jdbcTemplate.query("""
-   SELECT g.id,g.grantor_admin_user_id,g.grantee_admin_user_id,g.region_id,r.region_code,r.region_name,
-    g.permission_codes,g.valid_from,g.valid_to,g.revoked_at,g.reason,g.created_at
-   FROM app.region_grants g LEFT JOIN app.regions r ON r.id=g.region_id WHERE g.id=?
-   """,rs->{if(!rs.next())throw new RegionNotFoundException();return mapGrant(rs,0);},id);
- }
+    public List<RegionGrantView> listVisibleGrants(long userId) {
+        if (!hasPermission(userId,"REGION_GRANT_READ")) throw new RegionAccessDeniedException("Read permission required.");
+        return jdbc.query(GRANT_SELECT + """
+            WHERE EXISTS(SELECT 1 FROM app.effective_region_permissions p
+               WHERE p.user_id=? AND p.permission_code='REGION_GRANT_READ'
+               AND (p.region_id IS NULL OR EXISTS(
+                 SELECT 1 FROM app.active_region_ancestry a
+                 WHERE a.region_id=g.region_id AND a.ancestor_id=p.region_id)))
+            ORDER BY g.created_at DESC,g.id DESC
+            """, this::mapGrant, userId);
+    }
 
- private RegionGrantView mapGrant(ResultSet rs,int rowNum)throws SQLException{
-  Array array=rs.getArray("permission_codes");List<String> permissions=new ArrayList<>();
-  if(array!=null) for(Object value:(Object[])array.getArray()) permissions.add(value.toString());
-  return new RegionGrantView(rs.getLong("id"),rs.getLong("grantor_admin_user_id"),
-   rs.getLong("grantee_admin_user_id"),rs.getObject("region_id")==null?null:rs.getLong("region_id"),
-   rs.getString("region_code"),rs.getString("region_name"),permissions,
-   rs.getTimestamp("valid_from").toInstant(),
-   rs.getTimestamp("valid_to")==null?null:rs.getTimestamp("valid_to").toInstant(),
-   rs.getTimestamp("revoked_at")==null?null:rs.getTimestamp("revoked_at").toInstant(),
-   rs.getString("reason"),rs.getTimestamp("created_at").toInstant());
- }
+    public boolean canReadGrant(long actorId, RegionGrantView grant) {
+        return hasCampusPermission(actorId,"REGION_GRANT_READ")
+            || (grant.regionId()!=null && canAccessRegion(actorId,grant.regionId(),"REGION_GRANT_READ"));
+    }
 
- public record RegionGrantView(long id,long grantorAdminUserId,long granteeAdminUserId,Long regionId,
-  String regionCode,String regionName,List<String> permissionCodes,Instant validFrom,Instant validTo,
-  Instant revokedAt,String reason,Instant createdAt){}
- public static class RegionAccessDeniedException extends RuntimeException{public RegionAccessDeniedException(String m){super(m);}}
- public static class RegionScopeDeniedException extends RuntimeException{}
- public static class RegionNotFoundException extends RuntimeException{}
- public static class RegionGrantConflictException extends RuntimeException{}
+    // Mutation-only authority does not imply access to a grant's historical fields.
+    public Object mutationResponse(long actorId, RegionGrantView grant) {
+        return canReadGrant(actorId,grant) ? grant : new GrantMutationView(grant.id());
+    }
+
+    @Transactional
+    public RegionGrantView createGrant(AppUserPrincipal actor,long granteeAdminId,long regionId,Instant validFrom,
+                                       Instant validTo,List<String> permissions,String reason) {
+        lockIdentityWrites();
+        assertCurrentActor(actor);
+        return insertGrant(actor.id(),granteeAdminId,regionId,validFrom,validTo,permissions,reason);
+    }
+
+    // Shared by account creation/role replacement, in their surrounding transaction.
+    public void createAccountGrant(long grantorId,long granteeId,long regionId,List<String> permissions,String reason) {
+        Timestamp transactionTime=jdbc.queryForObject("SELECT CURRENT_TIMESTAMP",Timestamp.class);
+        insertGrant(grantorId,granteeId,regionId,transactionTime.toInstant(),null,permissions,reason);
+    }
+
+    private RegionGrantView insertGrant(long grantorId,long granteeId,long regionId,Instant from,
+                                        Instant to,List<String> requested,String reason) {
+        if (!hasPermission(grantorId,"REGION_GRANT_CREATE"))
+            throw new RegionAccessDeniedException("Grant creation permission required.");
+        if (!canAccessRegion(grantorId,regionId,"REGION_GRANT_CREATE") || !isValidRegion(regionId))
+            throw new RegionScopeDeniedException();
+        if (grantorId==granteeId || isBootstrapAdmin(granteeId) || !exists("""
+            SELECT EXISTS(SELECT 1 FROM app.users
+            WHERE id=? AND role_code='BUSINESS_ADMIN' AND status='ACTIVE')
+            """,granteeId)) throw new RegionAccessDeniedException("Invalid grant recipient.");
+        if (from==null || (to!=null && (!to.isAfter(from) || !to.isAfter(Instant.now()))))
+            throw new IllegalArgumentException("Invalid validity interval.");
+        if (requested==null || requested.isEmpty() || requested.size()>80 || requested.stream().anyMatch(p -> p==null || p.isBlank() || p.equals("*")))
+            throw new IllegalArgumentException("Explicit permission codes are required.");
+        if (reason==null || reason.isBlank() || reason.trim().length()>1000)
+            throw new IllegalArgumentException("A grant reason is required.");
+        Set<String> selected=new LinkedHashSet<>(requested);
+        String[] codes=selected.toArray(String[]::new);
+        // All delegated permissions and delegation authority must come from a single
+        // effective source grant covering this region and the requested validity.
+        List<Long> parents=jdbc.query("""
+            SELECT p.grant_id FROM app.effective_region_permissions p
+            WHERE p.user_id=? AND p.delegable AND p.permission_code=ANY(?::text[])
+              AND p.effective_from<=? AND (p.effective_until IS NULL OR
+                  (?::timestamptz IS NOT NULL AND p.effective_until>=?::timestamptz))
+              AND (p.region_id IS NULL OR EXISTS(
+                SELECT 1 FROM app.active_region_ancestry a
+                WHERE a.region_id=? AND a.ancestor_id=p.region_id))
+            GROUP BY p.grant_id HAVING count(DISTINCT p.permission_code)=?
+            ORDER BY p.grant_id LIMIT 1
+            """,(rs,row)->rs.getLong(1),grantorId,codes,Timestamp.from(from),
+                to==null?null:Timestamp.from(to),to==null?null:Timestamp.from(to),regionId,selected.size());
+        if (parents.isEmpty()) throw new RegionAccessDeniedException("No single effective source covers the requested delegation.");
+        if (exists("""
+            SELECT EXISTS(SELECT 1 FROM app.region_grants
+            WHERE grantor_admin_user_id=? AND grantee_admin_user_id=? AND region_id=? AND revoked_at IS NULL
+              AND parent_grant_id IS NOT NULL
+              AND (valid_to IS NULL OR valid_to>?)
+              AND (?::timestamptz IS NULL OR valid_from<?::timestamptz))
+            """,grantorId,granteeId,regionId,Timestamp.from(from),
+                to==null?null:Timestamp.from(to),to==null?null:Timestamp.from(to))) throw new RegionGrantConflictException();
+        Long id=jdbc.queryForObject("""
+            INSERT INTO app.region_grants(grantor_admin_user_id,grantee_admin_user_id,region_id,permission_codes,
+              valid_from,valid_to,reason,scope_type,parent_grant_id)
+            VALUES(?,?,?,?,?,?,?,'REGION',?) RETURNING id
+            """,Long.class,grantorId,granteeId,regionId,codes,Timestamp.from(from),
+                to==null?null:Timestamp.from(to),reason.trim(),parents.getFirst());
+        jdbc.update("""
+            INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
+            VALUES(?,'REGION_GRANT_CREATE','REGION_GRANT',?,'SUCCESS',
+              jsonb_build_object('granteeAdminUserId',?,'regionId',?,'permissionCount',?,'parentGrantId',?))
+            """,grantorId,id.toString(),granteeId,regionId,codes.length,parents.getFirst());
+        return findGrant(id);
+    }
+
+    @Transactional
+    public RegionGrantView revokeGrant(AppUserPrincipal actor,long grantId,String reason) {
+        lockIdentityWrites();
+        assertCurrentActor(actor);
+        if (!hasPermission(actor.id(),"REGION_GRANT_REVOKE"))
+            throw new RegionAccessDeniedException("Revocation permission required.");
+        RegionGrantView grant=findGrant(grantId);
+        // Bootstrap authority cannot be revoked via a business API. A regional
+        // administrator may revoke only their own grants, within their current scope.
+        boolean campus=hasCampusPermission(actor.id(),"REGION_GRANT_REVOKE");
+        if (grant.regionId()==null || (!campus && (grant.grantorAdminUserId()!=actor.id()
+            || !canAccessRegion(actor.id(),grant.regionId(),"REGION_GRANT_REVOKE"))))
+            throw new RegionScopeDeniedException();
+        if (grant.revokedAt()!=null) throw new RegionGrantConflictException();
+        if (reason==null || reason.isBlank() || reason.trim().length()>1000)
+            throw new IllegalArgumentException("A revocation reason is required.");
+        jdbc.update("""
+            UPDATE app.region_grants SET revoked_at=CURRENT_TIMESTAMP,revoked_by=?,revocation_reason=?
+            WHERE id=? AND revoked_at IS NULL
+            """,actor.id(),reason.trim(),grantId);
+        jdbc.update("""
+            INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
+            VALUES(?,'REGION_GRANT_REVOKE','REGION_GRANT',?,'SUCCESS',
+              jsonb_build_object('granteeAdminUserId',?,'regionId',?,'reason',?))
+            """,actor.id(),Long.toString(grantId),grant.granteeAdminUserId(),grant.regionId(),reason.trim());
+        return findGrant(grantId);
+    }
+
+    private RegionGrantView findGrant(long id) {
+        return jdbc.query(GRANT_SELECT+" WHERE g.id=?",rs->{
+            if (!rs.next()) throw new RegionScopeDeniedException();
+            return mapGrant(rs,0);
+        },id);
+    }
+
+    private RegionGrantView mapGrant(ResultSet rs,int row) throws SQLException {
+        Array array=rs.getArray("permission_codes");
+        List<String> permissions=new ArrayList<>();
+        if (array!=null) for (Object value:(Object[])array.getArray()) permissions.add(value.toString());
+        return new RegionGrantView(rs.getLong("id"),rs.getLong("grantor_admin_user_id"),
+            rs.getLong("grantee_admin_user_id"),rs.getObject("region_id")==null?null:rs.getLong("region_id"),
+            rs.getString("region_code"),rs.getString("region_name"),List.copyOf(permissions),
+            rs.getTimestamp("valid_from").toInstant(),
+            rs.getTimestamp("valid_to")==null?null:rs.getTimestamp("valid_to").toInstant(),
+            rs.getTimestamp("revoked_at")==null?null:rs.getTimestamp("revoked_at").toInstant(),
+            rs.getString("reason"),rs.getTimestamp("created_at").toInstant(),
+            rs.getString("revocation_reason"),rs.getBoolean("effective"));
+    }
+
+    public record RegionGrantView(long id,long grantorAdminUserId,long granteeAdminUserId,Long regionId,
+        String regionCode,String regionName,List<String> permissionCodes,Instant validFrom,Instant validTo,
+        Instant revokedAt,String reason,Instant createdAt,String revocationReason,boolean effective) {}
+    public record GrantMutationView(long id) {}
+    public static class RegionAccessDeniedException extends RuntimeException { public RegionAccessDeniedException(String m){super(m);} }
+    public static class RegionScopeDeniedException extends RuntimeException {}
+    public static class RegionNotFoundException extends RuntimeException {}
+    public static class RegionGrantConflictException extends RuntimeException {}
 }

@@ -27,9 +27,9 @@ public class SessionRevocationFilter extends OncePerRequestFilter {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication != null && authentication.getPrincipal() instanceof AppUserPrincipal principal) {
             Boolean valid = jdbcTemplate.query(
-                    "SELECT status = 'ACTIVE' AND credential_version = ? AS valid FROM app.users WHERE id = ?",
+                    "SELECT status = 'ACTIVE' AND credential_version = ? AND role_code = ? AS valid FROM app.users WHERE id = ?",
                     rs -> rs.next() && rs.getBoolean("valid"),
-                    principal.credentialVersion(), principal.id()
+                    principal.credentialVersion(), principal.roleCode().name(), principal.id()
             );
             if (!Boolean.TRUE.equals(valid)) {
                 SecurityContextHolder.clearContext();

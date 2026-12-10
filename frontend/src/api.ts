@@ -18,7 +18,7 @@ export interface UserPage { items: User[]; total: number; page: number; size: nu
 export interface Grant {
   id: number; grantorAdminUserId: number; granteeAdminUserId: number; regionId: number | null
   regionCode: string | null; regionName: string | null; permissionCodes: string[]
-  validFrom: string; validTo: string | null; revokedAt: string | null; reason: string
+  validFrom: string; validTo: string | null; revokedAt: string | null; reason: string; revocationReason?: string | null; effective?: boolean
 }
 export class ApiError extends Error {
   constructor(public status: number, public code: string) { super(code) }
@@ -62,8 +62,8 @@ export const api = {
   status: (id: number, body: unknown) => request<{data: User}>('/users/' + id + '/status-changes', 'POST', body),
   role: (id: number, body: unknown) => request<{data: User}>('/users/' + id + '/role-changes', 'POST', body),
   grants: () => request<Grant[]>('/admin/region-grants'),
-  grant: (body: unknown) => request<{data: Grant}>('/admin/region-grants', 'POST', body),
-  revoke: (id: number, reason: string) => request<{data: Grant}>('/admin/region-grants/' + id + '/revocations', 'POST', { reason }),
+  grant: (body: unknown) => request<{data: {id: number}}>('/admin/region-grants', 'POST', body),
+  revoke: (id: number, reason: string) => request<{data: {id: number}}>('/admin/region-grants/' + id + '/revocations', 'POST', { reason }),
 }
 export function errorMessage(error: unknown, login = false): string {
   if (!(error instanceof ApiError)) return '服务连接失败，请检查网络或后端运行状态后重试。'

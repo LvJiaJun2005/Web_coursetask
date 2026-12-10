@@ -16,7 +16,7 @@ function state(g: Grant) {
   if (g.revokedAt) return '已撤销'
   if (Date.parse(g.validFrom) > Date.now()) return '未生效'
   if (g.validTo && Date.parse(g.validTo) <= Date.now()) return '已到期'
-  return '有效期内'
+  return g.effective === false ? '权限链未生效' : '有效期内'
 }
 function date(s: string | null) { return s ? new Date(s).toLocaleString() : '—' }
 async function load() {
@@ -74,7 +74,7 @@ onMounted(load)
             <td>{{ g.regionName || '全校范围' }} {{ g.regionId ?? '' }}</td>
             <td class="codes">{{ g.permissionCodes.join(', ') }}</td>
             <td>{{ date(g.validFrom) }} 至 {{ date(g.validTo) }}<br>{{ state(g) }}<span v-if="g.revokedAt"> · {{ date(g.revokedAt) }}</span></td>
-            <td>{{ g.reason }}<br><button class="secondary" :disabled="busy || !!g.revokedAt || g.regionId === null" @click="openRevoke(g)">撤销授权</button></td>
+            <td>{{ g.reason }}<template v-if="g.revocationReason"><br>撤销原因：{{ g.revocationReason }}</template><br><button class="secondary" :disabled="busy || !!g.revokedAt || g.regionId === null" @click="openRevoke(g)">撤销授权</button></td>
           </tr>
           <tr v-if="!grants.length"><td colspan="6">{{ busy ? '正在加载…' : '没有可显示记录' }}</td></tr>
         </tbody>
