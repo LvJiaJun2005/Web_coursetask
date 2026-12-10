@@ -8,6 +8,9 @@ spring:
     driver-class-name: org.postgresql.Driver
   flyway:
     enabled: false
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
 server:
   port: ${SERVER_PORT:8080}
   servlet:
@@ -18,3 +21,15 @@ server:
         http-only: true
         secure: ${SESSION_COOKIE_SECURE:false}
         same-site: lax
+app:
+  security:
+    session:
+      absolute-timeout: ${SESSION_ABSOLUTE_TIMEOUT:8h}
+    login:
+      max-failures: ${LOGIN_MAX_FAILURES:5}
+      window: ${LOGIN_RATE_LIMIT_WINDOW:15m}
+  bootstrap:
+    enabled: ${BOOTSTRAP_ADMIN_ENABLED:false}
+    username: ${BOOTSTRAP_ADMIN_USERNAME:}
+    password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+    display-name: ${BOOTSTRAP_ADMIN_DISPLAY_NAME:业务管理员}
