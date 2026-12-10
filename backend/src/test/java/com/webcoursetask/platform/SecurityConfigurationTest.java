@@ -4,7 +4,9 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -15,11 +17,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(CsrfController.class)
-@Import({SecurityConfiguration.class, ApiAuthenticationEntryPoint.class})
+@Import({
+        SecurityConfiguration.class,
+        ApiAuthenticationEntryPoint.class,
+        ApiAccessDeniedHandler.class,
+        security.PasswordEncoderConfiguration.class
+})
 class SecurityConfigurationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockBean
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void csrfEndpointIssuesReadableCookieForSpa() throws Exception {
