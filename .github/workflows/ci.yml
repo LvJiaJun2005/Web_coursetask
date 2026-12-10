@@ -18,11 +18,9 @@ jobs:
       - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
         with: {distribution: temurin, java-version: '21', cache: maven}
       - run: mvn -B -pl backend verify
+
   frontend:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
     steps:
       - name: Configure Git object format
         run: git config --global init.defaultObjectFormat sha256
@@ -31,7 +29,15 @@ jobs:
           ref: ${{ github.head_ref || github.ref_name }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with: {node-version: '22'}
-      - run: npm install --no-audit --no-fund
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm run build
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+        working-directory: frontend
+      - name: Lint frontend
+        run: npm run lint
+        working-directory: frontend
+      - name: Type-check frontend
+        run: npm run typecheck
+        working-directory: frontend
+      - name: Build frontend
+        run: npm run build
+        working-directory: frontend
