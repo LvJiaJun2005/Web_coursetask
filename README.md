@@ -2,7 +2,7 @@
 
 本仓库用于建设单校区试点的公共设施报修、工单协同、维修验收、GIS 分析与预测预警平台。
 
-> 当前阶段为 D0 工程底座。真实账号、角色授权、设施、报修、工单、维修和验收业务将在后续增量阶段实现；当前状态页不代表这些业务已完成。
+> 当前阶段：D0 已合并；D1 身份认证第一阶段正在开发。D1-1 实现真实账号认证与 Session 基础，不代表完整用户管理、区域授权、对象授权和字段裁剪已完成。
 
 ## 技术基线
 
@@ -46,13 +46,13 @@ Windows PowerShell：
 Copy-Item .env.example .env
 ```
 
-修改 `.env` 中的三个密码，必须使用彼此不同的强随机值：
+修改 `.env` 中三个不同的强随机数据库密码：
 
 - `POSTGRES_PASSWORD`：本地数据库超级用户密码。
 - `MIGRATOR_PASSWORD`：Flyway 数据库迁移账号密码。
 - `DB_PASSWORD`：应用运行账号密码。
 
-不要提交 `.env`。仓库已通过 `.gitignore` 忽略该文件。
+不要提交 `.env`。
 
 ### 2. 启动 PostgreSQL + PostGIS
 
@@ -77,7 +77,20 @@ Windows PowerShell：
 .\scripts\db\migrate.ps1
 ```
 
-### 4. 启动后端
+### 4. 首次创建业务管理员（仅空用户表）
+
+D1-1 不创建固定默认账号。首次运行前，在本地 `.env` 中设置：
+
+```dotenv
+BOOTSTRAP_ADMIN_ENABLED=true
+BOOTSTRAP_ADMIN_USERNAME=campus-admin
+BOOTSTRAP_ADMIN_PASSWORD=替换为至少12位强随机密码
+BOOTSTRAP_ADMIN_DISPLAY_NAME=校园业务管理员
+```
+
+首次启动后，系统仅在 `app.users` 为空时创建一个 `BUSINESS_ADMIN` 账号，密码使用 BCrypt 哈希。初始化成功后，立即将 `BOOTSTRAP_ADMIN_ENABLED=false`，并删除 `BOOTSTRAP_ADMIN_PASSWORD` 环境变量。若用户表非空但仍开启引导，应用会拒绝启动，避免误用引导配置。
+
+### 5. 启动后端
 
 在仓库根目录执行：
 
@@ -87,7 +100,7 @@ mvn -pl backend spring-boot:run
 
 后端默认地址：`http://localhost:8080`。
 
-### 5. 启动前端
+### 6. 启动前端
 
 新开一个终端：
 
@@ -99,12 +112,14 @@ npm run dev
 
 前端默认地址：`http://localhost:5173`。Vite 将 `/api` 请求代理到本机 Spring Boot 服务。
 
-## D0 验收入口
+## D0 / D1-1 API 验收入口
 
 - `GET /api/health`：检查应用、数据库连接、PostGIS 版本和当前 schema。
-- `GET /api/auth/csrf`：初始化 CSRF Token Cookie，供 SPA 后续写请求携带 `X-XSRF-TOKEN` 请求头。
-- 未认证访问其他受保护请求应返回 HTTP 401。
-- 前端状态页可手动调用后端健康检查。
+- `GET /api/auth/csrf`：初始化 CSRF Token Cookie。
+- `POST /api/auth/login`：账号密码登录，必须携带 CSRF 请求头。
+- `GET /api/auth/session`：读取最小会话信息，不返回 Session ID。
+- `POST /api/auth/logout`：撤销当前服务端会话，必须携带 CSRF 请求头。
+- 未认证访问其他受保护 API 应返回 HTTP 401。
 
 ## 数据库账号边界
 
@@ -112,11 +127,11 @@ npm run dev
 |---|---|---|
 | `postgres` | 本地容器初始化 | 数据库初始化超级用户，不用于应用连接 |
 | `app_migrator` | Flyway 迁移 | 拥有 `app` schema 的结构变更权限 |
-| `app_runtime` | Spring Boot 运行 | 仅获得业务表 DML 和序列使用权限，不授予 DDL |
+| `app_runtime` | Spring Boot 运行 | 仅获得业务表 DML 和序列使用权限；审计表禁止 UPDATE / DELETE |
 
-## 当前阶段明确边界
+## 当前阶段边界
 
-D0 不包含真实登录、用户表、角色表、固定管理员账号或业务工单接口。Session 空闲超时默认 30 分钟；登录后的会话轮换、绝对有效期、账号禁用时的会话撤销，以及完整认证与授权逻辑在 D1 实现。
+D1-1 已建立四种业务角色、单角色用户模型、BCrypt、登录限流、服务端 Session、CSRF、退出和认证审计。用户管理 API、角色受控变更、区域授权 API、对象级授权服务、字段级 DTO 裁剪与完整 S01-S10 验收将在 D1-2 完成。前端登录页暂未接入。
 
 ## Git 分支约定
 

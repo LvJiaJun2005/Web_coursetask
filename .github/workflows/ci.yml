@@ -74,6 +74,10 @@ jobs:
           SESSION_IDLE_TIMEOUT=30m
           SESSION_COOKIE_SECURE=false
           VITE_API_BASE_URL=/api
+          BOOTSTRAP_ADMIN_ENABLED=true
+          BOOTSTRAP_ADMIN_USERNAME=ci-admin
+          BOOTSTRAP_ADMIN_PASSWORD=BootstrapAdmin-2026-Strong!
+          BOOTSTRAP_ADMIN_DISPLAY_NAME=CI-Bootstrap-Admin
           EOF
       - name: Start PostGIS
         run: docker compose up -d db
@@ -106,7 +110,7 @@ jobs:
             exit 1
           fi
           echo "Runtime DML access and DDL denial verified."
-      - name: Verify Spring Boot health and API authentication
+      - name: Verify Spring Boot authentication and session lifecycle
         shell: bash
         run: |
           set -a
@@ -118,24 +122,47 @@ jobs:
           BACKEND_PID=$!
           trap 'kill "$BACKEND_PID" 2>/dev/null || true' EXIT
           READY=0
-          for attempt in {1..30}; do
+          for attempt in {1..40}; do
             if curl -fsS http://localhost:8080/api/health >/tmp/health.json; then
               READY=1
               break
             fi
             sleep 2
           done
-          if [ "$READY" -ne 1 ]; then
-            cat /tmp/backend.log
-            exit 1
-          fi
+          if [ "$READY" -ne 1 ]; then cat /tmp/backend.log; exit 1; fi
           grep -q '"database":"UP"' /tmp/health.json
           grep -q '"currentSchema":"app"' /tmp/health.json
-          curl -fsS -D /tmp/csrf.headers http://localhost:8080/api/auth/csrf >/tmp/csrf.json
-          grep -qi '^Set-Cookie: XSRF-TOKEN=' /tmp/csrf.headers
+
+          curl -fsS -c /tmp/cookies.txt -b /tmp/cookies.txt \
+            http://localhost:8080/api/auth/csrf >/tmp/csrf.json
+          CSRF_TOKEN="$(awk '$6=="XSRF-TOKEN" {print $7}' /tmp/cookies.txt | tail -n1)"
+          test -n "$CSRF_TOKEN"
+
+          LOGIN_STATUS="$(curl -sS -o /tmp/login.json -D /tmp/login.headers \
+            -c /tmp/cookies.txt -b /tmp/cookies.txt -w '%{http_code}' \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
+            -d '{"username":"ci-admin","password":"BootstrapAdmin-2026-Strong!"}' \
+            http://localhost:8080/api/auth/login)"
+          test "$LOGIN_STATUS" = "200"
+          grep -q '"roleCode":"BUSINESS_ADMIN"' /tmp/login.json
+          grep -qi '^Set-Cookie: JSESSIONID=' /tmp/login.headers
+
+          curl -fsS -c /tmp/cookies.txt -b /tmp/cookies.txt \
+            http://localhost:8080/api/auth/session >/tmp/session.json
+          grep -q '"authenticated":true' /tmp/session.json
+          grep -q '"roleCode":"BUSINESS_ADMIN"' /tmp/session.json
+
+          LOGOUT_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' \
+            -c /tmp/cookies.txt -b /tmp/cookies.txt -X POST \
+            -H "X-XSRF-TOKEN: $CSRF_TOKEN" http://localhost:8080/api/auth/logout)"
+          test "$LOGOUT_STATUS" = "204"
+          curl -fsS -c /tmp/cookies.txt -b /tmp/cookies.txt \
+            http://localhost:8080/api/auth/session >/tmp/session-after-logout.json
+          grep -q '"authenticated":false' /tmp/session-after-logout.json
+
           STATUS="$(curl -sS -o /tmp/unauth.json -w '%{http_code}' http://localhost:8080/api/private)"
           test "$STATUS" = "401"
-          echo "Spring Boot health, CSRF cookie and unauthenticated 401 verified."
+          echo "Health, bootstrap, BCrypt login, server session, logout and anonymous session verified."
       - name: Stop PostGIS
         if: always()
         run: docker compose down -v
