@@ -307,10 +307,10 @@ jobs:
           STATUS="$(curl -sS -o /tmp/unauth.json -w '%{http_code}' http://localhost:8080/api/private)"
           test "$STATUS" = "401"
           echo "Health, bootstrap, BCrypt login, server session, logout and anonymous session verified."
+          D1_SECURITY_CI=1 bash scripts/tests/d1-object-authorization.sh
+          D2_CATALOG_CI=1 bash scripts/tests/d2-facility-catalog.sh
           cd frontend
           REGION_ID="$REGION_ID" OUTSIDER_ID="$OUTSIDER_ID" npm run test:integration
-          D1_SECURITY_CI=1 bash ../scripts/tests/d1-object-authorization.sh
-          D2_CATALOG_CI=1 bash ../scripts/tests/d2-facility-catalog.sh
 
       - name: Verify populated V3 to V4 upgrade in separate database
         run: D1_SECURITY_CI=1 bash scripts/tests/d1-v4-upgrade.sh

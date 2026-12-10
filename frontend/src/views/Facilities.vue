@@ -91,12 +91,12 @@ watch(management,init)
     <form @submit.prevent="submit">
       <template v-if="mode==='create'||mode==='edit'||mode==='replace'">
         <label>设施名称<input v-model="form.name" required maxlength="120"></label>
-        <label>设施分类<select v-model="form.categoryId" required><option value="">请选择</option><option v-if="selected&&!categories.some(c=>c.id===selected?.categoryId)" :value="String(selected.categoryId)">{{selected.categoryName}}（历史分类）</option><option v-for="c in categories" :key="c.id" :value="String(c.id)">{{c.name}}</option></select></label>
+        <label>设施分类<select id="facility-category-input" aria-label="设施分类" v-model="form.categoryId" required><option value="">请选择</option><option v-if="selected&&!categories.some(c=>c.id===selected?.categoryId)" :value="String(selected.categoryId)">{{selected.categoryName}}（历史分类）</option><option v-for="c in categories" :key="c.id" :value="String(c.id)">{{c.name}}</option></select></label>
         <label>安装日期<input v-model="form.installedOn" type="date"></label><label>责任部门<input v-model="form.department" required maxlength="120"></label>
         <label>内部备注<textarea v-model="form.note" maxlength="1000"></textarea></label><label class="check"><input type="checkbox" v-model="form.publicVisible">允许公开设施信息</label>
       </template>
       <template v-if="mode!=='status'">
-        <label v-if="mode!=='edit'">管理区域<select v-model="form.regionId" :disabled="mode==='replace'" required><option value="">请选择末级区域</option><option v-for="r in regions.filter(r=>r.leaf)" :key="r.id" :value="String(r.id)">{{r.name}}</option></select></label>
+        <label v-if="mode!=='edit'">管理区域<select id="facility-region-input" aria-label="管理区域" v-model="form.regionId" :disabled="mode==='replace'" required><option value="">请选择末级区域</option><option v-for="r in regions.filter(r=>r.leaf)" :key="r.id" :value="String(r.id)">{{r.name}}</option></select></label>
         <label>文字位置<input v-model="form.locationText" required maxlength="300"></label>
       </template>
       <template v-if="mode==='create'||mode==='location'||mode==='replace'">
