@@ -53,6 +53,25 @@ CREATE INDEX ix_region_grants_grantor_active
     ON app.region_grants(grantor_admin_user_id, region_id, valid_from)
     WHERE revoked_at IS NULL;
 
+-- Upgrade path: if D1-1 already created the first administrator before V3,
+-- preserve a usable initial authorization chain without requiring account recreation.
+INSERT INTO app.region_grants(
+    grantor_admin_user_id, grantee_admin_user_id, region_id,
+    permission_codes, valid_from, reason, scope_type, is_bootstrap_grant
+)
+SELECT first_admin.id, first_admin.id, NULL, ARRAY['*']::TEXT[], CURRENT_TIMESTAMP,
+       'Initial campus scope for the first existing business administrator',
+       'CAMPUS', TRUE
+FROM app.users first_admin
+WHERE first_admin.role_code = 'BUSINESS_ADMIN'
+  AND first_admin.id = (SELECT MIN(id) FROM app.users WHERE role_code = 'BUSINESS_ADMIN')
+  AND NOT EXISTS (
+      SELECT 1 FROM app.region_grants existing
+      WHERE existing.grantee_admin_user_id = first_admin.id
+        AND existing.scope_type = 'CAMPUS'
+        AND existing.revoked_at IS NULL
+  );
+
 CREATE TABLE app.user_region_memberships (
     user_id BIGINT NOT NULL REFERENCES app.users(id),
     region_id BIGINT NOT NULL REFERENCES app.regions(id),
