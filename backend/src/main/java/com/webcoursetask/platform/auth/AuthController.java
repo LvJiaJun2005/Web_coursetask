@@ -13,13 +13,13 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.AuthenticationException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.context.SecurityContextRepository;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -43,6 +43,7 @@ public class AuthController {
     private final CookieCsrfTokenRepository csrfTokenRepository;
     private final LoginRateLimiter loginRateLimiter;
     private final Duration absoluteTimeout;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
     public AuthController(
             AuthenticationManager authenticationManager,
@@ -50,6 +51,7 @@ public class AuthController {
             SecurityContextRepository securityContextRepository,
             CookieCsrfTokenRepository csrfTokenRepository,
             LoginRateLimiter loginRateLimiter,
+            org.springframework.jdbc.core.JdbcTemplate jdbcTemplate,
             @Value("${app.security.session.absolute-timeout:8h}") Duration absoluteTimeout
     ) {
         this.authenticationManager = authenticationManager;
@@ -57,6 +59,7 @@ public class AuthController {
         this.securityContextRepository = securityContextRepository;
         this.csrfTokenRepository = csrfTokenRepository;
         this.loginRateLimiter = loginRateLimiter;
+        this.jdbcTemplate = jdbcTemplate;
         this.absoluteTimeout = absoluteTimeout;
     }
 
@@ -87,6 +90,11 @@ public class AuthController {
             context.setAuthentication(authentication);
             SecurityContextHolder.setContext(context);
             securityContextRepository.saveContext(context, request, response);
+
+            jdbcTemplate.update(
+                    "UPDATE app.sys_user SET last_login_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    principal.userId()
+            );
 
             // A login changes the session identity; the browser must obtain a fresh CSRF token.
             csrfTokenRepository.saveToken(null, request, response);

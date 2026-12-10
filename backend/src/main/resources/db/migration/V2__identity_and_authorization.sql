@@ -202,3 +202,11 @@ CREATE TABLE app.audit_log (
 
 CREATE INDEX ix_audit_log_actor_time ON app.audit_log (actor_user_id, occurred_at DESC);
 CREATE INDEX ix_audit_log_target_time ON app.audit_log (target_type, target_id, occurred_at DESC);
+
+-- Keep reference tables immutable for the runtime account.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE
+    ON app.sys_role, app.sys_permission, app.sys_role_permission FROM app_runtime;
+-- Histories are append-only; grants can be updated only to record revocation.
+REVOKE UPDATE, DELETE, TRUNCATE ON app.sys_user_role_history FROM app_runtime;
+REVOKE DELETE, TRUNCATE ON app.admin_region_grant FROM app_runtime;
+REVOKE UPDATE, DELETE, TRUNCATE ON app.audit_log FROM app_runtime;

@@ -39,13 +39,14 @@ public class DatabaseUserDetailsService implements UserDetailsService {
         List<SimpleGrantedAuthority> authorities = new ArrayList<>();
         authorities.add(new SimpleGrantedAuthority("ROLE_" + account.roleCode()));
 
-        jdbcTemplate.query("""
+        List<String> permissionCodes = jdbcTemplate.query("""
                 SELECT p.permission_code
                 FROM app.sys_role_permission rp
                 JOIN app.sys_permission p ON p.id = rp.permission_id
                 JOIN app.sys_role r ON r.id = rp.role_id
                 WHERE r.role_code = ?
-                """, rs -> authorities.add(new SimpleGrantedAuthority(rs.getString(1))), account.roleCode());
+                """, (rs, rowNum) -> rs.getString(1), account.roleCode());
+        permissionCodes.forEach(code -> authorities.add(new SimpleGrantedAuthority(code)));
 
         return new AccountPrincipal(
                 account.userId(),

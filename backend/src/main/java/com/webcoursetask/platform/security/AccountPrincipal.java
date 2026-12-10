@@ -19,6 +19,11 @@ public record AccountPrincipal(
 ) implements UserDetails {
 
     @Override
+    public Collection<? extends GrantedAuthority> getAuthorities() {
+        return authorities;
+    }
+
+    @Override
     public String getPassword() {
         return passwordHash;
     }
