@@ -118,7 +118,8 @@ public class RegionAuthorizationService {
 
     // Shared by account creation/role replacement, in their surrounding transaction.
     public void createAccountGrant(long grantorId,long granteeId,long regionId,List<String> permissions,String reason) {
-        insertGrant(grantorId,granteeId,regionId,Instant.now(),null,permissions,reason);
+        Timestamp transactionTime=jdbc.queryForObject("SELECT CURRENT_TIMESTAMP",Timestamp.class);
+        insertGrant(grantorId,granteeId,regionId,transactionTime.toInstant(),null,permissions,reason);
     }
 
     private RegionGrantView insertGrant(long grantorId,long granteeId,long regionId,Instant from,

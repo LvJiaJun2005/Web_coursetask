@@ -311,6 +311,8 @@ jobs:
           REGION_ID="$REGION_ID" OUTSIDER_ID="$OUTSIDER_ID" npm run test:integration
           D1_SECURITY_CI=1 bash ../scripts/tests/d1-object-authorization.sh
 
+      - name: Verify populated V3 to V4 upgrade in separate database
+        run: D1_SECURITY_CI=1 bash scripts/tests/d1-v4-upgrade.sh
       - name: Stop PostGIS
         if: always() && hashFiles('.env') != ''
         run: docker compose down -v

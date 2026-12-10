@@ -85,6 +85,17 @@ request regional POST "/api/users/$tech_ab/role-changes" 404 "$(jq -nc --argjson
 request regional POST "/api/users/$root_id/status-changes" 404 '{"status":"DISABLED","reason":"bootstrap","confirmed":true}'
 create regional d15-local-created TECHNICIAN "[$sub]" '[]'
 check '.data.roleCode=="TECHNICIAN" and .data.email==null'
+local_created=$(uid)
+login localstaff d15-local-created "$fixture_password"
+request regional POST "/api/users/$local_created/role-changes" 200 "$(jq -nc --argjson sub "$sub" '{newRoleCode:"ACCEPTOR",regionIds:[$sub],reason:"allowed scoped role replacement",confirmed:true}')"
+check '.data.roleCode=="ACCEPTOR" and .data.email==null'
+request localstaff GET /api/auth/session 200
+check '.authenticated==false'
+login localstaff d15-local-created "$fixture_password"
+request regional POST "/api/users/$local_created/status-changes" 200 '{"status":"DISABLED","reason":"allowed scoped disable","confirmed":true}'
+request localstaff GET /api/auth/session 200
+check '.authenticated==false'
+request regional POST "/api/users/$local_created/status-changes" 200 '{"status":"ACTIVE","reason":"allowed scoped enable","confirmed":true}'
 create regional d15-denied-created TECHNICIAN "[$b]" '[]' 404
 create regional d15-denied-admin BUSINESS_ADMIN "[$a]" '["AUDIT_READ_SCOPED"]' 403
 grant regional "$descendant" "$b" '["USER_READ"]' 404
@@ -112,6 +123,16 @@ request regional GET "/api/users?regionId=$a" 200
 request regional POST "/api/admin/region-grants/$derived/revocations" 200 '{"reason":"close inactive old delegation"}'
 grant regional "$descendant" "$a" '["USER_READ"]' 201
 request descendant GET "/api/users?regionId=$a" 200
+# A finite source cannot create an indefinite or longer-lived child.
+create root d15-timed BUSINESS_ADMIN "[$a]" '["REGION_GRANT_READ"]'; timed=$(uid)
+until_parent=$(date -u -d '+60 minutes' +%Y-%m-%dT%H:%M:%SZ)
+until_child=$(date -u -d '+30 minutes' +%Y-%m-%dT%H:%M:%SZ)
+until_long=$(date -u -d '+120 minutes' +%Y-%m-%dT%H:%M:%SZ)
+grant root "$timed" "$b" '["REGION_GRANT_CREATE","USER_READ"]' 201 "$until_parent"
+login timed d15-timed "$fixture_password"
+grant timed "$descendant" "$b" '["USER_READ"]' 403
+grant timed "$descendant" "$b" '["USER_READ"]' 403 "$until_long"
+grant timed "$descendant" "$b" '["USER_READ"]' 201 "$until_child"
 # Mutation-only rights must not reveal response fields.
 login writeonly d15-writeonly "$fixture_password"
 request writeonly GET /api/users 403
