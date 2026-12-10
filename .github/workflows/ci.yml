@@ -145,18 +145,37 @@ jobs:
           grep -q '"database":"UP"' /tmp/health.json
           grep -q '"currentSchema":"app"' /tmp/health.json
 
-          curl -fsS -c /tmp/ci-cookies.txt -b /tmp/ci-cookies.txt \
-            -D /tmp/prelogin.headers http://localhost:8080/api/auth/csrf >/tmp/csrf.json
+          CSRF_STATUS="$(curl -sS -c /tmp/ci-cookies.txt -b /tmp/ci-cookies.txt \
+            -D /tmp/prelogin.headers -o /tmp/csrf.json -w '%{http_code}' \
+            http://localhost:8080/api/auth/csrf)"
+          if [ "$CSRF_STATUS" != "200" ]; then
+            echo "CSRF initialization returned HTTP $CSRF_STATUS"
+            cat /tmp/csrf.json
+            cat /tmp/backend.log
+            exit 1
+          fi
           PRE_SESSION="$(awk '$6=="JSESSIONID" {print $7}' /tmp/ci-cookies.txt | tail -n 1)"
           CSRF_TOKEN="$(awk '$6=="XSRF-TOKEN" {print $7}' /tmp/ci-cookies.txt | tail -n 1)"
-          test -n "$PRE_SESSION"
-          test -n "$CSRF_TOKEN"
+          if [ -z "$PRE_SESSION" ] || [ -z "$CSRF_TOKEN" ]; then
+            echo "Expected pre-login session and CSRF cookies were not issued."
+            awk 'NF >= 6 {print $6}' /tmp/ci-cookies.txt
+            cat /tmp/prelogin.headers
+            cat /tmp/csrf.json
+            exit 1
+          fi
 
+          LOGIN_BODY="$(jq -n --arg username "$BOOTSTRAP_ADMIN_USERNAME" \
+            --arg password "$BOOTSTRAP_ADMIN_PASSWORD" '{username:$username,password:$password}')"
           LOGIN_STATUS="$(curl -sS -b /tmp/ci-cookies.txt -c /tmp/ci-cookies.txt \
             -H 'Content-Type: application/json' -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
-            -d "{"username":"$BOOTSTRAP_ADMIN_USERNAME","password":"$BOOTSTRAP_ADMIN_PASSWORD"}" \
-            -o /tmp/login.json -w '%{http_code}' http://localhost:8080/api/auth/login)"
-          test "$LOGIN_STATUS" = "200"
+            -d "$LOGIN_BODY" -o /tmp/login.json -w '%{http_code}' \
+            http://localhost:8080/api/auth/login)"
+          if [ "$LOGIN_STATUS" != "200" ]; then
+            echo "Login returned HTTP $LOGIN_STATUS"
+            cat /tmp/login.json
+            cat /tmp/backend.log
+            exit 1
+          fi
           POST_SESSION="$(awk '$6=="JSESSIONID" {print $7}' /tmp/ci-cookies.txt | tail -n 1)"
           test -n "$POST_SESSION"
           test "$PRE_SESSION" != "$POST_SESSION"
