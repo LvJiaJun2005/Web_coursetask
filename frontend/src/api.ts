@@ -29,7 +29,7 @@ function csrfCookie() {
   const raw = document.cookie.split(';').map(s => s.trim()).find(s => s.startsWith('XSRF-TOKEN='))
   return raw ? decodeURIComponent(raw.slice('XSRF-TOKEN='.length)) : ''
 }
-async function request<T>(path: string, method = 'GET', body?: unknown, version?: number, anonymous = false): Promise<T> {
+async function request<T>(path: string, method = 'GET', body?: unknown, version?: number, anonymous = false, key?: string): Promise<T> {
   const headers = new Headers({ Accept: 'application/json' })
   if (method !== 'GET') {
     let token = csrfCookie()
@@ -38,6 +38,7 @@ async function request<T>(path: string, method = 'GET', body?: unknown, version?
     headers.set('X-XSRF-TOKEN', token)
   }
   if (body !== undefined) headers.set('Content-Type', 'application/json')
+  if (key) headers.set('Idempotency-Key', key)
   if (version !== undefined) headers.set('If-Match', '"' + version + '"')
   const response = await fetch('/api' + path, {
     method, headers, credentials: 'same-origin', cache: 'no-store',
@@ -87,4 +88,35 @@ export function parsePermissions(value: string): string[] {
   const codes = value.trim() ? [...new Set(value.trim().split(/[,，\s]+/))] : []
   if (!codes.length || codes.some(s => !/^[A-Z][A-Z0-9_]{0,79}$/.test(s))) throw new Error('必须明确填写权限代码，不允许默认全部授权或通配符。')
   return codes
+}
+
+export interface RegionEntry {id:number; code:string; name:string; parentId:number|null; status:string; rowVersion:number; leaf:boolean}
+export type CategoryEntry = RegionEntry
+export interface Facility {
+  id:number; facilityNo:string; name:string; categoryId:number; categoryName:string; regionName:string;
+  locationText:string; status:'ACTIVE'|'DISABLED'|'RETIRED'; longitude:number|null; latitude:number|null; verification:string;
+  regionId?:number; categoryVersionId?:number; installedOn?:string|null; responsibleDepartment?:string; internalNote?:string|null;
+  publicVisible?:boolean; rowVersion?:number; source?:string; collectedAt?:string|null; accuracyNote?:string|null; qualityIssue?:string|null
+}
+export interface FacilityPage {items:Facility[];total:number;page:number;size:number}
+type Receipt={data:{id:number}}
+export const catalog={
+  regions:()=>request<RegionEntry[]>('/regions'),
+  regionCreate:(body:unknown,key:string)=>request<Receipt>('/regions','POST',body,undefined,false,key),
+  regionRename:(id:number,version:number,body:unknown)=>request<Receipt>('/regions/'+id,'PATCH',body,version),
+  regionHistory:(id:number)=>request<unknown[]>('/regions/'+id+'/history'),
+  boundaries:(id:number)=>request<unknown[]>('/regions/'+id+'/boundary-versions'),
+  boundaryCreate:(id:number,body:unknown,key:string)=>request<Receipt>('/regions/'+id+'/boundary-versions','POST',body,undefined,false,key),
+  categories:(management=false)=>request<CategoryEntry[]>('/facility-categories?management='+management),
+  categoryCreate:(body:unknown,key:string)=>request<Receipt>('/facility-categories','POST',body,undefined,false,key),
+  categoryEdit:(id:number,version:number,body:unknown)=>request<Receipt>('/facility-categories/'+id,'PATCH',body,version),
+  categoryHistory:(id:number)=>request<unknown[]>('/facility-categories/'+id+'/history'),
+  facilities:(params:URLSearchParams)=>request<FacilityPage>('/facilities?'+params),
+  facility:(id:number,view:string)=>request<Facility>('/facilities/'+id+'?view='+view),
+  facilityCreate:(body:unknown,key:string)=>request<Receipt>('/facilities','POST',body,undefined,false,key),
+  facilityEdit:(id:number,version:number,body:unknown)=>request<Receipt>('/facilities/'+id,'PATCH',body,version),
+  facilityLocation:(id:number,version:number,body:unknown,key:string)=>request<Receipt>('/facilities/'+id+'/location-records','POST',body,version,false,key),
+  facilityStatus:(id:number,version:number,body:unknown)=>request<Receipt>('/facilities/'+id+'/status-changes','POST',body,version),
+  facilityReplace:(id:number,version:number,body:unknown,key:string)=>request<Receipt>('/facilities/'+id+'/replacements','POST',body,version,false,key),
+  facilityHistory:(id:number)=>request<{archive:unknown[];regions:unknown[];locations:unknown[];replacements:unknown[]}>('/facilities/'+id+'/history'),
 }

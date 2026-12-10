@@ -41,7 +41,7 @@ SELECT a.id,b.id,r.id,ARRAY['USER_READ']::text[],CURRENT_TIMESTAMP-interval '4 d
 FROM app.users a,app.users b,app.regions r
 WHERE a.username='upgrade-root' AND b.username='upgrade-expired' AND r.region_code='UPGRADE_REGION';
 SQL
-mvn -B -pl backend flyway:migrate
+mvn -B -pl backend flyway:migrate -Dflyway.target=4
 psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -p "$DB_PORT" -U app_runtime -d "$db" <<'SQL' | grep -qx t
 SELECT count(*)=4
  AND count(*) FILTER(WHERE g.reason='legacy root' AND g.parent_grant_id IS NULL)=1

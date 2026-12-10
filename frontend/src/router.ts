@@ -4,6 +4,8 @@ import Login from './views/Login.vue'
 import Home from './views/Home.vue'
 import Users from './views/Users.vue'
 import Grants from './views/Grants.vue'
+import Directory from './views/Directory.vue'
+import Facilities from './views/Facilities.vue'
 import type { Role } from './api'
 export const homes: Record<Role, string> = {
   CAMPUS_USER: '/campus', BUSINESS_ADMIN: '/admin', TECHNICIAN: '/technician', ACCEPTOR: '/acceptor',
@@ -16,6 +18,9 @@ export const router = createRouter({
     ...Object.entries(homes).map(([role, path]) => ({ path, component: Home, meta: { role } })),
     { path: '/admin/users', component: Users, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/admin/grants', component: Grants, meta: { role: 'BUSINESS_ADMIN' } },
+    { path: '/admin/regions', component: Directory, meta: { role: 'BUSINESS_ADMIN' } },
+    { path: '/admin/facilities', component: Facilities, meta: { role: 'BUSINESS_ADMIN', management: true } },
+    ...Object.entries(homes).map(([role,path])=>({path: role==='CAMPUS_USER'?'/user/facilities':path+'/public-facilities',component:Facilities,meta:{role}})),
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

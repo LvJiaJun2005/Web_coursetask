@@ -1,6 +1,7 @@
 package com.webcoursetask.platform.common.api;
 
 import com.webcoursetask.platform.auth.RegionAuthorizationService;
+import com.webcoursetask.platform.catalog.CatalogAccess;
 import com.webcoursetask.platform.users.UserManagementService;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -60,6 +61,23 @@ public class ApiExceptionHandler {
     @ExceptionHandler(DuplicateKeyException.class)
     public ResponseEntity<Map<String, Object>> duplicateKey() {
         return response(HttpStatus.CONFLICT, "STATE_CONFLICT", "A username, email or phone number is already in use.");
+    }
+
+    @ExceptionHandler(CatalogAccess.CatalogNotFoundException.class)
+    public ResponseEntity<Map<String,Object>> catalogNotFound() {
+        return response(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND","The requested resource is unavailable.");
+    }
+    @ExceptionHandler(CatalogAccess.CatalogConflictException.class)
+    public ResponseEntity<Map<String,Object>> catalogConflict() {
+        return response(HttpStatus.CONFLICT,"STATE_CONFLICT","The resource state, version or request key conflicts.");
+    }
+    @ExceptionHandler(CatalogAccess.CatalogPreconditionException.class)
+    public ResponseEntity<Map<String,Object>> catalogPrecondition() {
+        return response(HttpStatus.PRECONDITION_REQUIRED,"PRECONDITION_REQUIRED","If-Match is required.");
+    }
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String,Object>> invalidJson() {
+        return response(HttpStatus.BAD_REQUEST,"VALIDATION_FAILED","Invalid request body.");
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
