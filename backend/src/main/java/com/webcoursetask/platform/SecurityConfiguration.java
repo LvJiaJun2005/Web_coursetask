@@ -1,0 +1,22 @@
+package com.webcoursetask.platform;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+@Configuration
+public class SecurityConfiguration {
+ @Bean SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
+  CookieCsrfTokenRepository csrf = CookieCsrfTokenRepository.withHttpOnlyFalse();
+  csrf.setCookiePath("/");
+  csrf.setHeaderName("X-XSRF-TOKEN");
+  http.csrf(c -> c.csrfTokenRepository(csrf))
+   .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED).sessionFixation(f -> f.changeSessionId()))
+   .authorizeHttpRequests(a -> a.requestMatchers(HttpMethod.GET,"/api/health","/api/auth/csrf").permitAll().anyRequest().authenticated())
+   .formLogin(AbstractHttpConfigurer::disable).httpBasic(AbstractHttpConfigurer::disable).logout(AbstractHttpConfigurer::disable);
+  return http.build();
+ }
+}
