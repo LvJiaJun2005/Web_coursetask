@@ -59,6 +59,7 @@ jobs:
           POSTGRES_PASSWORD="$(openssl rand -hex 24)"
           MIGRATOR_PASSWORD="$(openssl rand -hex 24)"
           DB_PASSWORD="$(openssl rand -hex 24)"
+          BOOTSTRAP_ADMIN_PASSWORD="$(openssl rand -hex 24)"
           cat > .env <<EOF
           POSTGRES_DB=campus_ops_db
           POSTGRES_USER=postgres
@@ -72,7 +73,14 @@ jobs:
           DB_PORT=5432
           DB_NAME=campus_ops_db
           SESSION_IDLE_TIMEOUT=30m
+          SESSION_ABSOLUTE_TIMEOUT=8h
           SESSION_COOKIE_SECURE=false
+          LOGIN_MAX_FAILURES=5
+          LOGIN_RATE_LIMIT_WINDOW=15m
+          BOOTSTRAP_ADMIN_ENABLED=true
+          BOOTSTRAP_ADMIN_USERNAME=ci-admin
+          BOOTSTRAP_ADMIN_PASSWORD=${BOOTSTRAP_ADMIN_PASSWORD}
+          BOOTSTRAP_ADMIN_DISPLAY_NAME=CI业务管理员
           VITE_API_BASE_URL=/api
           EOF
       - name: Start PostGIS
@@ -105,8 +113,13 @@ jobs:
             echo "ERROR: app_runtime unexpectedly has DDL privileges."
             exit 1
           fi
-          echo "Runtime DML access and DDL denial verified."
-      - name: Verify Spring Boot health and API authentication
+          if psql -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" \
+            -c "DELETE FROM app.audit_log" >/tmp/audit-delete.log 2>&1; then
+            echo "ERROR: app_runtime unexpectedly can delete audit records."
+            exit 1
+          fi
+          echo "Runtime DML access, DDL denial and append-only audit permissions verified."
+      - name: Verify Spring Boot login, session rotation and logout
         shell: bash
         run: |
           set -a
@@ -131,11 +144,43 @@ jobs:
           fi
           grep -q '"database":"UP"' /tmp/health.json
           grep -q '"currentSchema":"app"' /tmp/health.json
-          curl -fsS -D /tmp/csrf.headers http://localhost:8080/api/auth/csrf >/tmp/csrf.json
-          grep -qi '^Set-Cookie: XSRF-TOKEN=' /tmp/csrf.headers
-          STATUS="$(curl -sS -o /tmp/unauth.json -w '%{http_code}' http://localhost:8080/api/private)"
+
+          curl -fsS -c /tmp/ci-cookies.txt -b /tmp/ci-cookies.txt \
+            -D /tmp/prelogin.headers http://localhost:8080/api/auth/csrf >/tmp/csrf.json
+          PRE_SESSION="$(awk '$6=="JSESSIONID" {print $7}' /tmp/ci-cookies.txt | tail -n 1)"
+          CSRF_TOKEN="$(awk '$6=="XSRF-TOKEN" {print $7}' /tmp/ci-cookies.txt | tail -n 1)"
+          test -n "$PRE_SESSION"
+          test -n "$CSRF_TOKEN"
+
+          LOGIN_STATUS="$(curl -sS -b /tmp/ci-cookies.txt -c /tmp/ci-cookies.txt \
+            -H 'Content-Type: application/json' -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
+            -d "{"username":"$BOOTSTRAP_ADMIN_USERNAME","password":"$BOOTSTRAP_ADMIN_PASSWORD"}" \
+            -o /tmp/login.json -w '%{http_code}' http://localhost:8080/api/auth/login)"
+          test "$LOGIN_STATUS" = "200"
+          POST_SESSION="$(awk '$6=="JSESSIONID" {print $7}' /tmp/ci-cookies.txt | tail -n 1)"
+          test -n "$POST_SESSION"
+          test "$PRE_SESSION" != "$POST_SESSION"
+
+          curl -fsS -b /tmp/ci-cookies.txt -c /tmp/ci-cookies.txt \
+            http://localhost:8080/api/auth/session >/tmp/session.json
+          grep -q '"authenticated":true' /tmp/session.json
+          grep -q '"roleCode":"BUSINESS_ADMIN"' /tmp/session.json
+
+          curl -fsS -b /tmp/ci-cookies.txt -c /tmp/ci-cookies.txt \
+            http://localhost:8080/api/users >/tmp/users.json
+          grep -q '"username":"ci-admin"' /tmp/users.json
+
+          CSRF_AFTER="$(awk '$6=="XSRF-TOKEN" {print $7}' /tmp/ci-cookies.txt | tail -n 1)"
+          test -n "$CSRF_AFTER"
+          LOGOUT_STATUS="$(curl -sS -X POST -b /tmp/ci-cookies.txt -c /tmp/ci-cookies.txt \
+            -H "X-XSRF-TOKEN: $CSRF_AFTER" -o /tmp/logout.json -w '%{http_code}' \
+            http://localhost:8080/api/auth/logout)"
+          test "$LOGOUT_STATUS" = "204"
+
+          STATUS="$(curl -sS -o /tmp/old-session.json -w '%{http_code}' \
+            -H "Cookie: JSESSIONID=$POST_SESSION" http://localhost:8080/api/users)"
           test "$STATUS" = "401"
-          echo "Spring Boot health, CSRF cookie and unauthenticated 401 verified."
+          echo "Health, bootstrap login, session ID rotation, authenticated user list, CSRF logout and session invalidation verified."
       - name: Stop PostGIS
         if: always()
         run: docker compose down -v
