@@ -319,6 +319,8 @@ jobs:
 
       - name: Verify populated V3 to V4 upgrade in separate database
         run: D1_SECURITY_CI=1 bash scripts/tests/d1-v4-upgrade.sh
+      - name: Verify populated V4 to V5 upgrade in separate database
+        run: D1_SECURITY_CI=1 bash scripts/tests/d2-v5-upgrade.sh
       - name: Stop PostGIS
         if: always() && hashFiles('.env') != ''
         run: docker compose down -v
