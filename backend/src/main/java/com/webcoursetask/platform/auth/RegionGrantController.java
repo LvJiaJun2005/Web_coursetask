@@ -40,7 +40,7 @@ public class RegionGrantController {
     ) {
         AppUserPrincipal principal = (AppUserPrincipal) authentication.getPrincipal();
         var grant = authorizationService.createGrant(
-                principal.id(),
+                principal,
                 request.businessAdminUserId(),
                 request.regionId(),
                 request.validFrom(),
@@ -48,7 +48,7 @@ public class RegionGrantController {
                 request.permissionCodes(),
                 request.reason()
         );
-        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("data", grant));
+        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("data", authorizationService.mutationResponse(principal.id(), grant)));
     }
 
     @PostMapping("/{id}/revocations")
@@ -58,8 +58,8 @@ public class RegionGrantController {
             @Valid @RequestBody RevokeGrantRequest request
     ) {
         AppUserPrincipal principal = (AppUserPrincipal) authentication.getPrincipal();
-        return ResponseEntity.ok(Map.of("data",
-                authorizationService.revokeGrant(principal.id(), id, request.reason())));
+        var grant = authorizationService.revokeGrant(principal, id, request.reason());
+        return ResponseEntity.ok(Map.of("data", authorizationService.mutationResponse(principal.id(), grant)));
     }
 
     public record CreateRegionGrantRequest(

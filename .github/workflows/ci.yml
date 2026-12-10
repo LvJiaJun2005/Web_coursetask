@@ -309,6 +309,7 @@ jobs:
           echo "Health, bootstrap, BCrypt login, server session, logout and anonymous session verified."
           cd frontend
           REGION_ID="$REGION_ID" OUTSIDER_ID="$OUTSIDER_ID" npm run test:integration
+          D1_SECURITY_CI=1 bash ../scripts/tests/d1-object-authorization.sh
 
       - name: Stop PostGIS
         if: always() && hashFiles('.env') != ''

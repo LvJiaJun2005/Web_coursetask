@@ -102,7 +102,7 @@ onMounted(() => load())
           <label>邮箱<input v-model="form.email" type="email" maxlength="254"></label>
           <label>手机号<input v-model="form.phone" maxlength="32"></label>
           <label v-if="mode === 'create'">初始密码<input v-model="form.password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label>
-          <p v-if="mode === 'edit'" class="muted">当前后端不支持将已有联系方式清空；留空表示不修改。</p>
+          <p v-if="mode === 'edit'" class="muted">联系方式仅本人或有相应全校权限的管理员可查看、修改。留空表示不修改；不支持清空。</p>
         </template>
         <template v-if="mode === 'create' || mode === 'role'">
           <label>目标角色<select v-model="form.roleCode"><option v-for="r in roles" :key="r" :value="r">{{ roleNames[r] }}</option></select></label>
