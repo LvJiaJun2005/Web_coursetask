@@ -60,15 +60,16 @@ public class UserService {
                 params,
                 Long.class
         );
-        List<UserView> users = namedJdbc.query("""
+        String selectSql = """
                 SELECT u.id, u.username, u.display_name, r.role_code, u.status,
                        u.home_region_id, u.created_at, u.updated_at, u.version
                 FROM app.sys_user u
                 JOIN app.sys_role r ON r.id = u.role_id
-                WHERE """ + scopeClause + """
+                WHERE %s
                 ORDER BY u.created_at DESC, u.id DESC
                 OFFSET :offset LIMIT :limit
-                """, params, (rs, rowNum) -> new UserView(
+                """.formatted(scopeClause);
+        List<UserView> users = namedJdbc.query(selectSql, params, (rs, rowNum) -> new UserView(
                 rs.getLong("id"),
                 rs.getString("username"),
                 rs.getString("display_name"),
