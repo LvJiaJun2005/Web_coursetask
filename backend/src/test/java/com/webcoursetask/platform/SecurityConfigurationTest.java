@@ -21,7 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         SecurityConfiguration.class,
         ApiAuthenticationEntryPoint.class,
         ApiAccessDeniedHandler.class,
-        security.PasswordEncoderConfiguration.class
+        com.webcoursetask.platform.security.PasswordEncoderConfiguration.class
 })
 class SecurityConfigurationTest {
 
