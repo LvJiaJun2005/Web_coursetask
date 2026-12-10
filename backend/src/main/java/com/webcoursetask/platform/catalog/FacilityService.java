@@ -160,6 +160,22 @@ public class FacilityService {
         long id=insert(actor,body,required(body.reason(),1000));
         a.remember(actor,"FACILITY_CREATE",key,fp,id);return a.receipt(id);
     }
+    // Only the import service calls this path, inside its atomic batch transaction.
+    // Reuse the normal facility insert, numbering, snapshots and lifecycle rules.
+    long insertFromImport(AppUserPrincipal actor,Create body,String status,String reason){
+        if(!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
+            throw new IllegalStateException("An active batch transaction is required.");
+        a.write(actor,"FACILITY_CREATE");
+        a.region(actor,body.regionId(),"FACILITY_IMPORT");
+        a.region(actor,body.regionId(),"FACILITY_CREATE");
+        a.region(actor,body.regionId(),"FACILITY_READ");
+        if(!List.of("ACTIVE","DISABLED").contains(status))throw new IllegalArgumentException("Invalid import lifecycle.");
+        if("DISABLED".equals(status))a.region(actor,body.regionId(),"FACILITY_STATUS_MANAGE");
+        long id=insert(actor,body,required(reason,1000));
+        if("DISABLED".equals(status))status(actor,id,"\"0\"",new StatusChange("DISABLED",reason,true));
+        return id;
+    }
+
     private long insert(AppUserPrincipal actor,Create body,String reason){
         leaf(body.regionId());date(body.installedOn());long version=categoryVersion(body.categoryId());
         Long id=a.jdbc.queryForObject("""

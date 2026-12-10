@@ -21,7 +21,7 @@ export interface Grant {
   validFrom: string; validTo: string | null; revokedAt: string | null; reason: string; revocationReason?: string | null; effective?: boolean
 }
 export class ApiError extends Error {
-  constructor(public status: number, public code: string) { super(code) }
+  constructor(public status: number, public code: string, public detail?: string) { super(code) }
 }
 let onUnauthorized = () => {}
 export function setUnauthorizedHandler(handler: () => void) { onUnauthorized = handler }
@@ -37,17 +37,18 @@ async function request<T>(path: string, method = 'GET', body?: unknown, version?
     if (!token) throw new ApiError(0, 'CSRF_UNAVAILABLE')
     headers.set('X-XSRF-TOKEN', token)
   }
-  if (body !== undefined) headers.set('Content-Type', 'application/json')
+  const multipart = body instanceof FormData
+  if (body !== undefined && !multipart) headers.set('Content-Type', 'application/json')
   if (key) headers.set('Idempotency-Key', key)
   if (version !== undefined) headers.set('If-Match', '"' + version + '"')
   const response = await fetch('/api' + path, {
     method, headers, credentials: 'same-origin', cache: 'no-store',
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : multipart ? body as FormData : JSON.stringify(body),
   })
   if (!response.ok) {
     const data = await response.json().catch(() => null)
     if (response.status === 401 && !anonymous) onUnauthorized()
-    throw new ApiError(response.status, data?.error?.code || 'HTTP_ERROR')
+    throw new ApiError(response.status, data?.error?.code || 'HTTP_ERROR', data?.error?.message)
   }
   if (response.status === 204) return undefined as T
   return await response.json() as T
@@ -73,7 +74,9 @@ export function errorMessage(error: unknown, login = false): string {
   if (error.status === 404) return '资源不存在或不在授权范围内。'
   if (error.status === 409) return '记录已变更或存在冲突，请刷新列表后重试。'
   if (error.status === 428) return '缺少记录版本，请刷新列表后重试。'
-  if (error.status === 429) return '登录请求过于频繁，请稍后重试。'
+  if (error.status === 429) return login ? '登录请求过于频繁，请稍后重试。' : '请求过于频繁，请稍后重试。'
+  if (error.status === 413) return 'Excel 文件超过上传大小限制。'
+  if (error.status === 422) return error.detail || 'Excel 内容或结构不符合导入要求。'
   if (error.status === 400) return '输入不符合要求，请检查表单。'
   if (error.code === 'CSRF_UNAVAILABLE') return '无法初始化安全令牌，请刷新页面后重试。'
   return '操作未完成（HTTP ' + error.status + '），请核对后重试。'
@@ -119,4 +122,42 @@ export const catalog={
   facilityStatus:(id:number,version:number,body:unknown)=>request<Receipt>('/facilities/'+id+'/status-changes','POST',body,version),
   facilityReplace:(id:number,version:number,body:unknown,key:string)=>request<Receipt>('/facilities/'+id+'/replacements','POST',body,version,false,key),
   facilityHistory:(id:number)=>request<{archive:unknown[];regions:unknown[];locations:unknown[];replacements:unknown[]}>('/facilities/'+id+'/history'),
+}
+
+export const importHeaders=['设施名称','设施分类编码','区域编码','文字位置','安装日期','责任部门','内部备注','允许公开','生命周期','经度','纬度','坐标来源','采集时间','精度说明'] as const
+export interface ImportBatch {
+  id:number; actorId:number; fileDigest:string; status:'UPLOADED'|'INVALID'|'READY'|'COMMITTED';
+  rowCount:number; validationRevision:number; errorCount:number; warningCount:number; successCount:number;
+  createdAt:string; validatedAt:string|null; committedAt:string|null; commitReason:string|null
+}
+export interface ImportIssue {field:string;code:string;severity:'ERROR'|'WARNING';message:string}
+export interface ImportPreview {
+  rowNumber:number;name:string;categoryCode:string;regionCode:string;locationText:string;status:string;publicVisible:string;
+  suppliedValues:string[];issues:ImportIssue[]
+}
+export interface ImportDetail {
+  batch:ImportBatch; preview:ImportPreview[];
+  validationHistory:{revision:number;errorCount:number;warningCount:number;recordedAt:string}[];
+  results:{rowNumber:number;facilityId:number;facilityNo:string}[]
+}
+export interface ImportPage {items:ImportBatch[];total:number;page:number;size:number}
+export interface ImportConfirmation {validationRevision:number;confirmed:boolean;acceptWarnings:boolean;reason:string}
+export const facilityImports={
+  async template():Promise<Blob>{
+    const response=await fetch('/api/facility-imports/template',{credentials:'same-origin',cache:'no-store'})
+    if(!response.ok){
+      if(response.status===401)onUnauthorized()
+      const data=await response.json().catch(()=>null)
+      throw new ApiError(response.status,data?.error?.code||'HTTP_ERROR',data?.error?.message)
+    }
+    return response.blob()
+  },
+  upload:(file:File,key:string)=>{
+    const form=new FormData();form.append('file',file)
+    return request<Receipt>('/facility-imports','POST',form,undefined,false,key)
+  },
+  list:(page=1)=>request<ImportPage>('/facility-imports?page='+page+'&size=20'),
+  detail:(id:number)=>request<ImportDetail>('/facility-imports/'+id),
+  validate:(id:number)=>request<ImportDetail>('/facility-imports/'+id+'/validation','POST'),
+  commit:(id:number,body:ImportConfirmation,key:string)=>request<ImportDetail>('/facility-imports/'+id+'/commit','POST',body,undefined,false,key),
 }
