@@ -180,13 +180,25 @@ jobs:
           test -n "$POST_SESSION"
           test "$PRE_SESSION" != "$POST_SESSION"
 
-          curl -fsS -b /tmp/ci-cookies.txt -c /tmp/ci-cookies.txt \
-            http://localhost:8080/api/auth/session >/tmp/session.json
+          SESSION_STATUS="$(curl -sS -b /tmp/ci-cookies.txt -c /tmp/ci-cookies.txt \
+            -o /tmp/session.json -w '%{http_code}' http://localhost:8080/api/auth/session)"
+          if [ "$SESSION_STATUS" != "200" ]; then
+            echo "Session endpoint returned HTTP $SESSION_STATUS"
+            cat /tmp/session.json
+            cat /tmp/backend.log
+            exit 1
+          fi
           grep -q '"authenticated":true' /tmp/session.json
           grep -q '"roleCode":"BUSINESS_ADMIN"' /tmp/session.json
 
-          curl -fsS -b /tmp/ci-cookies.txt -c /tmp/ci-cookies.txt \
-            http://localhost:8080/api/users >/tmp/users.json
+          USERS_STATUS="$(curl -sS -b /tmp/ci-cookies.txt -c /tmp/ci-cookies.txt \
+            -o /tmp/users.json -w '%{http_code}' http://localhost:8080/api/users)"
+          if [ "$USERS_STATUS" != "200" ]; then
+            echo "User list endpoint returned HTTP $USERS_STATUS"
+            cat /tmp/users.json
+            cat /tmp/backend.log
+            exit 1
+          fi
           grep -q '"username":"ci-admin"' /tmp/users.json
 
           CSRF_AFTER="$(awk '$6=="XSRF-TOKEN" {print $7}' /tmp/ci-cookies.txt | tail -n 1)"
