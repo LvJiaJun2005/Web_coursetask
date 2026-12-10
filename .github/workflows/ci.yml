@@ -1,0 +1,141 @@
+name: CI
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop]
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure Git object format
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with: {distribution: temurin, java-version: '21', cache: maven}
+      - run: mvn -B -pl backend verify
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure Git object format
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22'}
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+        working-directory: frontend
+      - name: Lint frontend
+        run: npm run lint
+        working-directory: frontend
+      - name: Type-check frontend
+        run: npm run typecheck
+        working-directory: frontend
+      - name: Build frontend
+        run: npm run build
+        working-directory: frontend
+
+  database-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure Git object format
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with: {distribution: temurin, java-version: '21', cache: maven}
+      - name: Create ephemeral CI environment
+        shell: bash
+        run: |
+          POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          MIGRATOR_PASSWORD="$(openssl rand -hex 24)"
+          DB_PASSWORD="$(openssl rand -hex 24)"
+          cat > .env <<EOF
+          POSTGRES_DB=campus_ops_db
+          POSTGRES_USER=postgres
+          POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+          POSTGRES_PORT=5432
+          MIGRATOR_USERNAME=app_migrator
+          MIGRATOR_PASSWORD=${MIGRATOR_PASSWORD}
+          DB_USERNAME=app_runtime
+          DB_PASSWORD=${DB_PASSWORD}
+          DB_HOST=localhost
+          DB_PORT=5432
+          DB_NAME=campus_ops_db
+          SESSION_IDLE_TIMEOUT=30m
+          SESSION_COOKIE_SECURE=false
+          VITE_API_BASE_URL=/api
+          EOF
+      - name: Start PostGIS
+        run: docker compose up -d db
+      - name: Wait for PostGIS
+        shell: bash
+        run: |
+          for attempt in {1..30}; do
+            if docker compose exec -T db pg_isready -U postgres -d campus_ops_db; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs db
+          exit 1
+      - name: Apply Flyway migrations
+        run: bash scripts/db/migrate.sh
+      - name: Verify runtime database permissions
+        shell: bash
+        run: |
+          set -a
+          source .env
+          set +a
+          export PGPASSWORD="$DB_PASSWORD"
+          psql -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" -v ON_ERROR_STOP=1 \
+            -Atc "SELECT metadata_value FROM app.platform_metadata WHERE metadata_key='platform_schema_baseline'" | grep -qx "D0"
+          psql -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" -Atc "SELECT postgis_lib_version()" | grep -q .
+          if psql -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" \
+            -c "CREATE TABLE app.runtime_ddl_probe(id INTEGER)" >/tmp/runtime-ddl.log 2>&1; then
+            echo "ERROR: app_runtime unexpectedly has DDL privileges."
+            exit 1
+          fi
+          echo "Runtime DML access and DDL denial verified."
+      - name: Verify Spring Boot health and API authentication
+        shell: bash
+        run: |
+          set -a
+          source .env
+          set +a
+          export DB_USERNAME=app_runtime
+          export DB_PASSWORD
+          mvn -B -pl backend spring-boot:run >/tmp/backend.log 2>&1 &
+          BACKEND_PID=$!
+          trap 'kill "$BACKEND_PID" 2>/dev/null || true' EXIT
+          READY=0
+          for attempt in {1..30}; do
+            if curl -fsS http://localhost:8080/api/health >/tmp/health.json; then
+              READY=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$READY" -ne 1 ]; then
+            cat /tmp/backend.log
+            exit 1
+          fi
+          grep -q '"database":"UP"' /tmp/health.json
+          grep -q '"currentSchema":"app"' /tmp/health.json
+          curl -fsS -D /tmp/csrf.headers http://localhost:8080/api/auth/csrf >/tmp/csrf.json
+          grep -qi '^Set-Cookie: XSRF-TOKEN=' /tmp/csrf.headers
+          STATUS="$(curl -sS -o /tmp/unauth.json -w '%{http_code}' http://localhost:8080/api/private)"
+          test "$STATUS" = "401"
+          echo "Spring Boot health, CSRF cookie and unauthenticated 401 verified."
+      - name: Stop PostGIS
+        if: always()
+        run: docker compose down -v
