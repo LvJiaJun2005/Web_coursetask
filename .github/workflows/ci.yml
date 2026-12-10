@@ -21,7 +21,7 @@ jobs:
       - run: mvn -B -pl backend verify
 
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Configure Git object format
         run: git config --global init.defaultObjectFormat sha256
@@ -50,7 +50,7 @@ jobs:
         working-directory: frontend
 
   database-integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Configure Git object format
         run: git config --global init.defaultObjectFormat sha256
@@ -311,5 +311,5 @@ jobs:
           REGION_ID="$REGION_ID" OUTSIDER_ID="$OUTSIDER_ID" npm run test:integration
 
       - name: Stop PostGIS
-        if: always()
+        if: always() && hashFiles('.env') != ''
         run: docker compose down -v
