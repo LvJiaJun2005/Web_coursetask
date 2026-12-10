@@ -42,6 +42,12 @@ jobs:
       - name: Build frontend
         run: npm run build
         working-directory: frontend
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Run browser UI tests
+        run: npm test
+        working-directory: frontend
 
   database-integration:
     runs-on: ubuntu-latest
@@ -53,6 +59,14 @@ jobs:
           ref: ${{ github.head_ref || github.ref_name }}
       - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
         with: {distribution: temurin, java-version: '21', cache: maven}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22'}
+      - name: Install frontend integration dependencies
+        run: npm install --no-audit --no-fund
+        working-directory: frontend
+      - name: Install Chromium for integration
+        run: npx playwright install --with-deps chromium
+        working-directory: frontend
       - name: Create ephemeral CI environment
         shell: bash
         run: |
@@ -293,6 +307,9 @@ jobs:
           STATUS="$(curl -sS -o /tmp/unauth.json -w '%{http_code}' http://localhost:8080/api/private)"
           test "$STATUS" = "401"
           echo "Health, bootstrap, BCrypt login, server session, logout and anonymous session verified."
+          cd frontend
+          REGION_ID="$REGION_ID" OUTSIDER_ID="$OUTSIDER_ID" npm run test:integration
+
       - name: Stop PostGIS
         if: always()
         run: docker compose down -v

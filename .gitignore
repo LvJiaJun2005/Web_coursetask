@@ -14,3 +14,5 @@ Thumbs.db
 **/coverage/
 *.pem
 *.key
+**/playwright-report/
+**/test-results/

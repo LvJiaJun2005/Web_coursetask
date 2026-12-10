@@ -1,0 +1,29 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { useAuth } from './auth'
+import Login from './views/Login.vue'
+import Home from './views/Home.vue'
+import Users from './views/Users.vue'
+import Grants from './views/Grants.vue'
+import type { Role } from './api'
+export const homes: Record<Role, string> = {
+  CAMPUS_USER: '/campus', BUSINESS_ADMIN: '/admin', TECHNICIAN: '/technician', ACCEPTOR: '/acceptor',
+}
+export const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/', redirect: '/login' },
+    { path: '/login', component: Login, meta: { public: true } },
+    ...Object.entries(homes).map(([role, path]) => ({ path, component: Home, meta: { role } })),
+    { path: '/admin/users', component: Users, meta: { role: 'BUSINESS_ADMIN' } },
+    { path: '/admin/grants', component: Grants, meta: { role: 'BUSINESS_ADMIN' } },
+    { path: '/:pathMatch(.*)*', redirect: '/' },
+  ],
+})
+router.beforeEach(async to => {
+  const auth = useAuth()
+  if (!auth.ready) await auth.restore()
+  const role = auth.session.roleCode
+  if (!auth.authenticated || !role) return to.meta.public ? true : '/login'
+  if (to.meta.public || to.meta.role !== role) return homes[role]
+  return true
+})

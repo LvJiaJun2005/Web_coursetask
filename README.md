@@ -2,14 +2,14 @@
 
 本仓库用于建设单校区试点的公共设施报修、工单协同、维修验收、GIS 分析与预测预警平台。
 
-> 当前阶段：D0 已合并；D1 身份认证第一阶段正在开发。D1-1 实现真实账号认证与 Session 基础，不代表完整用户管理、区域授权、对象授权和字段裁剪已完成。
+> 当前阶段：D0、D1-1、D1-2、D1-3 已合并；D1-4 接入真实前端身份认证及用户、角色和区域授权管理。D1-5 对象级/字段级业务授权及后续业务尚未完成。
 
 ## 技术基线
 
 | 层次 | 技术 |
 |---|---|
 | 后端 | Java 21、Spring Boot 3.5.7、Spring Security、Spring JDBC |
-| 前端 | Vue 3、TypeScript、Vite、Element Plus、Axios、Pinia |
+| 前端 | Vue 3、TypeScript、Vite、Vue Router、Pinia、同源 Fetch |
 | 数据库 | PostgreSQL 17 + PostGIS |
 | 数据库迁移 | Flyway；迁移账号与应用运行账号分离 |
 | 工程 | Maven、Docker Compose、GitHub Actions |
@@ -143,3 +143,7 @@ D1-1 已建立四种业务角色、单角色用户模型、BCrypt、登录限流
 功能通过 PR 合并。数据库迁移、API、角色权限和区域范围变更必须在 PR 中说明。
 
 更多工程规则见 `CONTRIBUTING.md`、`SECURITY.md` 和 `docs/engineering/`。
+
+## D1-4 前端验收
+
+前端通过同源 `/api` 代理访问真实后端，不保存客户端身份令牌。运行 `cd frontend && npm install`、`npx playwright install chromium`、`npm test`、`npm run lint`、`npm run typecheck`、`npm run build`。真实前后端浏览器联调由 CI 在临时数据库执行。区域及权限代码暂按明确 ID/代码输入，详见 [D1-4 工程说明](docs/engineering/d1-frontend-auth.md)。

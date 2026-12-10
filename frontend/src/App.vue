@@ -1,26 +1,42 @@
-<template>
- <el-container class="shell">
-  <el-header class="header"><div class="brand"><div class="mark">校</div><div><b>智慧校园公共设施协同治理平台</b><small>Campus Facility Operations</small></div></div><el-tag>D0 工程底座</el-tag></el-header>
-  <el-main class="main">
-   <el-card shadow="never">
-    <el-tag type="success">工程初始化</el-tag><h1>系统运行状态</h1>
-    <p>当前仅验证前后端工程底座，尚未实现真实登录、报修和工单业务。</p>
-    <el-button type="primary" :loading="loading" @click="check">检查后端</el-button>
-    <el-alert v-if="result" :title="result" type="success" :closable="false" class="alert"/>
-    <el-alert v-if="error" :title="error" type="warning" :closable="false" class="alert"/>
-   </el-card>
-  </el-main>
-  <el-footer class="footer">业务功能将按照已确认的增量开发计划逐步交付</el-footer>
- </el-container>
-</template>
 <script setup lang="ts">
-import { ref } from 'vue'
-import axios from 'axios'
-const loading=ref(false), result=ref(''), error=ref('')
-async function check(){
- loading.value=true; result.value=''; error.value=''
- try { const r=await axios.get('/api/health'); result.value=JSON.stringify(r.data.data) }
- catch { error.value='暂时无法连接后端。请先启动 PostGIS、执行 Flyway 迁移并运行 Spring Boot。' }
- finally { loading.value=false }
+import { watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAuth } from './auth'
+import { homes } from './router'
+import { roleNames } from './api'
+const auth = useAuth()
+const router = useRouter()
+watch(() => auth.authenticated, (active) => {
+  if (!active && router.currentRoute.value.path !== '/login') void router.replace('/login')
+})
+async function signOut() {
+  try { await auth.logout(); await router.replace('/login') } catch { /* visible in notice */ }
 }
 </script>
+
+<template>
+  <div class="shell">
+    <header class="header">
+      <div class="brand"><div class="mark">校</div><div><strong>智慧校园公共设施协同治理平台</strong><small>Campus Facility Operations</small></div></div>
+      <div v-if="auth.authenticated && auth.session.roleCode" class="identity">
+        <span>{{ auth.session.displayName }} · {{ roleNames[auth.session.roleCode] }}</span>
+        <button class="secondary" :disabled="auth.busy" @click="signOut">退出登录</button>
+      </div>
+    </header>
+    <nav v-if="auth.authenticated && auth.session.roleCode" class="nav" aria-label="主导航">
+      <RouterLink :to="homes[auth.session.roleCode]">工作台</RouterLink>
+      <template v-if="auth.session.roleCode === 'BUSINESS_ADMIN'">
+        <RouterLink to="/admin/users">用户管理</RouterLink>
+        <RouterLink to="/admin/grants">区域授权</RouterLink>
+      </template>
+    </nav>
+    <main class="main">
+      <p v-if="!auth.ready" role="status">正在恢复服务器会话…</p>
+      <template v-else>
+        <p v-if="auth.notice" class="notice" role="status">{{ auth.notice }}</p>
+        <RouterView :key="auth.session.userId + ':' + auth.session.roleCode" />
+      </template>
+    </main>
+    <footer>智慧校园 · 服务端会话 · 后端权限校验</footer>
+  </div>
+</template>

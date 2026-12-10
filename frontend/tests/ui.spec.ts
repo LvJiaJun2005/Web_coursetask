@@ -1,0 +1,82 @@
+import { test, expect } from '@playwright/test'
+import type { Page } from '@playwright/test'
+const anon = { authenticated: false, userId: null, displayName: null, roleCode: null, expiresAt: null }
+const admin = { authenticated: true, userId: 1, displayName: '测试管理员', roleCode: 'BUSINESS_ADMIN', expiresAt: '2099-01-01T00:00:00Z' }
+async function mock(page: Page, initial = false) {
+  let active = initial
+  let denied = 0
+  let loginStatus = 200
+  await page.context().addCookies([{ name: 'XSRF-TOKEN', value: 'csrf-fixture', domain: '127.0.0.1', path: '/' }])
+  await page.route('**/api/**', async route => {
+    const req = route.request(), path = new URL(req.url()).pathname
+    if (path === '/api/auth/csrf') return route.fulfill({ json: { data: true } })
+    if (path === '/api/auth/session') return route.fulfill({ json: active ? admin : anon })
+    if (path === '/api/auth/login') {
+      expect(req.headers()['x-xsrf-token']).toBe('csrf-fixture')
+      if (loginStatus !== 200) return route.fulfill({ status: loginStatus, json: { error: { code: 'AUTHENTICATION_FAILED' } } })
+      active = true
+      return route.fulfill({ json: admin })
+    }
+    if (path === '/api/auth/logout') {
+      expect(req.headers()['x-xsrf-token']).toBe('csrf-fixture')
+      active = false
+      return route.fulfill({ status: 204 })
+    }
+    if (denied) return route.fulfill({ status: denied, json: { error: { code: 'ACCESS_DENIED' } } })
+    if (path === '/api/users') return route.fulfill({ json: { items: [], total: 0, page: 1, size: 20 } })
+    if (path === '/api/admin/region-grants') return route.fulfill({ json: [] })
+    return route.fulfill({ status: 404 })
+  })
+  return { deny: (status: number) => { denied = status }, loginStatus: (status: number) => { loginStatus = status }, expire: () => { active = false } }
+}
+test('anonymous deep link, login failure, successful login, reload, logout', async ({ page }) => {
+  const server = await mock(page)
+  await page.goto('/admin/users')
+  await expect(page).toHaveURL(/\/login$/)
+  server.loginStatus(401)
+  await page.getByLabel('账号', { exact: true }).fill('admin')
+  await page.getByLabel('密码', { exact: true }).fill('fixture-password')
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page.getByRole('status')).toContainText('账号或密码错误')
+  await expect(page.getByLabel('密码', { exact: true })).toHaveValue('')
+  server.loginStatus(200)
+  await page.getByLabel('密码', { exact: true }).fill('fixture-password')
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page).toHaveURL(/\/admin$/)
+  await page.getByRole('link', { name: '用户管理' }).click()
+  await expect(page.getByRole('heading', { name: '用户管理' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '用户管理' })).toBeVisible()
+  await page.getByRole('button', { name: '退出登录' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+})
+test('403 retains session, 401 clears it and removes admin content', async ({ page }) => {
+  const server = await mock(page, true)
+  await page.goto('/admin/users')
+  await expect(page.getByRole('heading', { name: '用户管理' })).toBeVisible()
+  server.deny(403)
+  await page.getByRole('button', { name: '查询' }).click()
+  await expect(page.getByRole('alert')).toContainText('服务器拒绝')
+  await expect(page.getByRole('link', { name: '区域授权' })).toBeVisible()
+  server.deny(401)
+  server.expire()
+  await page.getByRole('button', { name: '查询' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByRole('link', { name: '用户管理' })).toHaveCount(0)
+})
+test('role routes refuse mismatched menu without claiming server permission', async ({ page }) => {
+  await page.route('**/api/auth/session', route => route.fulfill({ json: { ...admin, roleCode: 'TECHNICIAN' } }))
+  await page.goto('/admin/grants')
+  await expect(page).toHaveURL(/\/technician$/)
+  await expect(page.getByRole('link', { name: '区域授权' })).toHaveCount(0)
+  await expect(page.getByText('当前角色：维修人员')).toBeVisible()
+})
+test('anonymous session on explicit refresh returns to login', async ({ page }) => {
+  const server = await mock(page, true)
+  await page.goto('/admin')
+  await expect(page.getByRole('heading', { name: /你好/ })).toBeVisible()
+  server.expire()
+  await page.getByRole('button', { name: '检查当前会话' }).click()
+  await expect(page).toHaveURL(/\/login$/)
+})
