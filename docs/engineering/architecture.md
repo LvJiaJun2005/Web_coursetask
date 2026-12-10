@@ -1,7 +1,7 @@
 # 总体工程架构基线
 
 ## 系统定位
-单校区试点，前后端分离，模块化单体。系统角色为普通用户、维修人员、业务管理员、核心系统管理员四类；一个账号只允许一个角色，角色提升采用替换而非叠加。专业验收资格属于维修人员的业务能力，不构成独立系统角色。
+单校区试点，前后端分离，模块化单体。本期严格采用四类业务角色：师生用户、业务管理员、维修人员、验收人员；一个账号只绑定一种角色，角色变更采用替换而非叠加，并记录变更前后角色、操作者和时间。核心系统管理员不作为本期业务角色，平台部署维护由项目开发/运维人员通过受控方式完成。
 
 ## 技术分层
 - 前端：Vue 3 + TypeScript + Element Plus；Leaflet、ECharts 后续接入。
@@ -9,7 +9,7 @@
 - 后端：Java 21 + Spring Boot 3.5 + Spring Security。
 - 数据访问：Spring JDBC；空间查询使用 PostGIS SQL。
 - 数据库：PostgreSQL 17 + PostGIS；结构变更使用 Flyway。
-- 文件：文件与元数据分离；上传先隔离，下载时重新检查父对象权限。
+- 文件：文件与元数据分离；上传先隔离，下载时重新检查父业务对象权限。
 
 ## 后端模块边界
 auth-user、facility-region、report、workorder-dispatch、repair、acceptance、gis-analytics、prediction-alert、notification-audit。
@@ -22,7 +22,7 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 - 验收通过与工单结单在同一事务内完成。
 - 预测只辅助决策，不自动派单或结单。
 - 新规则版本不追溯改变已有工单绑定的规则版本。
-- 业务管理员的区域和权限范围由服务端校验；跨区域授权必须限定范围并保留授权、撤销记录。
+- 业务管理员的区域范围由服务端授权关系解析；创建和撤销区域授权必须校验授权者自身范围并保留审计记录。
 
 ## 阶段边界
-D0 建立工程骨架、数据库连接、PostGIS、Flyway、Session/CSRF、健康检查和 CI。D1 实现真实账号、登录、四类系统角色及对象/区域/字段授权。
+D0 建立工程骨架、数据库连接、PostGIS、Flyway、Session/CSRF、健康检查和 CI。D1 实现真实账号、登录、四类业务角色、账号启停，以及对象/区域/字段授权和越权测试。
