@@ -248,7 +248,7 @@ onMounted(async()=>{
         <button :disabled="dispatchBusy||!dispatchSummary?.candidates.length">
           {{detail.status==='DISPATCHED'?'撤销当前派单并重新指派':'创建派单'}}
         </button>
-        <button type="button" class="secondary" :disabled="dispatchBusy" @click="loadDispatch(detail!.id)">刷新派单信息</button>
+        <button type="button" class="secondary" :disabled="dispatchBusy" @click="loadDispatch(detail.id)">刷新派单信息</button>
       </form>
       <h4>派单尝试历史</h4>
       <ul class="report-timeline">
