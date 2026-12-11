@@ -12,15 +12,9 @@ const mode=ref<'globalCreate'|'globalVersion'|'regionalCreate'|'regionalVersion'
 const selected=ref<FaultCategoryManaged|null>(null)
 const busy=ref(false),error=ref(''),notice=ref('')
 let key=''
-const form=ref({code:'',name:'',parentId:'',severityReference:'',globalCategoryVersionId:'',status:'ACTIVE',reason:''})
+const form=ref({code:'',name:'',parentId:'',severityReference:'',globalCategoryVersionId:'',status:'ACTIVE',reason:'',confirmed:false})
 const selectedRegion=computed(()=>regions.value.find(r=>String(r.id)===regionId.value))
 function localError(e:unknown){return e instanceof Error&&!(e instanceof ApiError)&&!(e instanceof TypeError)?e.message:errorMessage(e)}
-function parentName(items:FaultCategoryOption[],id:number|null){return id===null?'—':items.find(x=>x.id===id)?.name||('分类 #'+id)}
-function depth(items:FaultCategoryOption[],item:FaultCategoryOption){
-  let d=0,p=item.parentId;const seen=new Set<number>()
-  while(p!==null&&!seen.has(p)&&d<4){seen.add(p);d++;p=items.find(x=>x.id===p)?.parentId??null}
-  return d
-}
 async function loadGlobal(){
   const [managed,options]=await Promise.all([faultReports.managedGlobal(),faultReports.options()])
   globalItems.value=managed.data;globalOptions.value=options.data
@@ -58,14 +52,14 @@ async function submit(){
     if(mode.value==='globalCreate'){
       await faultReports.createGlobal({code:f.code.trim(),name:f.name.trim(),parentId:f.parentId?Number(f.parentId):null,severityReference:f.severityReference.trim()||null,reason:f.reason.trim()},key)
     }else if(mode.value==='globalVersion'&&selected.value){
-      await faultReports.publishGlobal(selected.value.id,selected.value.rowVersion,{name:f.name.trim(),severityReference:f.severityReference.trim()||null,status:f.status,reason:f.reason.trim()},key)
+      await faultReports.publishGlobal(selected.value.id,selected.value.rowVersion,{name:f.name.trim(),severityReference:f.severityReference.trim()||null,status:f.status,reason:f.reason.trim(),confirmed:f.confirmed},key)
     }else if(mode.value==='regionalCreate'){
       if(!regionId.value)throw new Error('请先选择有管理权限的区域。')
       await faultReports.createRegional(Number(regionId.value),{code:f.code.trim(),name:f.name.trim(),parentId:f.parentId?Number(f.parentId):null,globalCategoryVersionId:Number(f.globalCategoryVersionId),reason:f.reason.trim()},key)
     }else if(mode.value==='regionalVersion'&&selected.value){
       if(!regionId.value)throw new Error('请先选择区域。')
       await faultReports.publishRegional(Number(regionId.value),selected.value.id,selected.value.rowVersion,
-        {name:f.name.trim(),globalCategoryVersionId:Number(f.globalCategoryVersionId),status:f.status,reason:f.reason.trim()},key)
+        {name:f.name.trim(),globalCategoryVersionId:Number(f.globalCategoryVersionId),status:f.status,reason:f.reason.trim(),confirmed:f.confirmed},key)
     }else return
     close();await loadGlobal();await loadRegional();notice.value='服务器已保存分类版本。'
   }catch(e){error.value=localError(e)}
@@ -123,6 +117,7 @@ watch(regionId,()=>{if(regions.value.length)void loadRegional()})
         <option v-for="x in globalOptions" :key="x.categoryVersionId" :value="String(x.categoryVersionId)">{{x.name}} · {{x.code}} · v{{x.version}}</option>
       </select></label>
       <label v-if="mode==='globalVersion'||mode==='regionalVersion'">版本状态<select v-model="form.status"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label>
+      <label v-if="(mode==='globalVersion'||mode==='regionalVersion')&&form.status==='DISABLED'" class="check"><input v-model="form.confirmed" type="checkbox" required>我确认停用该分类版本，并理解相关上报入口可能受到影响</label>
       <label>变更原因<textarea v-model="form.reason" required maxlength="1000"></textarea></label>
       <p class="muted">版本发布使用当前记录版本进行 If-Match 校验，并要求 Idempotency-Key；历史版本不会覆盖。</p>
       <div class="actions"><button :disabled="busy">提交分类变更</button><button type="button" class="secondary" :disabled="busy" @click="close">取消</button></div>
