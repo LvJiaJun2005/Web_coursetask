@@ -15,14 +15,17 @@ test('real backend: campus creates and supplements a fault report in the browser
   const categoryVersion=process.env.D2_REPORT_CATEGORY_VERSION_ID
   if(!username||!password||!region||!facilityCategory||!categoryVersion)
     throw new Error('D2-3 browser fixture environment is required.')
-  const description='D2-3 browser submitted report '+Date.now()
+  const description=process.env.D2_REPORT_BROWSER_DESCRIPTION
+  if(!description)throw new Error('D2-3 browser report description is required.')
   await login(page,username,password)
   await expect(page).toHaveURL(/\/campus$/)
   await page.getByRole('link',{name:'故障上报'}).click()
   await expect(page.getByRole('heading',{name:'故障上报与我的报告'})).toBeVisible()
   await page.getByLabel('上报区域').selectOption(region)
   await page.getByLabel('暂时无法定位具体设施').check()
+  await expect(page.getByLabel('设施类型').locator('option[value="'+facilityCategory+'"]')).toHaveCount(1)
   await page.getByLabel('设施类型').selectOption(facilityCategory)
+  await expect(page.getByLabel('故障分类（选择末级分类）').locator('option[value="'+categoryVersion+'"]')).toHaveCount(1)
   await page.getByLabel('故障分类（选择末级分类）').selectOption(categoryVersion)
   await page.getByLabel('文字位置').fill('浏览器联调：A1 东门入口')
   await page.getByLabel('故障部件（可选）').fill('照明灯具')
@@ -40,14 +43,15 @@ test('real backend: campus creates and supplements a fault report in the browser
 
 test('real backend: administrator manages taxonomy and completes report review in the browser', async ({ page }) => {
   const password=process.env.BOOTSTRAP_ADMIN_PASSWORD
+  const adminUsername=process.env.BOOTSTRAP_ADMIN_USERNAME
   const reportUser=process.env.D2_REPORT_USER
   const reportPassword=process.env.D2_REPORT_PASSWORD
   const region=process.env.D2_REPORT_REGION_ID
   const facility=process.env.D2_REPORT_FACILITY_ID
   const description=process.env.D2_REPORT_BROWSER_DESCRIPTION
-  if(!password||!reportUser||!reportPassword||!region||!facility||!description)
+  if(!password||!adminUsername||!reportUser||!reportPassword||!region||!facility||!description)
     throw new Error('D2-3 administrator browser fixture environment is required.')
-  await login(page,'ci-admin',password)
+  await login(page,adminUsername,password)
   await expect(page).toHaveURL(/\/admin$/)
   await page.getByRole('link',{name:'故障分类'}).click()
   await expect(page.getByRole('heading',{name:'故障分类管理'})).toBeVisible()
