@@ -22,9 +22,9 @@ public class FaultCategoryService {
         this.jdbc = jdbc;
     }
 
-    public record GlobalCreate(String code, String name, Long parentId, String severityReference, String reason) {}
+    public record GlobalCreate(String code, String name, Long parentId, String severityReference, String reason, boolean root) {}
     public record GlobalVersion(String name, String severityReference, String status, String reason, boolean confirmed) {}
-    public record RegionalCreate(String code, String name, Long parentId, long globalCategoryVersionId, String reason) {}
+    public record RegionalCreate(String code, String name, Long parentId, long globalCategoryVersionId, String reason, boolean root) {}
     public record RegionalVersion(String name, long globalCategoryVersionId, String status, String reason, boolean confirmed) {}
 
     private record GlobalIdentity(long id, int level, Long parentId, long currentVersion, String status, long rowVersion) {}
@@ -75,8 +75,14 @@ public class FaultCategoryService {
         String code=CatalogAccess.code(body.code());
         String name=CatalogAccess.required(body.name(),120);
         String reason=CatalogAccess.required(body.reason(),1000);
-        Long parent=body.parentId();
-        if(parent!=null && parent==0L) parent=null; // Treat the empty-select sentinel as a root category.
+        Long parent;
+        if(body.root()){
+            if(body.parentId()!=null&&body.parentId()>0) throw new IllegalArgumentException("A root category cannot have a parent.");
+            parent=null;
+        }else{
+            parent=body.parentId();
+            if(parent==null||parent==0L) throw new IllegalArgumentException("A child category requires a parent.");
+        }
         long parentVersion=globalParentVersion(parent);
         Long id;
         if(parent==null){
@@ -145,8 +151,14 @@ public class FaultCategoryService {
         String code=CatalogAccess.code(body.code());
         String name=CatalogAccess.required(body.name(),120);
         String reason=CatalogAccess.required(body.reason(),1000);
-        Long parent=body.parentId();
-        if(parent!=null && parent==0L) parent=null; // Treat the empty-select sentinel as a regional root.
+        Long parent;
+        if(body.root()){
+            if(body.parentId()!=null&&body.parentId()>0) throw new IllegalArgumentException("A regional root category cannot have a parent.");
+            parent=null;
+        }else{
+            parent=body.parentId();
+            if(parent==null||parent==0L) throw new IllegalArgumentException("A regional child category requires a parent.");
+        }
         long parentVersion=regionalParentVersion(regionId,parent);
         int level=parent==null?1:regional(regionId,parent).level()+1;
         if (level>3) throw new CatalogConflictException();
