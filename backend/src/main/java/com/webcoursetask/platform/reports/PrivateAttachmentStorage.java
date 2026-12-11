@@ -33,15 +33,19 @@ public class PrivateAttachmentStorage {
     }
 
     public void stage(UUID key, byte[] bytes) {
+        Path target = null;
         try {
             Path staging = stagingDirectory();
-            Path target = staging.resolve(key + ".part");
+            target = staging.resolve(key + ".part");
             if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
                 throw new StorageException("An attachment staging object already exists.");
             }
             Files.write(target, bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
             privateFile(target);
         } catch (IOException e) {
+            if (target != null) {
+                try { Files.deleteIfExists(target); } catch (IOException ignored) { }
+            }
             throw new StorageException("The attachment could not be written to private staging storage.", e);
         }
     }
