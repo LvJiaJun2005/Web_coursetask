@@ -169,7 +169,10 @@ request root GET "/api/work-orders/$order_two/dispatch-candidates" 200
 check --argjson id "$tech_id" 'any(.data.candidates[];.id==$id and .qualificationAssessment=="NOT_REQUIRED" and .requiredQualificationCount==0)'
 check '.data.qualificationAssessmentConfigured==true'
 
-# Exercise qualification catalog creation and retirement through the actual administrator UI.
+# Exercise the complete qualification lifecycle through the actual administrator and technician UIs.
+export D4_BROWSER_TECHNICIAN_USERNAME=d4-qualification-tech
+export D4_BROWSER_TECHNICIAN_PASSWORD="$fixture_password"
+export D4_BROWSER_REGION_ID="$region_a1"
 cd frontend
 npx playwright test tests/qualifications.integration.spec.ts
 cd ..
