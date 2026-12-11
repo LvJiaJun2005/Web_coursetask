@@ -41,6 +41,11 @@ SELECT to_regclass('app.work_order_repair_rounds') IS NOT NULL
  AND to_regclass('app.work_order_repair_safety_items') IS NOT NULL
  AND to_regclass('app.work_order_repair_safety_assessments') IS NOT NULL
  AND to_regclass('app.work_order_repair_submissions') IS NOT NULL
+ AND to_regclass('app.work_order_repair_safety_items') IS NOT NULL
+ AND to_regclass('app.work_order_repair_safety_assessments') IS NOT NULL
+ AND EXISTS(SELECT 1 FROM information_schema.columns
+   WHERE table_schema='app' AND table_name='work_order_repair_attachments'
+     AND column_name='evidence_type')
  AND (SELECT count(*) FROM app.work_order_repair_rounds)=0
  AND (SELECT count(*) FROM app.work_order_repair_records)=0
  AND (SELECT count(*) FROM app.work_order_repair_attachments)=0
@@ -59,6 +64,8 @@ SELECT to_regclass('app.work_order_repair_rounds') IS NOT NULL
  AND NOT has_table_privilege('app_runtime','app.work_order_repair_records','DELETE')
  AND has_column_privilege('app_runtime','app.work_order_repair_attachments','evidence_type','INSERT')
  AND has_column_privilege('app_runtime','app.work_order_repair_attachments','storage_key','INSERT')
+ AND has_column_privilege('app_runtime','app.work_order_repair_attachments','evidence_type','INSERT')
+ AND NOT has_column_privilege('app_runtime','app.work_order_repair_attachments','evidence_type','UPDATE')
  AND has_column_privilege('app_runtime','app.work_order_repair_attachments','status','UPDATE')
  AND NOT has_column_privilege('app_runtime','app.work_order_repair_attachments','status','INSERT')
  AND NOT has_table_privilege('app_runtime','app.work_order_repair_attachments','DELETE')
@@ -76,4 +83,4 @@ SELECT to_regclass('app.work_order_repair_rounds') IS NOT NULL
    WHERE tgrelid='app.work_orders'::regclass AND tgname='work_order_update_guard');
 SQL
 
-echo 'D4 V12-to-V13 populated upgrade passed: users, facilities, reports, work orders, dispatch, notifications and qualification snapshots remain unchanged; repair schema and least-privilege grants verified.'
+echo 'D4 V12-to-V14 populated upgrade passed: users, facilities, reports, work orders, dispatch, notifications and qualification snapshots remain unchanged; repair rounds, timeline, safety checklist, purpose-bound evidence and least-privilege grants verified.'
