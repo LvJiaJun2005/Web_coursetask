@@ -402,6 +402,43 @@ CREATE TRIGGER work_order_qualification_snapshot_guard
  BEFORE INSERT OR UPDATE ON app.work_orders
  FOR EACH ROW EXECUTE FUNCTION app.validate_work_order_qualification_snapshot();
 
+-- Enforce required qualifications again at the database boundary. FOR SHARE
+-- serializes dispatch against a concurrent credential revocation.
+CREATE FUNCTION app.validate_work_order_assignment_qualification() RETURNS trigger LANGUAGE plpgsql AS $assignment_qualification$
+DECLARE
+ order_region BIGINT;
+ requirement_set BIGINT;
+ required_qualification BIGINT;
+BEGIN
+ SELECT region_id_snapshot,qualification_requirement_set_id
+ INTO order_region,requirement_set
+ FROM app.work_orders WHERE id=NEW.work_order_id;
+ IF requirement_set IS NULL THEN
+   RETURN NEW;
+ END IF;
+ FOR required_qualification IN
+   SELECT qualification_id FROM app.fault_category_qualification_requirements
+   WHERE set_id=requirement_set AND requirement_level='REQUIRED'
+ LOOP
+   PERFORM q.id
+   FROM app.technician_qualification_records q
+   JOIN app.active_region_ancestry a
+     ON a.region_id=order_region AND a.ancestor_id=q.region_id
+   WHERE q.technician_user_id=NEW.assigned_to
+     AND q.qualification_id=required_qualification
+     AND q.status='VERIFIED' AND q.valid_from<=CURRENT_DATE
+     AND (q.valid_until IS NULL OR q.valid_until>=CURRENT_DATE)
+   FOR SHARE OF q;
+   IF NOT FOUND THEN
+     RAISE EXCEPTION 'The assigned technician lacks a current required qualification for this work order';
+   END IF;
+ END LOOP;
+ RETURN NEW;
+END $assignment_qualification$;
+CREATE TRIGGER work_order_assignment_qualification_guard
+ BEFORE INSERT ON app.work_order_assignments
+ FOR EACH ROW EXECUTE FUNCTION app.validate_work_order_assignment_qualification();
+
 -- The app may create qualification submissions, append review events and retire
 -- catalog entries/requirement sets, but cannot rewrite evidence or qualification history.
 REVOKE INSERT,UPDATE,DELETE ON app.technician_qualifications FROM app_runtime;
