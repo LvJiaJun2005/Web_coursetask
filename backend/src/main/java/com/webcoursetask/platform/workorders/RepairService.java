@@ -128,7 +128,11 @@ public class RepairService {
         if(previous!=null){
             if(((Number)previous.get("workOrderId")).longValue()!=workOrderId||!digest.equals(previous.get("digest")))
                 throw new RepairConflictException();
-            return roundDetail(((Number)previous.get("id")).longValue());
+            long previousRoundId=((Number)previous.get("id")).longValue();
+            RoundState previousRound=round(previousRoundId,false);
+            authorizeRoundRead(actor,previousRound);
+            if(previousRound.workOrderId()!=workOrderId)throw new RepairConflictException();
+            return roundDetail(previousRoundId);
         }
         OrderState order=order(workOrderId,true);
         if(order.rowVersion()!=expected)throw new RepairConflictException();
@@ -225,6 +229,8 @@ public class RepairService {
         if(previous!=null){
             if(((Number)previous.get("roundId")).longValue()!=roundId||!digest.equals(previous.get("digest")))
                 throw new RepairConflictException();
+            RoundState previousRound=round(roundId,false);
+            authorizeRoundRead(actor,previousRound);
             return recordDetail(((Number)previous.get("id")).longValue());
         }
         RoundState round=round(roundId,true);
@@ -279,6 +285,8 @@ public class RepairService {
         if(previous!=null){
             if(((Number)previous.get("roundId")).longValue()!=roundId||!digest.equals(previous.get("digest")))
                 throw new RepairConflictException();
+            RoundState previousRound=round(roundId,false);
+            authorizeRoundRead(actor,previousRound);
             return submissionDetail(((Number)previous.get("id")).longValue());
         }
         RoundState round=round(roundId,true);assertWritableRound(actor,round);
@@ -402,6 +410,8 @@ public class RepairService {
         if(previous!=null){
             if(((Number)previous.get("roundId")).longValue()!=roundId||!digest.equals(previous.get("digest")))
                 throw new RepairConflictException();
+            RoundState previousRound=round(roundId,false);
+            authorizeRoundRead(actor,previousRound);
             return safetyAssessmentDetail(((Number)previous.get("id")).longValue());
         }
         RoundState round=round(roundId,true);assertWritableRound(actor,round);
