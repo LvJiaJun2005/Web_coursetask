@@ -49,6 +49,9 @@ BEGIN
  INSERT INTO app.fault_category_versions(category_id,version,parent_category_version_id,name,status,reason,actor_id)
  VALUES(global_child,1,global_root_version,'D23 child','ACTIVE','D2-3 schema test',actor) RETURNING id INTO global_child_version;
 
+ INSERT INTO app.fault_category_versions(category_id,version,parent_category_version_id,name,status,reason,actor_id)
+ VALUES(global_root,2,NULL,'D23 disabled root','DISABLED','D2-3 schema test',actor) RETURNING id INTO disabled_global_version;
+
  INSERT INTO app.region_fault_categories(region_id,code,level,parent_id)
  VALUES(report_region,'D23_SCHEMA_REGION_ROOT',1,NULL) RETURNING id INTO regional_root;
  INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
@@ -84,13 +87,14 @@ BEGIN
    (SELECT id FROM app.facility_categories WHERE code='LIGHTING' LIMIT 1),
    global_root_version,regional_leaf_version,'D23 schema fixture location','D23 schema fixture report')
  RETURNING id INTO report_id;
- INSERT INTO app.fault_report_state(report_id,status) VALUES(report_id,'PENDING_REVIEW');
+ INSERT INTO app.fault_report_state(report_id,status) VALUES(report_id,'PENDING_FACILITY_VERIFICATION');
 
  IF has_table_privilege('app_runtime','app.fault_reports','UPDATE')
     OR has_table_privilege('app_runtime','app.fault_reports','DELETE')
     OR has_table_privilege('app_runtime','app.fault_category_versions','UPDATE')
     OR has_table_privilege('app_runtime','app.region_fault_category_versions','DELETE')
     OR has_table_privilege('app_runtime','app.fault_report_reviews','UPDATE')
+    OR has_table_privilege('app_runtime','app.fault_report_idempotency','UPDATE')
     OR has_table_privilege('app_runtime','app.fault_report_idempotency','DELETE') THEN
    RAISE EXCEPTION 'D2-3 append-only runtime privileges are not enforced';
  END IF;
@@ -98,7 +102,7 @@ BEGIN
  BEGIN
    INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
      global_category_version_id,name,status,reason,actor_id)
-   VALUES(regional_root_two,campus,2,NULL,disabled_global_version,'invalid mapping','ACTIVE','must fail',actor);
+   VALUES(regional_root_two,report_region,2,NULL,disabled_global_version,'invalid mapping','ACTIVE','must fail',actor);
    RAISE EXCEPTION 'A regional root with a non-level-1/2 mapping was accepted';
  EXCEPTION WHEN OTHERS THEN
    IF SQLERRM='A regional root with a non-level-1/2 mapping was accepted' THEN RAISE; END IF;
@@ -107,7 +111,7 @@ BEGIN
  BEGIN
    INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
      global_category_version_id,name,status,reason,actor_id)
-   VALUES(regional_root_two,campus,2,regional_root_version,global_root_version,'wrong parent','ACTIVE','must fail',actor);
+   VALUES(regional_root_two,report_region,2,regional_root_version,global_root_version,'wrong parent','ACTIVE','must fail',actor);
    RAISE EXCEPTION 'A mismatched regional parent version was accepted';
  EXCEPTION WHEN OTHERS THEN
    IF SQLERRM='A mismatched regional parent version was accepted' THEN RAISE; END IF;
