@@ -35,6 +35,9 @@ CREATE INDEX ix_user_notifications_unread
  WHERE read_at IS NULL;
 CREATE INDEX ix_user_notifications_resource
  ON app.user_notifications(resource_type,resource_id,created_at DESC);
+CREATE INDEX ix_work_order_assignments_expiry_scan
+ ON app.work_order_assignments(response_deadline,work_order_id,id)
+ WHERE status='PENDING_RESPONSE' AND response_deadline IS NOT NULL;
 
 CREATE FUNCTION app.validate_user_notification_insert() RETURNS trigger LANGUAGE plpgsql AS $notification_insert$
 BEGIN
