@@ -145,7 +145,7 @@ public class ApiExceptionHandler {
     }
     @ExceptionHandler(com.webcoursetask.platform.workorders.RepairAttachmentService.RepairAttachmentConflictException.class)
     public ResponseEntity<Map<String,Object>> repairAttachmentConflict() {
-        return response(HttpStatus.CONFLICT,"ATTACHMENT_CONFLICT","The repair round or idempotent upload request has changed.");
+        return response(HttpStatus.CONFLICT,"REPAIR_ATTACHMENT_CONFLICT","The repair round or idempotent upload request has changed.");
     }
     @ExceptionHandler(com.webcoursetask.platform.workorders.RepairAttachmentService.RepairAttachmentNotFoundException.class)
     public ResponseEntity<Map<String,Object>> repairAttachmentNotFound() {
@@ -153,11 +153,11 @@ public class ApiExceptionHandler {
     }
     @ExceptionHandler(com.webcoursetask.platform.workorders.RepairAttachmentService.RepairAttachmentQuotaException.class)
     public ResponseEntity<Map<String,Object>> repairAttachmentQuota() {
-        return response(HttpStatus.CONFLICT,"ATTACHMENT_QUOTA_EXCEEDED","The repair round has reached its evidence limit.");
+        return response(HttpStatus.CONFLICT,"REPAIR_ATTACHMENT_QUOTA_EXCEEDED","The repair round has reached its evidence limit.");
     }
     @ExceptionHandler(com.webcoursetask.platform.workorders.RepairAttachmentService.RepairAttachmentRateLimitException.class)
     public ResponseEntity<Map<String,Object>> repairAttachmentRateLimited() {
-        return response(HttpStatus.TOO_MANY_REQUESTS,"RATE_LIMITED","Too many repair evidence uploads. Retry later.");
+        return response(HttpStatus.TOO_MANY_REQUESTS,"REPAIR_ATTACHMENT_RATE_LIMITED","Too many repair evidence uploads. Retry later.");
     }
 
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
