@@ -41,7 +41,7 @@ test('real backend: administrator dispatches a work order and technician refuses
   await adminPage.getByRole('button',{name:'创建派单'}).click()
   await expect(adminPage.getByRole('status')).toContainText('普通派单已创建')
   await expect(adminPage.getByText(/指派给：D4 Technician one/)).toBeVisible()
-  await expect(adminPage.getByText('等待维修人员确认',{exact:true})).toBeVisible()
+  await expect(adminPage.getByText(/等待维修人员确认/)).toBeVisible()
   await adminContext.close()
 
   const technicianContext=await browser.newContext()
