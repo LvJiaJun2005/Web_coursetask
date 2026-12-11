@@ -53,4 +53,32 @@ SELECT has_table_privilege('app_runtime','app.work_order_assignments','SELECT')
  AND has_column_privilege('app_runtime','app.work_order_events','actor_id','INSERT');
 SQL
 
-echo 'D4-1 dispatch schema passed: single-active-assignment index, immutable identity/history, assignment state guards, event requirements and narrow runtime privileges verified.'
+query <<'SQL' | grep -qx t
+SELECT to_regclass('app.user_notifications') IS NOT NULL
+ AND EXISTS(SELECT 1 FROM app.permissions WHERE permission_code='NOTIFICATION_READ')
+ AND NOT EXISTS(SELECT 1 FROM app.roles r
+   WHERE r.role_code IN ('CAMPUS_USER','BUSINESS_ADMIN','TECHNICIAN','ACCEPTOR')
+     AND NOT EXISTS(SELECT 1 FROM app.role_permissions p
+       WHERE p.role_code=r.role_code AND p.permission_code='NOTIFICATION_READ'))
+ AND EXISTS(SELECT 1 FROM pg_indexes
+   WHERE schemaname='app' AND indexname='ix_user_notifications_unread')
+ AND EXISTS(SELECT 1 FROM pg_trigger
+   WHERE tgrelid='app.user_notifications'::regclass AND tgname='user_notification_insert_guard')
+ AND EXISTS(SELECT 1 FROM pg_trigger
+   WHERE tgrelid='app.user_notifications'::regclass AND tgname='user_notification_update_guard');
+SQL
+
+query <<'SQL' | grep -qx t
+SELECT has_table_privilege('app_runtime','app.user_notifications','SELECT')
+ AND NOT has_table_privilege('app_runtime','app.user_notifications','INSERT')
+ AND NOT has_table_privilege('app_runtime','app.user_notifications','UPDATE')
+ AND NOT has_table_privilege('app_runtime','app.user_notifications','DELETE')
+ AND has_column_privilege('app_runtime','app.user_notifications','recipient_user_id','INSERT')
+ AND has_column_privilege('app_runtime','app.user_notifications','message','INSERT')
+ AND NOT has_column_privilege('app_runtime','app.user_notifications','read_at','INSERT')
+ AND has_column_privilege('app_runtime','app.user_notifications','read_at','UPDATE')
+ AND NOT has_column_privilege('app_runtime','app.user_notifications','title','UPDATE')
+ AND has_sequence_privilege('app_runtime','app.user_notifications_id_seq','USAGE');
+SQL
+
+echo 'D4 dispatch and notification schema passed: single-active-assignment, immutable history, scoped notifications and narrow runtime privileges verified.'
