@@ -58,10 +58,10 @@ public class WorkOrderService {
     public List<Map<String,Object>> duplicateCandidates(AppUserPrincipal actor, long reportId) {
         authorize(actor, "WORK_ORDER_READ_SCOPED");
         ReportState report = report(reportId, false);
-        if (!List.of("UNDER_REVIEW","LINKED_TO_WORK_ORDER").contains(report.status()))
-            throw new CatalogAccess.CatalogConflictException();
         requireRegion(actor, report.regionId(), "WORK_ORDER_READ_SCOPED");
         requireRegion(actor, report.regionId(), "FAULT_REPORT_READ");
+        if (!List.of("UNDER_REVIEW","LINKED_TO_WORK_ORDER").contains(report.status()))
+            throw new CatalogAccess.CatalogConflictException();
         if (report.facilityId() == null) return List.of();
         List<Map<String,Object>> candidates = candidateRows(report);
         if ("LINKED_TO_WORK_ORDER".equals(report.status())) {
@@ -234,7 +234,10 @@ public class WorkOrderService {
             if (previous.reportId() != body.reportId() || !previous.digest().equals(digest))
                 throw new CatalogAccess.CatalogConflictException();
             OrderState prior = order(previous.workOrderId(), false);
+            ReportState priorReport = report(body.reportId(), false);
             requireRegion(actor, prior.regionId(), "WORK_ORDER_READ_SCOPED");
+            requireRegion(actor, prior.regionId(), "WORK_ORDER_CREATE");
+            requireRegion(actor, priorReport.regionId(), "FAULT_REPORT_REVIEW");
             return detail(actor, prior.id());
         }
 
@@ -293,6 +296,7 @@ public class WorkOrderService {
             OrderState prior = order(workOrderId, false);
             ReportState priorReport = report(body.reportId(), false);
             requireRegion(actor, prior.regionId(), "WORK_ORDER_READ_SCOPED");
+            requireRegion(actor, prior.regionId(), "WORK_ORDER_LINK");
             requireRegion(actor, priorReport.regionId(), "FAULT_REPORT_REVIEW");
             return Map.of("id", previous.id(), "workOrderId", workOrderId, "reportId", body.reportId());
         }
@@ -339,16 +343,18 @@ public class WorkOrderService {
         }
 
         LinkState source = jdbc.query("""
-            SELECT id,report_id,work_order_id,status FROM app.work_order_report_links WHERE id=? FOR UPDATE
+            SELECT l.id,l.report_id,l.work_order_id,l.status
+            FROM app.work_order_report_links l WHERE l.id=? FOR UPDATE
             """, rs -> {
                 if (!rs.next()) throw new WorkOrderNotFoundException();
                 return new LinkState(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getString(4));
             }, sourceLinkId);
-        if (!"ACTIVE".equals(source.status())) throw new CatalogAccess.CatalogConflictException();
         ReportState report = report(source.reportId(), true);
-        if (!"LINKED_TO_WORK_ORDER".equals(report.status()) || report.rowVersion() != expected)
-            throw new CatalogAccess.CatalogConflictException();
         requireRegion(actor, report.regionId(), "FAULT_REPORT_REVIEW");
+        requireRegion(actor, report.regionId(), "WORK_ORDER_CORRECT");
+        if (!"ACTIVE".equals(source.status())
+            || !"LINKED_TO_WORK_ORDER".equals(report.status()) || report.rowVersion() != expected)
+            throw new CatalogAccess.CatalogConflictException();
         OrderState oldOrder = order(source.workOrderId(), true);
         OrderState newOrder = order(body.targetWorkOrderId(), true);
         requireRegion(actor, oldOrder.regionId(), "WORK_ORDER_CORRECT");
@@ -403,6 +409,7 @@ public class WorkOrderService {
                 throw new CatalogAccess.CatalogConflictException();
             OrderState prior = order(workOrderId, false);
             requireRegion(actor, prior.regionId(), "WORK_ORDER_READ_SCOPED");
+            requireRegion(actor, prior.regionId(), "WORK_ORDER_PRIORITY_MANAGE");
             return Map.of("id", previous.id(), "workOrderId", workOrderId, "priority", nextPriority,
                 "rowVersion", prior.rowVersion());
         }
