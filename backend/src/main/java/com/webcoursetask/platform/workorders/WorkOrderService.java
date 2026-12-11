@@ -487,6 +487,13 @@ public class WorkOrderService {
         return candidateRows(report).stream().map(row -> ((Number)row.get("workOrderId")).longValue()).sorted().toList();
     }
 
+    private void lockIdempotency(String scope) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", rs -> {
+            if (rs.next()) rs.getObject(1);
+            return null;
+        }, scope);
+    }
+
     private void lockCandidateScope(long facilityId, long faultCategoryId) {
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", rs -> null,
             "work-order-candidate:" + facilityId + ":" + faultCategoryId);
