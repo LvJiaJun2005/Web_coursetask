@@ -80,13 +80,13 @@ public class PrivateAttachmentStorage {
             temporary = Files.createTempFile(root, key.toString(), ".publish");
             privateFile(temporary);
             Files.copy(source, temporary, StandardCopyOption.REPLACE_EXISTING);
+            privateFile(temporary);
             verify(temporary, expectedSha256);
             try {
                 Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
             } catch (AtomicMoveNotSupportedException e) {
                 throw new StorageException("The storage volume does not support atomic publication.", e);
             }
-            privateFile(target);
             return true;
         } catch (IOException e) {
             throw new StorageException("The attachment could not be published from private staging storage.", e);
