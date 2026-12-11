@@ -47,8 +47,17 @@ public class NotificationService {
 
     public void notifyAssignmentOutcome(long workOrderId, long assignmentId, long dispatcherId,
         long regionId, String code, String title, String message) {
-        notifyUser(dispatcherId, code, title, message, "WORK_ORDER_ASSIGNMENT",
-            assignmentId, "assignment:" + assignmentId + ":" + code + ":dispatcher");
+        Boolean dispatcherAlreadyInAdminScope = jdbc.query("""
+            SELECT EXISTS(
+              SELECT 1 FROM app.effective_region_permissions p
+              JOIN app.active_region_ancestry a
+                ON p.region_id IS NULL OR p.region_id=a.ancestor_id
+              WHERE p.user_id=? AND p.permission_code='WORK_ORDER_DISPATCH' AND a.region_id=?
+            )
+            """, rs -> rs.next() && rs.getBoolean(1), dispatcherId, regionId);
+        if (!Boolean.TRUE.equals(dispatcherAlreadyInAdminScope))
+            notifyUser(dispatcherId, code, title, message, "WORK_ORDER_ASSIGNMENT",
+                assignmentId, "assignment:" + assignmentId + ":" + code + ":dispatcher");
         notifyDispatchAdmins(regionId, code, title, message, "WORK_ORDER_ASSIGNMENT",
             assignmentId, "assignment:" + assignmentId + ":" + code);
     }
