@@ -148,8 +148,12 @@ upload_file fake.png "$work/images/fake.png" 422 d24-fake-image-001
 upload_file mismatch.jpg "$work/images/mismatch.jpg" 422 d24-extension-mismatch
 upload_file svg.png "$work/images/svg.png" 422 d24-svg-rejected
 upload_file polyglot.png "$work/images/polyglot.png" 201 d24-polyglot-001
+upload_file other.png "$work/images/other.png" 201 d24-quota-003
+upload_file other.png "$work/images/other.png" 201 d24-quota-004
+upload_file other.png "$work/images/other.png" 201 d24-quota-005
+upload_file other.png "$work/images/other.png" 409 d24-quota-006
 request campus GET "/api/fault-reports/$report_id/attachments" 200
-check --argjson id "$attachment_id" 'any(.data[];.id==$id and .fileName=="evidence.png" and .mediaType=="image/png") and all(.data[];(has("sha256")|not) and (has("storageKey")|not))'
+check --argjson id "$attachment_id" 'length==5 and any(.data[];.id==$id and .fileName=="evidence.png" and .mediaType=="image/png") and all(.data[];(has("sha256")|not) and (has("storageKey")|not))'
 download_status=$(curl -sS --max-time 30 -b "$campus_jar" -D "$work/download.headers" \
   -o "$work/download.png" -w '%{http_code}' \
   "$base/api/fault-reports/$report_id/attachments/$attachment_id/content")
