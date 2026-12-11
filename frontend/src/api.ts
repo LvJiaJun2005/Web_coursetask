@@ -311,11 +311,22 @@ export interface RepairSubmission {
 export interface RepairRound {
   id:number;workOrderId:number;roundNo:number;assignmentId:number;technicianUserId:number;
   status:'IN_PROGRESS'|'SUBMITTED'|'ACCEPTED'|'REWORK_REQUIRED'|'CANCELLED';
-  startedAt:string;submittedAt:string|null;rowVersion:number;records:RepairRecord[];submission:RepairSubmission|null
+  startedAt:string;submittedAt:string|null;rowVersion:number;records:RepairRecord[];submission:RepairSubmission|null;
+  safetyAssessment:SafetyAssessment|null
+}
+export interface SafetyChecklistItem {
+  itemCode:string;label:string;critical:boolean;sortOrder:number
+}
+export interface SafetyCheckResult {
+  itemCode:string;label:string;critical:boolean;outcome:'PASS'|'FAIL'|'NOT_APPLICABLE';explanation:string|null
+}
+export interface SafetyAssessment {
+  id:number;workOrderId:number;repairRoundId:number;technicianUserId:number;assessmentNo:number;
+  assessmentStatus:'BLOCKED'|'CLEARED';checks:SafetyCheckResult[];checkedAt:string
 }
 export interface RepairAttachment {
-  id:number;repairRoundId:number;fileName:string;mediaType:'image/jpeg'|'image/png';
-  byteSize:number;width:number;height:number;createdAt:string
+  id:number;repairRoundId:number;evidenceType:'ARRIVAL'|'REPAIR_RESULT';fileName:string;
+  mediaType:'image/jpeg'|'image/png';byteSize:number;width:number;height:number;createdAt:string
 }
 export interface NotificationItem {
   id:number;categoryCode:'WORK_ORDER_PROGRESS'|'SYSTEM';notificationCode:string;title:string;message:string;
@@ -384,11 +395,16 @@ export const repairs={
   start:(workOrderId:number,version:number,key:string)=>
     request<DataEnvelope<RepairRound>>('/work-orders/'+workOrderId+'/repair-rounds/current/start','POST',{},version,false,key),
   records:(roundId:number)=>request<DataEnvelope<RepairRecord[]>>('/repair-rounds/'+roundId+'/records'),
-  addRecord:(roundId:number,body:{recordType:string;content:string;arrivalMethod?:'GPS'|'MANUAL';arrivalExplanation?:string;correctsRecordId?:number;correctionReason?:string},key:string)=>
+  addRecord:(roundId:number,body:{recordType:string;content:string;arrivalMethod?:'GPS'|'MANUAL';arrivalExplanation?:string;
+    arrivalEvidenceAttachmentId?:number;correctsRecordId?:number;correctionReason?:string},key:string)=>
     request<DataEnvelope<RepairRecord>>('/repair-rounds/'+roundId+'/records','POST',body,undefined,false,key),
+  safetyChecklist:(roundId:number)=>
+    request<DataEnvelope<{items:SafetyChecklistItem[];latestAssessment:SafetyAssessment|null}>>('/repair-rounds/'+roundId+'/safety-checklist'),
+  submitSafety:(roundId:number,checks:{itemCode:string;outcome:'PASS'|'FAIL'|'NOT_APPLICABLE';explanation?:string}[],key:string)=>
+    request<DataEnvelope<SafetyAssessment>>('/repair-rounds/'+roundId+'/safety-assessments','POST',{checks},undefined,false,key),
   attachments:(roundId:number)=>request<DataEnvelope<RepairAttachment[]>>('/repair-rounds/'+roundId+'/attachments'),
-  uploadAttachment:(roundId:number,file:File,key:string)=>{
-    const form=new FormData();form.append('file',file)
+  uploadAttachment:(roundId:number,file:File,evidenceType:'ARRIVAL'|'REPAIR_RESULT',key:string)=>{
+    const form=new FormData();form.append('file',file);form.append('evidenceType',evidenceType)
     return request<DataEnvelope<RepairAttachment>>('/repair-rounds/'+roundId+'/attachments','POST',form,undefined,false,key)
   },
   async downloadAttachment(roundId:number,attachmentId:number):Promise<Blob>{
