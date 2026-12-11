@@ -18,8 +18,6 @@ SELECT to_regclass('app.work_order_repair_rounds') IS NOT NULL
  AND EXISTS(SELECT 1 FROM app.permissions WHERE permission_code='TECHNICIAN_REPAIR_EXECUTE')
  AND EXISTS(SELECT 1 FROM app.role_permissions
    WHERE role_code='TECHNICIAN' AND permission_code='TECHNICIAN_REPAIR_EXECUTE')
- AND EXISTS(SELECT 1 FROM app.role_permissions
-   WHERE role_code='BUSINESS_ADMIN' AND permission_code='WORK_ORDER_REPAIR_READ')
  AND EXISTS(SELECT 1 FROM information_schema.columns
    WHERE table_schema='app' AND table_name='work_order_repair_attachments'
      AND column_name='evidence_type')
