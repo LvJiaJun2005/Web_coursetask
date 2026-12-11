@@ -27,7 +27,7 @@ snapshot() {
   query -c "SELECT md5(string_agg(row_to_json(e)::text,'|' ORDER BY id)) FROM app.work_order_events e"
 }
 before="$(snapshot)"
-mvn -B -pl backend flyway:migrate
+mvn -B -pl backend flyway:migrate -Dflyway.target=10
 [[ "$(snapshot)" == "$before" ]]
 
 query <<'SQL' | grep -qx t
@@ -49,3 +49,4 @@ SELECT to_regclass('app.work_order_assignments') IS NOT NULL
 SQL
 
 echo 'D4 V9-to-V10 populated upgrade passed: existing users, regions, facilities, reports, work orders and event history are unchanged; dispatch schema and runtime privileges verified.'
+D1_SECURITY_CI=1 bash scripts/tests/d4-v11-upgrade.sh
