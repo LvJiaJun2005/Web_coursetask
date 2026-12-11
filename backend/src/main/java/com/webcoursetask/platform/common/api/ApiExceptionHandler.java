@@ -143,6 +143,10 @@ public class ApiExceptionHandler {
     public ResponseEntity<Map<String,Object>> repairBusinessRule(com.webcoursetask.platform.workorders.RepairService.RepairBusinessRuleException e) {
         return response(HttpStatus.UNPROCESSABLE_ENTITY,"BUSINESS_RULE_VIOLATION",e.getMessage());
     }
+    @ExceptionHandler(com.webcoursetask.platform.workorders.RepairAttachmentService.RepairBusinessRuleException.class)
+    public ResponseEntity<Map<String,Object>> repairAttachmentBusinessRule(com.webcoursetask.platform.workorders.RepairAttachmentService.RepairBusinessRuleException e) {
+        return response(HttpStatus.UNPROCESSABLE_ENTITY,"BUSINESS_RULE_VIOLATION",e.getMessage());
+    }
     @ExceptionHandler(com.webcoursetask.platform.workorders.RepairAttachmentService.RepairAttachmentConflictException.class)
     public ResponseEntity<Map<String,Object>> repairAttachmentConflict() {
         return response(HttpStatus.CONFLICT,"REPAIR_ATTACHMENT_CONFLICT","The repair round or idempotent upload request has changed.");
