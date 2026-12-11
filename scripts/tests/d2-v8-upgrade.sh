@@ -63,7 +63,9 @@ query <<'SQL' | grep -qx t
 SELECT to_regclass('app.fault_report_attachments') IS NOT NULL
  AND (SELECT count(*) FROM app.fault_report_attachments)=0
  AND has_table_privilege('app_runtime','app.fault_report_attachments','SELECT')
- AND has_table_privilege('app_runtime','app.fault_report_attachments','INSERT')
+ AND NOT has_table_privilege('app_runtime','app.fault_report_attachments','INSERT')
+ AND has_column_privilege('app_runtime','app.fault_report_attachments','report_id','INSERT')
+ AND NOT has_column_privilege('app_runtime','app.fault_report_attachments','status','INSERT')
  AND NOT has_table_privilege('app_runtime','app.fault_report_attachments','DELETE')
  AND NOT has_column_privilege('app_runtime','app.fault_report_attachments','original_file_name','UPDATE')
  AND has_column_privilege('app_runtime','app.fault_report_attachments','status','UPDATE')
@@ -79,9 +81,9 @@ BEGIN
  SELECT id INTO STRICT actor FROM app.users WHERE username='upgrade-root';
  SELECT id INTO STRICT report_id FROM app.fault_reports WHERE description='V7 populated report preserved by V8';
  INSERT INTO app.fault_report_attachments(report_id,uploader_user_id,storage_key,original_file_name,
-   media_type,byte_size,sha256,width,height,status,idempotency_key,request_digest)
+   media_type,byte_size,sha256,width,height,idempotency_key,request_digest)
  VALUES(report_id,actor,gen_random_uuid(),'upgrade-evidence.png','image/png',64,repeat('a',64),1,1,
-   'PENDING_STORAGE','v8-upgrade-attach-01',repeat('b',64))
+   'v8-upgrade-attach-01',repeat('b',64))
  RETURNING id INTO attachment_id;
  UPDATE app.fault_report_attachments SET status='AVAILABLE' WHERE id=attachment_id;
  BEGIN
