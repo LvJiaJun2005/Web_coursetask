@@ -40,7 +40,6 @@ const reviewChoices=computed(()=>{
 })
 function localError(e:unknown){return e instanceof Error&&!(e instanceof ApiError)&&!(e instanceof TypeError)?e.message:errorMessage(e)}
 function date(value:string|null|undefined){return value?new Date(value).toLocaleString():'—'}
-function resetKeys(){createKey='';createSignature='';supplementKey='';supplementSignature='';reviewKey='';reviewSignature=''}
 async function loadRegions(){
   if(isAdmin.value)regions.value=await catalog.regions()
   else regions.value=(await faultReports.regions()).data
