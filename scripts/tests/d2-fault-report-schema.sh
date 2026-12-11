@@ -10,6 +10,7 @@ DO $$
 DECLARE
  actor BIGINT;
  campus BIGINT;
+ report_region BIGINT;
  global_root BIGINT;
  global_child BIGINT;
  global_root_version BIGINT;
@@ -37,6 +38,8 @@ BEGIN
    VALUES('CAMPUS_ROOT','D2-3 schema test campus',NULL,'ACTIVE')
    RETURNING id INTO campus;
  END IF;
+ INSERT INTO app.regions(region_code,region_name,parent_id,status)
+ VALUES('D23_REPORT_REGION','D2-3 report test region',campus,'ACTIVE') RETURNING id INTO report_region;
 
  INSERT INTO app.fault_categories(code,level,parent_id) VALUES('D23_SCHEMA_ROOT',1,NULL) RETURNING id INTO global_root;
  INSERT INTO app.fault_category_versions(category_id,version,parent_category_version_id,name,status,reason,actor_id)
@@ -47,39 +50,39 @@ BEGIN
  VALUES(global_child,1,global_root_version,'D23 child','ACTIVE','D2-3 schema test',actor) RETURNING id INTO global_child_version;
 
  INSERT INTO app.region_fault_categories(region_id,code,level,parent_id)
- VALUES(campus,'D23_SCHEMA_REGION_ROOT',1,NULL) RETURNING id INTO regional_root;
+ VALUES(report_region,'D23_SCHEMA_REGION_ROOT',1,NULL) RETURNING id INTO regional_root;
  INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
    global_category_version_id,name,status,reason,actor_id)
- VALUES(regional_root,campus,1,NULL,global_root_version,'D23 regional root','ACTIVE','D2-3 schema test',actor)
+ VALUES(regional_root,report_region,1,NULL,global_root_version,'D23 regional root','ACTIVE','D2-3 schema test',actor)
  RETURNING id INTO regional_root_version;
 
  INSERT INTO app.region_fault_categories(region_id,code,level,parent_id)
- VALUES(campus,'D23_SCHEMA_REGION_CHILD',2,regional_root) RETURNING id INTO regional_child;
+ VALUES(report_region,'D23_SCHEMA_REGION_CHILD',2,regional_root) RETURNING id INTO regional_child;
  INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
    global_category_version_id,name,status,reason,actor_id)
- VALUES(regional_child,campus,1,regional_root_version,global_child_version,'D23 regional child','ACTIVE','D2-3 schema test',actor)
+ VALUES(regional_child,report_region,1,regional_root_version,global_child_version,'D23 regional child','ACTIVE','D2-3 schema test',actor)
  RETURNING id INTO regional_child_version;
 
  INSERT INTO app.region_fault_categories(region_id,code,level,parent_id)
- VALUES(campus,'D23_SCHEMA_REGION_LEAF',3,regional_child) RETURNING id INTO regional_leaf;
+ VALUES(report_region,'D23_SCHEMA_REGION_LEAF',3,regional_child) RETURNING id INTO regional_leaf;
  INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
    global_category_version_id,name,status,reason,actor_id)
- VALUES(regional_leaf,campus,1,regional_child_version,global_root_version,'D23 regional leaf','ACTIVE','D2-3 schema test',actor)
+ VALUES(regional_leaf,report_region,1,regional_child_version,global_root_version,'D23 regional leaf','ACTIVE','D2-3 schema test',actor)
  RETURNING id INTO regional_leaf_version;
 
  -- Many regional categories may map to the same global level-1/2 version.
  INSERT INTO app.region_fault_categories(region_id,code,level,parent_id)
- VALUES(campus,'D23_SCHEMA_REGION_ROOT_2',1,NULL) RETURNING id INTO regional_root_two;
+ VALUES(report_region,'D23_SCHEMA_REGION_ROOT_2',1,NULL) RETURNING id INTO regional_root_two;
  INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
    global_category_version_id,name,status,reason,actor_id)
- VALUES(regional_root_two,campus,1,NULL,global_root_version,'D23 regional root 2','ACTIVE','D2-3 schema test',actor)
+ VALUES(regional_root_two,report_region,1,NULL,global_root_version,'D23 regional root 2','ACTIVE','D2-3 schema test',actor)
  RETURNING id INTO regional_root_two_version;
 
  INSERT INTO app.fault_reports(reporter_user_id,observed_at,original_region_id,facility_category_id,
    original_global_category_version_id,original_region_category_version_id,location_text,description)
- VALUES(actor,CURRENT_TIMESTAMP,campus,
+ VALUES(actor,CURRENT_TIMESTAMP,report_region,
    (SELECT id FROM app.facility_categories WHERE code='LIGHTING' LIMIT 1),
-   global_root_version,regional_root_version,'D23 schema fixture location','D23 schema fixture report')
+   global_root_version,regional_leaf_version,'D23 schema fixture location','D23 schema fixture report')
  RETURNING id INTO report_id;
  INSERT INTO app.fault_report_state(report_id,status) VALUES(report_id,'PENDING_REVIEW');
 
@@ -87,7 +90,8 @@ BEGIN
     OR has_table_privilege('app_runtime','app.fault_reports','DELETE')
     OR has_table_privilege('app_runtime','app.fault_category_versions','UPDATE')
     OR has_table_privilege('app_runtime','app.region_fault_category_versions','DELETE')
-    OR has_table_privilege('app_runtime','app.fault_report_reviews','UPDATE') THEN
+    OR has_table_privilege('app_runtime','app.fault_report_reviews','UPDATE')
+    OR has_table_privilege('app_runtime','app.fault_report_idempotency','DELETE') THEN
    RAISE EXCEPTION 'D2-3 append-only runtime privileges are not enforced';
  END IF;
 
