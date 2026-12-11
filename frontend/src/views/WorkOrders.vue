@@ -35,6 +35,12 @@ const statusNames:Record<string,string>={
   CANCELLED:'已取消',TERMINATED:'已终止'
 }
 function priorityName(value:string){return value==='URGENT'?'紧急':value==='HIGH'?'较高':'普通'}
+function qualificationName(value:string,matched:number,required:number){
+  if(value==='MATCHED')return '必需资质匹配'
+  if(value==='MISSING')return '缺少必需资质 '+matched+'/'+required
+  if(value==='NOT_REQUIRED')return '无必需资质要求'
+  return '未配置资质要求'
+}
 function date(value:string|null|undefined){return value?new Date(value).toLocaleString():'—'}
 function localError(e:unknown){return e instanceof Error&&!(e instanceof ApiError)&&!(e instanceof TypeError)?e.message:errorMessage(e)}
 async function loadList(next=page.value,force=false){
@@ -222,15 +228,21 @@ onMounted(async()=>{
         普通派单已失败 {{dispatchSummary.normalFailureCount}} 次，建议管理员评估是否采用强制派单。
       </p>
       <p v-if="dispatchSummary&&!dispatchSummary.qualificationAssessmentConfigured" class="muted">
-        注意：当前版本尚未配置维修技能/资质字典，候选人仅按账号状态、维修人员角色和服务区域筛选，不能据此认定专业资质匹配。
+        该工单创建时未绑定资质要求集，不会追溯套用后来发布的资质规则。
+      </p>
+      <p v-else-if="dispatchSummary" class="muted">
+        工单绑定资质要求集 #{{dispatchSummary.qualificationRequirementSetId}}。必需资质缺失的人员不可派单；优先资质只参与推荐，不构成硬性拦截。
       </p>
       <form @submit.prevent="createAssignment">
         <label>维修人员
           <select v-model="selectedTechnician" required>
             <option value="">请选择服务区域内的维修人员</option>
             <option v-for="candidate in dispatchSummary?.candidates||[]" :key="candidate.id"
-              :value="String(candidate.id)" :disabled="candidate.id===detail.technicianUserId">
-              {{candidate.displayName}} · 当前活动工单 {{candidate.activeTaskCount}} · 技能资质未配置
+              :value="String(candidate.id)"
+              :disabled="candidate.id===detail.technicianUserId||candidate.qualificationAssessment==='MISSING'">
+              {{candidate.displayName}} · 活动工单 {{candidate.activeTaskCount}} ·
+              {{qualificationName(candidate.qualificationAssessment,candidate.matchedRequiredQualificationCount,candidate.requiredQualificationCount)}} ·
+              优先资质 {{candidate.matchedPreferredQualificationCount}}/{{candidate.preferredQualificationCount}}
             </option>
           </select>
         </label>
