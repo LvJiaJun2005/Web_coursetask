@@ -71,7 +71,7 @@ test('real backend: administrator manages taxonomy and completes report review i
   const row=page.getByRole('row').filter({hasText:description})
   await expect(row).toBeVisible()
   await row.getByRole('button',{name:'查看详情'}).click()
-  await expect(page.getByText('现场图片证据',{exact:true})).toBeVisible()
+  await expect(page.getByRole('heading',{name:/现场图片证据/})).toBeVisible()
   await expect(page.getByText('browser-evidence.png')).toBeVisible()
   const adminDownloadPromise=page.waitForEvent('download')
   await page.getByRole('button',{name:'下载图片'}).click()
