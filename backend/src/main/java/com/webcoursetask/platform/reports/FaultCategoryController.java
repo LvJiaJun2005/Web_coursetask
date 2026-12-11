@@ -35,16 +35,18 @@ public class FaultCategoryController {
     @PostMapping("/admin/fault-categories/global")
     @PreAuthorize("hasRole('BUSINESS_ADMIN')")
     public ResponseEntity<?> createGlobal(@AuthenticationPrincipal AppUserPrincipal actor,
+        @RequestHeader(value="Idempotency-Key",required=false) String key,
         @RequestBody FaultCategoryService.GlobalCreate body) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("data",categories.createGlobal(actor,body)));
+        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("data",categories.createGlobal(actor,body,key)));
     }
 
     @PostMapping("/admin/fault-categories/global/{id}/versions")
     @PreAuthorize("hasRole('BUSINESS_ADMIN')")
     public Object publishGlobal(@AuthenticationPrincipal AppUserPrincipal actor,@PathVariable long id,
         @RequestHeader(value="If-Match",required=false) String version,
+        @RequestHeader(value="Idempotency-Key",required=false) String key,
         @RequestBody FaultCategoryService.GlobalVersion body) {
-        return Map.of("data",categories.publishGlobal(actor,id,version,body));
+        return Map.of("data",categories.publishGlobal(actor,id,version,key,body));
     }
 
     @GetMapping("/admin/regions/{regionId}/fault-categories")
@@ -56,16 +58,18 @@ public class FaultCategoryController {
     @PostMapping("/admin/regions/{regionId}/fault-categories")
     @PreAuthorize("hasRole('BUSINESS_ADMIN')")
     public ResponseEntity<?> createRegional(@AuthenticationPrincipal AppUserPrincipal actor,@PathVariable long regionId,
+        @RequestHeader(value="Idempotency-Key",required=false) String key,
         @RequestBody FaultCategoryService.RegionalCreate body) {
         return ResponseEntity.status(HttpStatus.CREATED)
-            .body(Map.of("data",categories.createRegional(actor,regionId,body)));
+            .body(Map.of("data",categories.createRegional(actor,regionId,body,key)));
     }
 
     @PostMapping("/admin/regions/{regionId}/fault-categories/{id}/versions")
     @PreAuthorize("hasRole('BUSINESS_ADMIN')")
     public Object publishRegional(@AuthenticationPrincipal AppUserPrincipal actor,@PathVariable long regionId,
         @PathVariable long id,@RequestHeader(value="If-Match",required=false) String version,
+        @RequestHeader(value="Idempotency-Key",required=false) String key,
         @RequestBody FaultCategoryService.RegionalVersion body) {
-        return Map.of("data",categories.publishRegional(actor,regionId,id,version,body));
+        return Map.of("data",categories.publishRegional(actor,regionId,id,version,key,body));
     }
 }
