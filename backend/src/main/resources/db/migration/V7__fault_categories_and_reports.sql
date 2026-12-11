@@ -199,7 +199,7 @@ BEGIN
      INTO facility_region,facility_category,facility_status,facility_public
      FROM app.facilities WHERE id=NEW.original_facility_id;
    IF facility_region IS NULL OR facility_region<>NEW.original_region_id
-      OR facility_category<>NEW.facility_category_id OR facility_status<>'ACTIVE' OR NOT facility_public THEN
+      OR facility_category IS DISTINCT FROM NEW.facility_category_id OR facility_status<>'ACTIVE' OR NOT facility_public THEN
      RAISE EXCEPTION 'Report facility is not a matching public active facility';
    END IF;
  END IF;
