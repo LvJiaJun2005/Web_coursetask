@@ -279,6 +279,8 @@ BEGIN
    WHERE v.id=NEW.original_global_category_version_id
      AND (NEW.original_region_category_version_id IS NOT NULL OR v.version=c.current_version)
      AND v.status='ACTIVE' AND c.status='ACTIVE' AND c.level IN (1,2)
+     AND (NEW.original_region_category_version_id IS NOT NULL OR NOT EXISTS(
+       SELECT 1 FROM app.fault_categories child WHERE child.parent_id=c.id AND child.status='ACTIVE'))
  ) INTO global_version_valid;
  IF NOT global_version_valid THEN
    RAISE EXCEPTION 'Report must reference an active global level 1 or 2 category version';
