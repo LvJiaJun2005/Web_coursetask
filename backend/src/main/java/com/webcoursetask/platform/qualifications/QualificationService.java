@@ -96,11 +96,23 @@ public class QualificationService {
 
     @Transactional
     public Map<String, Object> disableCatalog(AppUserPrincipal actor, long qualificationId,
-        String ifMatch, String reason) {
+        String ifMatch, String idempotencyKey, String reason) {
         authorization.lockIdentityWrites();
         authorizeCampusCategoryManager(actor);
         long expected = version(ifMatch);
+        String key = clientKey(idempotencyKey);
         String changeReason = required(reason,1000);
+        String digest = fingerprint(List.of(qualificationId,expected,changeReason));
+        lockIdempotency("qualification-catalog-disable:"+actor.id()+":"+key);
+        Map<String,Object> previous = jdbc.query("""
+            SELECT details->>'requestDigest' FROM app.audit_events
+            WHERE actor_user_id=? AND action_code='TECHNICIAN_QUALIFICATION_CATALOG_DISABLE'
+              AND resource_id=? AND details->>'idempotencyKey'=? ORDER BY id DESC LIMIT 1
+            """,rs->rs.next()?Map.of("digest",rs.getString(1)):null,actor.id(),Long.toString(qualificationId),key);
+        if(previous!=null){
+            if(!digest.equals(previous.get("digest")))throw new QualificationConflictException();
+            return catalogItem(qualificationId);
+        }
         Map<String,Object> current = catalogItem(qualificationId);
         if (((Number)current.get("rowVersion")).longValue()!=expected)
             throw new QualificationConflictException();
@@ -110,7 +122,8 @@ public class QualificationService {
             WHERE id=? AND status='ACTIVE' AND row_version=?
             """,actor.id(),changeReason,qualificationId,expected);
         if (changed!=1) throw new QualificationConflictException();
-        audit(actor.id(),"TECHNICIAN_QUALIFICATION_CATALOG_DISABLE",qualificationId,Map.of("reason",changeReason));
+        audit(actor.id(),"TECHNICIAN_QUALIFICATION_CATALOG_DISABLE",qualificationId,
+            Map.of("reason",changeReason,"idempotencyKey",key,"requestDigest",digest));
         return catalogItem(qualificationId);
     }
 
@@ -165,6 +178,24 @@ public class QualificationService {
         return recordDetail(id);
     }
 
+    public String qualificationCodeById(long qualificationId) {
+        return jdbc.query("""
+            SELECT qualification_code FROM app.technician_qualifications
+            WHERE id=? AND status='ACTIVE'
+            """,rs->{if(!rs.next())throw new QualificationNotFoundException();return rs.getString(1);},qualificationId);
+    }
+
+    @Transactional
+    public Map<String,Object> submitOwnById(AppUserPrincipal actor,long technicianId,String idempotencyKey,
+        Long qualificationId,SubmitRecordRequest body) {
+        authorization.assertCurrentActor(actor);
+        if(actor.id()!=technicianId)throw new QualificationNotFoundException();
+        if(body==null)throw new IllegalArgumentException("Qualification evidence is required.");
+        String code=qualificationCodeById(qualificationId==null?0:qualificationId);
+        return submitOwn(actor,idempotencyKey,new SubmitRecordRequest(body.regionId(),code,
+            body.credentialNumber(),body.validFrom(),body.validUntil(),body.evidenceDescription()));
+    }
+
     @Transactional(readOnly = true)
     public List<Map<String,Object>> myRecords(AppUserPrincipal actor) {
         authorization.assertCurrentActor(actor);
@@ -176,7 +207,9 @@ public class QualificationService {
               q.qualification_type AS "qualificationType",r.credential_number AS "credentialNumber",
               r.valid_from AS "validFrom",r.valid_until AS "validUntil",
               r.evidence_description AS "evidenceDescription",r.status,r.row_version AS "rowVersion",
-              r.submitted_at AS "submittedAt",r.updated_at AS "updatedAt"
+              r.submitted_at AS "submittedAt",r.updated_at AS "updatedAt",
+              (SELECT review.decision FROM app.technician_qualification_reviews review
+               WHERE review.record_id=r.id ORDER BY review.created_at DESC,review.id DESC LIMIT 1) AS "lastDecision"
             FROM app.technician_qualification_records r
             JOIN app.technician_qualifications q ON q.id=r.qualification_id
             JOIN app.regions g ON g.id=r.region_id
@@ -205,6 +238,16 @@ public class QualificationService {
             WHERE r.region_id=? AND r.status=?
             ORDER BY r.submitted_at,r.id
             """,regionId,filter);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> reviewQueueAll(AppUserPrincipal actor) {
+        authorization.assertCurrentActor(actor);
+        requireRole(actor,RoleCode.BUSINESS_ADMIN);
+        List<Long> regions=authorization.accessibleRegionIds(actor.id(),"TECHNICIAN_QUALIFICATION_REVIEW");
+        List<Map<String,Object>> result=new ArrayList<>();
+        for(Long regionId:regions)result.addAll(reviewQueue(actor,regionId,"PENDING"));
+        return result;
     }
 
     @Transactional
@@ -287,7 +330,7 @@ public class QualificationService {
 
     @Transactional
     public Map<String,Object> publishRequirementSet(AppUserPrincipal actor,long globalCategoryVersionId,
-        String idempotencyKey,PublishRequirementSetRequest body) {
+        String ifMatch,String idempotencyKey,PublishRequirementSetRequest body) {
         authorization.lockIdentityWrites();
         authorizeCampusCategoryManager(actor);
         if(body==null)throw new IllegalArgumentException("A qualification requirement set is required.");
@@ -330,6 +373,8 @@ public class QualificationService {
             SELECT id,version_no FROM app.fault_category_qualification_sets
             WHERE global_category_version_id=? AND status='CURRENT' FOR UPDATE
             """,rs->rs.next()?Map.of("id",rs.getLong(1),"versionNo",rs.getLong(2)):null,globalCategoryVersionId);
+        long currentVersion=current==null?0:((Number)current.get("versionNo")).longValue();
+        if(version(ifMatch)!=currentVersion)throw new QualificationConflictException();
         if(current!=null){
             jdbc.update("""
                 UPDATE app.fault_category_qualification_sets
@@ -414,7 +459,8 @@ public class QualificationService {
     private void authorizeReviewer(AppUserPrincipal actor,long regionId) {
         authorization.assertCurrentActor(actor);
         requireRole(actor,RoleCode.BUSINESS_ADMIN);
-        if(!authorization.canAccessRegion(actor.id(),regionId,"TECHNICIAN_QUALIFICATION_REVIEW"))
+        if(!authorization.canAccessRegion(actor.id(),regionId,"TECHNICIAN_QUALIFICATION_REVIEW")
+            ||!authorization.canAccessRegion(actor.id(),regionId,"WORK_ORDER_READ_SCOPED"))
             throw new RegionAuthorizationService.RegionScopeDeniedException();
     }
 
@@ -480,6 +526,7 @@ public class QualificationService {
                 item.put("rowVersion",rs.getLong("rowVersion"));
                 item.put("submittedAt",rs.getTimestamp("submittedAt").toInstant().toString());
                 item.put("updatedAt",rs.getTimestamp("updatedAt").toInstant().toString());
+                item.put("lastDecision",rs.getString("lastDecision"));
                 return item;
             },id);
     }
@@ -501,7 +548,8 @@ public class QualificationService {
                 if(!rs.next())throw new QualificationNotFoundException();
                 Map<String,Object> item=new LinkedHashMap<>();
                 item.put("id",rs.getLong("id"));item.put("globalCategoryVersionId",rs.getLong("globalCategoryVersionId"));
-                item.put("versionNo",rs.getLong("versionNo"));item.put("status",rs.getString("status"));
+                item.put("versionNo",rs.getLong("versionNo"));item.put("setId",rs.getLong("id"));
+                item.put("setVersion",rs.getLong("versionNo"));item.put("status",rs.getString("status"));
                 item.put("reason",rs.getString("reason"));item.put("createdAt",rs.getTimestamp("createdAt").toInstant().toString());
                 item.put("requirements",parseJsonArray(rs.getString("requirements")));
                 return item;
