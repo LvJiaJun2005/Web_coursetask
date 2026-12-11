@@ -28,7 +28,7 @@ snapshot() {
   query -c "SELECT md5(string_agg(row_to_json(e)::text,'|' ORDER BY id)) FROM app.work_order_events e"
 }
 before="$(snapshot)"
-mvn -B -pl backend flyway:migrate
+mvn -B -pl backend flyway:migrate -Dflyway.target=12
 [[ "$(snapshot)" == "$before" ]]
 
 query <<'SQL' | grep -qx t
