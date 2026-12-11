@@ -272,26 +272,25 @@ export interface DispatchAssignmentResult {
   workOrderNo:string;workOrderStatus:string;normalFailureCount:number;forceDispatchRecommended:boolean;rowVersion?:number
 }
 export interface TechnicianQualificationCatalogItem {
-  id:number;code:string;type:'SKILL'|'CERTIFICATE';name:string;description:string|null;
+  id:number;qualificationCode:string;qualificationType:'SKILL'|'CERTIFICATE';name:string;description:string|null;
   requiresExpiry:boolean;status:'ACTIVE'|'DISABLED';rowVersion:number
 }
 export interface TechnicianServiceRegion {id:number;code:string;name:string}
 export interface TechnicianQualificationRecord {
-  id:number;technicianUserId:number;technicianUsername:string;technicianName:string;
-  qualificationId:number;qualificationCode:string;qualificationName:string;qualificationType:'SKILL'|'CERTIFICATE';
-  regionId:number;regionName:string;credentialNumber:string|null;validFrom:string;validUntil:string|null;
+  id:number;regionId:number;regionName:string;qualificationCode:string;qualificationName:string;
+  qualificationType:'SKILL'|'CERTIFICATE';credentialNumber:string|null;validFrom:string;validUntil:string|null;
   evidenceDescription:string;status:'PENDING'|'VERIFIED'|'REJECTED'|'REVOKED';rowVersion:number;submittedAt:string;
-  lastDecision:'APPROVE'|'REJECT'|'REVOKE'|null;lastReviewReason:string|null;lastReviewedAt:string|null
+  updatedAt?:string;lastDecision:'APPROVE'|'REJECT'|'REVOKE'|null
+}
+export interface TechnicianQualificationReviewRecord extends TechnicianQualificationRecord {
+  technicianUserId:number;technicianName:string
 }
 export interface QualificationRequirement {
-  qualificationId:number;qualificationCode:string;name:string;qualificationType:'SKILL'|'CERTIFICATE';
-  requirementLevel:'REQUIRED'|'PREFERRED';requiresExpiry:boolean
+  qualificationId:number;qualificationCode:string;qualificationName:string;requirementLevel:'REQUIRED'|'PREFERRED'
 }
 export interface QualificationRequirementSet {
-  globalCategoryVersionId:number;categoryId:number;categoryCode:string;categoryVersion:number;
-  categoryVersionStatus?:string;currentCategoryVersion?:number;categoryStatus?:string;
-  setId:number|null;setVersion:number;setStatus?:'CURRENT'|'RETIRED';status?:'CURRENT'|'RETIRED';
-  setReason?:string|null;reason?:string;createdAt?:string;requirements:QualificationRequirement[]
+  id:number;setId:number;globalCategoryVersionId:number;versionNo:number;setVersion:number;
+  status:'CURRENT'|'RETIRED';reason:string;createdAt:string;requirements:QualificationRequirement[]
 }
 export interface NotificationItem {
   id:number;categoryCode:'WORK_ORDER_PROGRESS'|'SYSTEM';notificationCode:string;title:string;message:string;
@@ -346,12 +345,11 @@ export const technicianQualifications={
   records:(technicianId:number)=>request<DataEnvelope<TechnicianQualificationRecord[]>>('/technicians/'+technicianId+'/qualifications'),
   submit:(technicianId:number,body:{qualificationId:number;regionId:number;credentialNumber:string|null;validFrom:string;validUntil:string|null;evidenceDescription:string},key:string)=>
     request<DataEnvelope<TechnicianQualificationRecord>>('/technicians/'+technicianId+'/qualifications','POST',body,undefined,false,key),
-  pending:(regionId?:number)=>request<DataEnvelope<TechnicianQualificationRecord[]>>(
-    '/technician-qualification-records/pending'+(regionId===undefined?'':'?regionId='+regionId)),
+  pending:()=>request<DataEnvelope<TechnicianQualificationReviewRecord[]>>('/technician-qualification-records/pending'),
   review:(id:number,version:number,body:{decision:'APPROVE'|'REJECT'|'REVOKE';reason:string},key:string)=>
     request<DataEnvelope<TechnicianQualificationRecord>>('/technician-qualification-records/'+id+'/reviews','POST',body,version,false,key),
   requirements:(globalCategoryVersionId:number)=>
-    request<DataEnvelope<QualificationRequirementSet>>('/fault-category-versions/'+globalCategoryVersionId+'/qualification-requirements'),
+    request<DataEnvelope<QualificationRequirementSet[]>>('/fault-category-versions/'+globalCategoryVersionId+'/qualification-requirements'),
   replaceRequirements:(globalCategoryVersionId:number,version:number,body:{reason:string;requirements:{qualificationId:number;requirementLevel:'REQUIRED'|'PREFERRED'}[]},key:string)=>
     request<DataEnvelope<QualificationRequirementSet>>('/fault-category-versions/'+globalCategoryVersionId+'/qualification-requirements','PUT',body,version,false,key),
 }
