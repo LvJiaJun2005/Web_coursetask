@@ -146,6 +146,13 @@ public class RepairService {
             WHERE id=? AND status='DISPATCHED' AND current_technician_user_id=? AND row_version=?
             """,workOrderId,actor.id(),expected);
         if(changed!=1)throw new RepairConflictException();
+        String acceptedRecordKey="accepted-"+sha256(key);
+        jdbc.update("""
+            INSERT INTO app.work_order_repair_records(
+              work_order_id,repair_round_id,record_type,content,metadata,actor_id,idempotency_key,request_digest
+            ) VALUES (?,?,'TASK_ACCEPTED','维修人员已确认接收本工单。','{}'::jsonb,?,?,?)
+            """,workOrderId,roundId,actor.id(),acceptedRecordKey,
+            fingerprint(List.of(roundId,"TASK_ACCEPTED",actor.id())));
         String startRecordKey="start-record-"+sha256(key);
         jdbc.update("""
             INSERT INTO app.work_order_repair_records(
