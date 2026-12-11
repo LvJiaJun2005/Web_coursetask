@@ -138,7 +138,7 @@ public class FaultReportService {
     public Page list(AppUserPrincipal actor, Long regionId, String status, String q, int page, int size) {
         authorization.assertCurrentActor(actor);
         if (page < 1 || page > 10000 || size < 1 || size > 100) throw new IllegalArgumentException("Invalid pagination.");
-        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        StringBuilder where = new StringBuilder(" WHERE 1=1 ");
         List<Object> args = new ArrayList<>();
         if (actor.roleCode() == RoleCode.CAMPUS_USER) {
             requireCampusPermission(actor, "FAULT_REPORT_READ_OWN");
