@@ -266,7 +266,9 @@ public class WorkOrderService {
             if (previous.reportId() != body.reportId() || previous.workOrderId() != workOrderId
                 || !previous.digest().equals(digest)) throw new CatalogAccess.CatalogConflictException();
             OrderState prior = order(workOrderId, false);
+            ReportState priorReport = report(body.reportId(), false);
             requireRegion(actor, prior.regionId(), "WORK_ORDER_READ_SCOPED");
+            requireRegion(actor, priorReport.regionId(), "FAULT_REPORT_REVIEW");
             return Map.of("id", previous.id(), "workOrderId", workOrderId, "reportId", body.reportId());
         }
 
@@ -303,8 +305,11 @@ public class WorkOrderService {
         lockIdempotency("work-order-correction:" + actor.id() + ":" + key);
         Existing previous = findCorrectionByKey(actor.id(), storedKey);
         if (previous != null) {
-            if (previous.id() != sourceLinkId || previous.workOrderId() != body.targetWorkOrderId()
+            if (previous.reportId() != sourceLinkId || previous.workOrderId() != body.targetWorkOrderId()
                 || !previous.digest().equals(digest)) throw new CatalogAccess.CatalogConflictException();
+            ReportState priorReport = report(correctionReportId(previous.id()), false);
+            requireRegion(actor, priorReport.regionId(), "FAULT_REPORT_REVIEW");
+            requireRegion(actor, priorReport.regionId(), "WORK_ORDER_CORRECT");
             return Map.of("id", previous.id(), "sourceLinkId", sourceLinkId, "targetWorkOrderId", body.targetWorkOrderId());
         }
 
@@ -523,10 +528,17 @@ public class WorkOrderService {
 
     private Existing findCorrectionByKey(long actorId, String key) {
         return jdbc.query("""
-            SELECT id,target_work_order_id,report_id,request_digest FROM app.work_order_link_corrections
+            SELECT id,target_work_order_id,source_link_id,request_digest FROM app.work_order_link_corrections
             WHERE actor_id=? AND idempotency_key=?
             """, rs -> rs.next() ? new Existing(rs.getLong(1),rs.getLong(2),rs.getLong(3),rs.getString(4)) : null,
             actorId, key);
+    }
+
+    private long correctionReportId(long correctionId) {
+        Long reportId = jdbc.queryForObject("SELECT report_id FROM app.work_order_link_corrections WHERE id=?",
+            Long.class, correctionId);
+        if (reportId == null) throw new WorkOrderNotFoundException();
+        return reportId;
     }
 
     private Existing findPriorityByKey(long actorId, String key) {
