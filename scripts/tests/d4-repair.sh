@@ -81,13 +81,20 @@ login technician d4-qualification-tech "$fixture_password"
 request technician POST "/api/repair-rounds/$round_id/records" 400   '{"recordType":"ARRIVAL_CONFIRMED","content":"现场到达","arrivalMethod":"MANUAL","arrivalExplanation":"已到场，但没有上传照片。"}' "" d4-repair-arrival-invalid
 check '.error.code=="VALIDATION_FAILED"'
 
-# A critical item cannot be skipped, and a non-critical N/A requires an explanation.
+# Every safety item is exposed, critical items cannot be skipped, and optional N/A needs a reason.
+request technician GET "/api/repair-rounds/$round_id/safety-checklist" 200
+check '.data.items|length==4'
 invalid_safety='{"checks":[{"itemCode":"AREA_CONTROL","outcome":"NOT_APPLICABLE"},{"itemCode":"PPE_CONFIRMED","outcome":"PASS"},{"itemCode":"HAZARD_CONTROL","outcome":"PASS"},{"itemCode":"SPECIAL_PERMIT","outcome":"NOT_APPLICABLE","explanation":"No special work."}]}'
 request technician POST "/api/repair-rounds/$round_id/safety-assessments" 400 "$invalid_safety" "" d4-repair-safety-invalid-critical
 check '.error.code=="VALIDATION_FAILED"'
 missing_reason_safety='{"checks":[{"itemCode":"AREA_CONTROL","outcome":"PASS"},{"itemCode":"PPE_CONFIRMED","outcome":"PASS"},{"itemCode":"HAZARD_CONTROL","outcome":"PASS"},{"itemCode":"SPECIAL_PERMIT","outcome":"NOT_APPLICABLE"}]}'
 request technician POST "/api/repair-rounds/$round_id/safety-assessments" 400 "$missing_reason_safety" "" d4-repair-safety-missing-reason
 check '.error.code=="VALIDATION_FAILED"'
+blocked_safety='{"checks":[{"itemCode":"AREA_CONTROL","outcome":"FAIL","explanation":"Temporary barrier is missing."},{"itemCode":"PPE_CONFIRMED","outcome":"PASS"},{"itemCode":"HAZARD_CONTROL","outcome":"PASS"},{"itemCode":"SPECIAL_PERMIT","outcome":"NOT_APPLICABLE","explanation":"This routine repair does not involve special work requiring a permit."}]}'
+request technician POST "/api/repair-rounds/$round_id/safety-assessments" 201 "$blocked_safety" "" d4-repair-safety-blocked
+check '.data.assessmentStatus=="BLOCKED"'
+request technician POST "/api/repair-rounds/$round_id/records" 422 '{"recordType":"NOTE","content":"This must be blocked until safety is cleared."}' "" d4-repair-note-blocked
+check '.error.code=="BUSINESS_RULE_VIOLATION"'
 valid_safety='{"checks":[{"itemCode":"AREA_CONTROL","outcome":"PASS"},{"itemCode":"PPE_CONFIRMED","outcome":"PASS"},{"itemCode":"HAZARD_CONTROL","outcome":"PASS"},{"itemCode":"SPECIAL_PERMIT","outcome":"NOT_APPLICABLE","explanation":"This routine repair does not involve special work requiring a permit."}]}'
 request technician POST "/api/repair-rounds/$round_id/safety-assessments" 201 "$valid_safety" "" d4-repair-safety-valid
 check '.data.assessmentStatus=="CLEARED"'
