@@ -131,6 +131,13 @@ jobs:
           source .env
           set +a
           D2_FAULT_REPORT_CI=1 bash scripts/tests/d2-fault-report-schema.sh
+      - name: Verify D4-1 dispatch schema invariants
+        shell: bash
+        run: |
+          set -a
+          source .env
+          set +a
+          D4_DISPATCH_CI=1 bash scripts/tests/d4-dispatch-schema.sh
       - name: Verify Spring Boot authentication and session lifecycle
         shell: bash
         run: |
@@ -327,6 +334,8 @@ jobs:
           cd ..
           D1_SECURITY_CI=1 bash scripts/tests/d2-import-assertions.sh
           D2_REPORTS_CI=1 bash scripts/tests/d2-fault-reports.sh
+          D3_WORK_ORDERS_CI=1 bash scripts/tests/d3-work-orders.sh
+          D4_DISPATCH_CI=1 bash scripts/tests/d4-dispatch.sh
 
       - name: Verify populated V3 to V4 upgrade in separate database
         run: D1_SECURITY_CI=1 bash scripts/tests/d1-v4-upgrade.sh
@@ -336,7 +345,7 @@ jobs:
         run: D1_SECURITY_CI=1 bash scripts/tests/d2-v6-upgrade.sh
       - name: Verify populated V6 to V7 upgrade in separate database
         run: D1_SECURITY_CI=1 bash scripts/tests/d2-v7-upgrade.sh
-      - name: Verify populated V7 to V8 attachment upgrade in separate database
+      - name: Verify populated V7 to V10 upgrade chain in separate database
         run: D1_SECURITY_CI=1 bash scripts/tests/d2-v8-upgrade.sh
       - name: Stop PostGIS
         if: always() && hashFiles('.env') != ''
