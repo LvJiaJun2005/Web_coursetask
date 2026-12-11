@@ -40,7 +40,7 @@ function open(kind:NonNullable<typeof mode.value>,item:FaultCategoryManaged|null
   form.value={
     code:'',name:item?.name??'',parentId:item?.parentId==null?'':String(item.parentId),
     severityReference:item?.severityReference??'',globalCategoryVersionId:item?.globalCategoryVersionId==null?'':String(item.globalCategoryVersionId),
-    status:item?.status??'ACTIVE',reason:''
+    status:item?.status??'ACTIVE',reason:'',confirmed:false
   }
 }
 function close(){mode.value=null;selected.value=null}
