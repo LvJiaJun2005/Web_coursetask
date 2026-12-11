@@ -86,6 +86,19 @@ test('real backend: technician records arrival, repair timeline, evidence and su
     },'d4-repair-submit-race-001')
   }
   const submissionPath='/api/repair-rounds/'+roundId+'/submissions'
+  let hideFirstCommittedResponse=true
+  await page.route('**'+submissionPath,async route=>{
+    const actual=await route.fetch()
+    if(hideFirstCommittedResponse&&actual.status()===201){
+      hideFirstCommittedResponse=false
+      await route.fulfill({
+        status:503,contentType:'application/json',
+        body:JSON.stringify({error:{code:'SIMULATED_RESPONSE_LOSS',message:'Simulated response loss after commit.'}})
+      })
+      return
+    }
+    await route.fulfill({response:actual})
+  })
   const firstResponsePromise=page.waitForResponse(response=>
     response.url().includes(submissionPath)&&response.request().method()==='POST')
   const secondResponsePromise=racePage.waitForResponse(response=>
@@ -95,11 +108,19 @@ test('real backend: technician records arrival, repair timeline, evidence and su
     racePage.getByRole('button',{name:'提交维修结果'}).click()
   ])
   const [firstResponse,secondResponse]=await Promise.all([firstResponsePromise,secondResponsePromise])
-  expect(firstResponse.status()).toBe(201)
+  expect(firstResponse.status()).toBe(503)
   expect(secondResponse.status()).toBe(201)
-  const [firstSubmission,secondSubmission]=await Promise.all([firstResponse.json(),secondResponse.json()])
-  expect(firstSubmission.data.id).toBeTruthy()
-  expect(firstSubmission.data.id).toBe(secondSubmission.data.id)
+  const secondSubmission=await secondResponse.json()
+  expect(secondSubmission.data.id).toBeTruthy()
+  // Retry the same UI command after its successful backend commit but lost HTTP response.
+  // The frontend must reuse the original Idempotency-Key and receive the same submission.
+  const retryResponsePromise=page.waitForResponse(response=>
+    response.url().includes(submissionPath)&&response.request().method()==='POST')
+  await page.getByRole('button',{name:'提交维修结果'}).click()
+  const retryResponse=await retryResponsePromise
+  expect(retryResponse.status()).toBe(201)
+  const retrySubmission=await retryResponse.json()
+  expect(retrySubmission.data.id).toBe(secondSubmission.data.id)
   await expect(page.getByRole('status')).toContainText('维修结果已提交')
   await expect(racePage.getByRole('status')).toContainText('维修结果已提交')
   await expect(page.getByText('待验收',{exact:true})).toBeVisible()

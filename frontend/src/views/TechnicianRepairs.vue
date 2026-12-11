@@ -19,6 +19,20 @@ const error=ref(''),notice=ref('')
 const recordForm=ref({recordType:'INSPECTION',content:'',correctsRecordId:'',correctionReason:''})
 const arrivalExplanation=ref('')
 const submission=ref({diagnosis:'',actionTaken:'',resultSummary:''})
+const pendingIdempotency=ref<Record<string,{fingerprint:string;key:string}>>({})
+function commandKey(scope:string,payload:unknown){
+  const fingerprint=JSON.stringify(payload)
+  const previous=pendingIdempotency.value[scope]
+  if(previous?.fingerprint===fingerprint)return previous.key
+  const key=crypto.randomUUID()
+  pendingIdempotency.value={...pendingIdempotency.value,[scope]:{fingerprint,key}}
+  return key
+}
+function clearCommandKey(scope:string){
+  const next={...pendingIdempotency.value}
+  delete next[scope]
+  pendingIdempotency.value=next
+}
 const currentTask=computed<TechnicianRepairTask|TechnicianAssignment|undefined>(()=>
   tasks.value.find(x=>String(x.workOrderId)===selectedWorkOrderId.value)
   ||assignments.value.find(x=>String(x.workOrderId)===selectedWorkOrderId.value&&x.assignmentStatus==='ACCEPTED'))
@@ -80,9 +94,12 @@ async function loadSelected(){
 
 async function startRepair(){
   if(saving.value||!currentTask.value||!('assignmentId' in currentTask.value))return
+  const scope=`repair-start:${currentTask.value.workOrderId}`
+  const key=commandKey(scope,[currentTask.value.workOrderId,currentTask.value.workOrderRowVersion])
   saving.value=true;error.value='';notice.value=''
   try{
-    await repairs.start(currentTask.value.workOrderId,currentTask.value.workOrderRowVersion,crypto.randomUUID())
+    await repairs.start(currentTask.value.workOrderId,currentTask.value.workOrderRowVersion,key)
+    clearCommandKey(scope)
     notice.value='已开始维修，系统已建立维修轮次。'
     await load()
   }catch(e){error.value=localError(e)}
@@ -94,13 +111,17 @@ async function confirmArrival(){
   if(hasArrival.value){error.value='本轮已经完成到场确认。';return}
   if(!arrivalExplanation.value.trim()){error.value='请填写现场说明。';return}
   if(!arrivalAttachments.value.length){error.value='手动到场确认必须先上传至少一张现场照片。';return}
+  const body={
+    recordType:'ARRIVAL_CONFIRMED',content:arrivalExplanation.value.trim(),
+    arrivalMethod:'MANUAL',arrivalExplanation:arrivalExplanation.value.trim(),
+    arrivalEvidenceAttachmentId:arrivalAttachments.value[0].id
+  }
+  const scope=`repair-record:${currentRound.value.id}`
+  const key=commandKey(scope,[currentRound.value.id,body])
   saving.value=true;error.value='';notice.value=''
   try{
-    await repairs.addRecord(currentRound.value.id,{
-      recordType:'ARRIVAL_CONFIRMED',content:arrivalExplanation.value.trim(),
-      arrivalMethod:'MANUAL',arrivalExplanation:arrivalExplanation.value.trim(),
-      arrivalEvidenceAttachmentId:arrivalAttachments.value[0].id
-    },crypto.randomUUID())
+    await repairs.addRecord(currentRound.value.id,body,key)
+    clearCommandKey(scope)
     arrivalExplanation.value=''
     await loadSelected();notice.value='已记录手动到场确认及现场照片。'
   }catch(e){error.value=localError(e)}
@@ -120,9 +141,12 @@ async function submitSafetyAssessment(){
     }
     checks.push({itemCode:item.itemCode,outcome:answer.outcome,explanation:answer.explanation.trim()||undefined})
   }
+  const scope=`repair-safety:${currentRound.value.id}`
+  const key=commandKey(scope,[currentRound.value.id,checks])
   saving.value=true;error.value='';notice.value=''
   try{
-    const result=await repairs.submitSafety(currentRound.value.id,checks,crypto.randomUUID())
+    const result=await repairs.submitSafety(currentRound.value.id,checks,key)
+    clearCommandKey(scope)
     latestSafetyAssessment.value=result.data
     notice.value=result.data.assessmentStatus==='CLEARED'
       ?'安全检查已通过，可以继续维修。'
@@ -145,9 +169,12 @@ async function addTimelineRecord(){
     body.correctsRecordId=Number(recordForm.value.correctsRecordId)
     body.correctionReason=recordForm.value.correctionReason.trim()
   }
+  const scope=`repair-record:${currentRound.value.id}`
+  const key=commandKey(scope,[currentRound.value.id,body])
   saving.value=true;error.value='';notice.value=''
   try{
-    await repairs.addRecord(currentRound.value.id,body,crypto.randomUUID())
+    await repairs.addRecord(currentRound.value.id,body,key)
+    clearCommandKey(scope)
     recordForm.value={...recordForm.value,content:'',correctionReason:''}
     await loadSelected();notice.value='维修过程记录已追加，原有记录不会被覆盖。'
   }catch(e){error.value=localError(e)}
@@ -178,12 +205,16 @@ async function submitRepair(){
     error.value='故障诊断、处理措施和结果说明均为必填项。';return
   }
   if(!resultAttachments.value.length){error.value='至少上传一张维修后图片，才能提交维修结果。';return}
+  const body={
+    diagnosis:submission.value.diagnosis.trim(),actionTaken:submission.value.actionTaken.trim(),
+    resultSummary:submission.value.resultSummary.trim()
+  }
+  const scope=`repair-submit:${currentRound.value.id}`
+  const key=commandKey(scope,[currentRound.value.id,currentRound.value.rowVersion,body])
   saving.value=true;error.value='';notice.value=''
   try{
-    await repairs.submit(currentRound.value.id,currentRound.value.rowVersion,{
-      diagnosis:submission.value.diagnosis.trim(),actionTaken:submission.value.actionTaken.trim(),
-      resultSummary:submission.value.resultSummary.trim()
-    },crypto.randomUUID())
+    await repairs.submit(currentRound.value.id,currentRound.value.rowVersion,body,key)
+    clearCommandKey(scope)
     notice.value='维修结果已提交，工单已进入待验收状态。'
     await load()
   }catch(e){error.value=localError(e)}
