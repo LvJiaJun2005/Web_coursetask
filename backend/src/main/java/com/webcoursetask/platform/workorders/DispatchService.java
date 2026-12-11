@@ -47,7 +47,7 @@ public class DispatchService {
 
     private record DispatchOrder(
         long id, String workOrderNo, long regionId, String status,
-        Long technicianUserId, long rowVersion
+        Long technicianUserId, Long qualificationRequirementSetId, long rowVersion
     ) {}
 
     private record AssignmentRow(
@@ -75,8 +75,37 @@ public class DispatchService {
               (SELECT count(*) FROM app.work_orders active_order
                WHERE active_order.current_technician_user_id=u.id
                  AND active_order.status IN ('DISPATCHED','IN_PROGRESS','REWORKING')) AS "activeTaskCount",
-              'NOT_CONFIGURED' AS "qualificationAssessment"
+              CASE WHEN ?::bigint IS NULL OR qualification.required_count=0 THEN 'NOT_REQUIRED'
+                WHEN qualification.matched_required_count=qualification.required_count THEN 'MATCHED'
+                ELSE 'MISSING' END AS "qualificationAssessment",
+              qualification.required_count AS "requiredQualificationCount",
+              qualification.matched_required_count AS "matchedRequiredQualificationCount",
+              qualification.preferred_count AS "preferredQualificationCount",
+              qualification.matched_preferred_count AS "matchedPreferredQualificationCount"
             FROM app.users u
+            CROSS JOIN LATERAL(
+              SELECT
+                count(*) FILTER(WHERE r.requirement_level='REQUIRED') AS required_count,
+                count(*) FILTER(WHERE r.requirement_level='REQUIRED' AND EXISTS(
+                  SELECT 1 FROM app.technician_qualification_records q
+                  JOIN app.active_region_ancestry a
+                    ON a.region_id=? AND a.ancestor_id=q.region_id
+                  WHERE q.technician_user_id=u.id AND q.qualification_id=r.qualification_id
+                    AND q.status='VERIFIED' AND q.valid_from<=CURRENT_DATE
+                    AND (q.valid_until IS NULL OR q.valid_until>=CURRENT_DATE)
+                )) AS matched_required_count,
+                count(*) FILTER(WHERE r.requirement_level='PREFERRED') AS preferred_count,
+                count(*) FILTER(WHERE r.requirement_level='PREFERRED' AND EXISTS(
+                  SELECT 1 FROM app.technician_qualification_records q
+                  JOIN app.active_region_ancestry a
+                    ON a.region_id=? AND a.ancestor_id=q.region_id
+                  WHERE q.technician_user_id=u.id AND q.qualification_id=r.qualification_id
+                    AND q.status='VERIFIED' AND q.valid_from<=CURRENT_DATE
+                    AND (q.valid_until IS NULL OR q.valid_until>=CURRENT_DATE)
+                )) AS matched_preferred_count
+              FROM app.fault_category_qualification_requirements r
+              WHERE r.set_id=?
+            ) qualification
             WHERE u.role_code='TECHNICIAN' AND u.status='ACTIVE'
               AND EXISTS(
                 SELECT 1 FROM app.user_region_memberships m
@@ -84,8 +113,10 @@ public class DispatchService {
                   ON a.region_id=? AND a.ancestor_id=m.region_id
                 WHERE m.user_id=u.id AND m.membership_type='SERVICE_AREA'
               )
-            ORDER BY "activeTaskCount",u.display_name,u.id
-            """, order.regionId());
+            ORDER BY (qualification.matched_required_count=qualification.required_count) DESC,
+              "activeTaskCount",u.display_name,u.id
+            """, order.qualificationRequirementSetId(),order.regionId(),order.regionId(),
+            order.qualificationRequirementSetId(),order.regionId());
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("workOrderId", order.id());
@@ -93,7 +124,8 @@ public class DispatchService {
         result.put("status", order.status());
         result.put("normalFailureCount", normalFailures);
         result.put("forceDispatchRecommended", normalFailures >= 3);
-        result.put("qualificationAssessmentConfigured", false);
+        result.put("qualificationAssessmentConfigured", order.qualificationRequirementSetId()!=null);
+        result.put("qualificationRequirementSetId",order.qualificationRequirementSetId());
         result.put("candidates", candidates);
         return result;
     }
@@ -198,6 +230,8 @@ public class DispatchService {
             || !List.of("PENDING_DISPATCH", "DISPATCHED").contains(current.status()))
             throw new DispatchConflictException();
         requireTechnicianInRegion(body.technicianUserId(), current.regionId());
+        requireTechnicianQualifications(body.technicianUserId(),current.regionId(),
+            current.qualificationRequirementSetId());
 
         AssignmentRow active = activeAssignment(workOrderId, true);
         if ("PENDING_DISPATCH".equals(current.status())) {
@@ -416,17 +450,40 @@ public class DispatchService {
             "The selected account is not an active technician for this work-order region.");
     }
 
+    private void requireTechnicianQualifications(long technicianId,long regionId,Long requirementSetId) {
+        if(requirementSetId==null)return;
+        Boolean missing=jdbc.query("""
+            SELECT EXISTS(
+              SELECT 1 FROM app.fault_category_qualification_requirements r
+              WHERE r.set_id=? AND r.requirement_level='REQUIRED'
+                AND NOT EXISTS(
+                  SELECT 1 FROM app.technician_qualification_records q
+                  JOIN app.active_region_ancestry a
+                    ON a.region_id=? AND a.ancestor_id=q.region_id
+                  WHERE q.technician_user_id=? AND q.qualification_id=r.qualification_id
+                    AND q.status='VERIFIED' AND q.valid_from<=CURRENT_DATE
+                    AND (q.valid_until IS NULL OR q.valid_until>=CURRENT_DATE)
+                )
+            )
+            """,rs->rs.next()&&rs.getBoolean(1),requirementSetId,regionId,technicianId);
+        if(Boolean.TRUE.equals(missing))throw new DispatchBusinessRuleException(
+            "The selected technician does not hold every currently valid required qualification for this work order.");
+    }
+
     private DispatchOrder order(long id, boolean lock) {
         String sql = """
-            SELECT id,work_order_no,region_id_snapshot,status,current_technician_user_id,row_version
+            SELECT id,work_order_no,region_id_snapshot,status,current_technician_user_id,
+              qualification_requirement_set_id,row_version
             FROM app.work_orders WHERE id=?
             """ + (lock ? " FOR UPDATE" : "");
         return jdbc.query(sql, rs -> {
             if (!rs.next()) throw new DispatchNotFoundException();
             long technician = rs.getLong(5);
             Long technicianId = rs.wasNull() ? null : technician;
+            long set = rs.getLong(6);
+            Long setId = rs.wasNull() ? null : set;
             return new DispatchOrder(rs.getLong(1),rs.getString(2),rs.getLong(3),
-                rs.getString(4),technicianId,rs.getLong(6));
+                rs.getString(4),technicianId,setId,rs.getLong(7));
         }, id);
     }
 
