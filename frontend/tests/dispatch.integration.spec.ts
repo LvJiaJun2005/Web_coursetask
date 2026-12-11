@@ -29,7 +29,7 @@ test('real backend: administrator dispatches a work order and technician refuses
   await row.getByRole('button',{name:'查看详情'}).click()
   await expect(adminPage.getByRole('heading',{name:new RegExp(workOrderNo)})).toBeVisible()
   await expect(adminPage.getByRole('heading',{name:'派单与维修人员确认'})).toBeVisible()
-  await expect(adminPage.getByText(/当前版本尚未配置维修技能\\/资质字典/)).toBeVisible()
+  await expect(adminPage.getByText(/当前版本尚未配置维修技能\/资质字典/)).toBeVisible()
   const technicianSelect=adminPage.getByLabel('维修人员')
   const technicianOption=technicianSelect.locator('option').filter({hasText:'D4 Technician one'})
   await expect(technicianOption).toHaveCount(1)
