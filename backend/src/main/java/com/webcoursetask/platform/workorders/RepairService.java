@@ -282,9 +282,11 @@ public class RepairService {
         }
         RoundState round=round(roundId,true);assertWritableRound(actor,round);
         if(round.rowVersion()!=expected)throw new RepairConflictException();
+        if(!hasClearedSafetyAssessment(roundId))
+            throw new RepairBusinessRuleException("A cleared safety assessment is required before submitting repair results.");
         Long evidence=jdbc.queryForObject("""
             SELECT count(*) FROM app.work_order_repair_attachments
-            WHERE repair_round_id=? AND uploader_user_id=? AND status='AVAILABLE'
+            WHERE repair_round_id=? AND uploader_user_id=? AND evidence_type='REPAIR_RESULT' AND status='AVAILABLE'
             """,Long.class,roundId,actor.id());
         if(evidence==null||evidence<1)
             throw new RepairBusinessRuleException("At least one available post-repair image is required before submission.");
@@ -619,6 +621,15 @@ public class RepairService {
         authorization.assertCurrentActor(actor);
         if(actor.roleCode()!=RoleCode.TECHNICIAN||!rolePermission("TECHNICIAN","TECHNICIAN_REPAIR_EXECUTE"))
             throw new RegionAuthorizationService.RegionAccessDeniedException("Technician repair permission required.");
+    }
+
+    private boolean hasClearedSafetyAssessment(long roundId) {
+        return Boolean.TRUE.equals(jdbc.query("""
+            SELECT EXISTS(SELECT 1 FROM app.work_order_repair_safety_assessments s
+              WHERE s.repair_round_id=? AND s.assessment_status='CLEARED'
+                AND s.assessment_no=(SELECT max(latest.assessment_no)
+                  FROM app.work_order_repair_safety_assessments latest WHERE latest.repair_round_id=?))
+            """,rs->rs.next()&&rs.getBoolean(1),roundId,roundId));
     }
 
     private boolean coversRegion(long userId,long regionId) {
