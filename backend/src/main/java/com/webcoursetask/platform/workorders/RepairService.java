@@ -93,10 +93,13 @@ public class RepairService {
                 Timestamp submitted=rs.getTimestamp("submittedAt");
                 item.put("submittedAt",submitted==null?null:submitted.toInstant().toString());
                 item.put("rowVersion",rs.getLong("rowVersion"));
-                item.put("records",recordList(rs.getLong("id")));
-                item.put("submission",submission(rs.getLong("id")));
                 return item;
             },workOrderId);
+        for(Map<String,Object> item:items){
+            long roundId=((Number)item.get("id")).longValue();
+            item.put("records",recordList(roundId));
+            item.put("submission",submission(roundId));
+        }
         Map<String,Object> result=new LinkedHashMap<>();
         result.put("workOrderId",workOrderId);result.put("workOrderStatus",order.status());
         result.put("items",items);return result;
@@ -297,13 +300,12 @@ public class RepairService {
     }
 
     private Map<String,Object> roundDetail(long roundId) {
-        return jdbc.query("""
+        List<Map<String,Object>> rows=jdbc.query("""
             SELECT id,work_order_id AS "workOrderId",round_no AS "roundNo",assignment_id AS "assignmentId",
               technician_user_id AS "technicianUserId",status,started_at AS "startedAt",
               submitted_at AS "submittedAt",row_version AS "rowVersion"
             FROM app.work_order_repair_rounds WHERE id=?
-            """,rs->{
-                if(!rs.next())throw new RepairNotFoundException();
+            """,(rs,row)->{
                 Map<String,Object> item=new LinkedHashMap<>();
                 item.put("id",rs.getLong("id"));item.put("workOrderId",rs.getLong("workOrderId"));
                 item.put("roundNo",rs.getInt("roundNo"));item.put("assignmentId",rs.getLong("assignmentId"));
@@ -312,8 +314,12 @@ public class RepairService {
                 Timestamp submitted=rs.getTimestamp("submittedAt");
                 item.put("submittedAt",submitted==null?null:submitted.toInstant().toString());
                 item.put("rowVersion",rs.getLong("rowVersion"));
-                item.put("records",recordList(roundId));item.put("submission",submission(roundId));return item;
+                return item;
             },roundId);
+        if(rows.isEmpty())throw new RepairNotFoundException();
+        Map<String,Object> item=rows.get(0);
+        item.put("records",recordList(roundId));item.put("submission",submission(roundId));
+        return item;
     }
 
     private Map<String,Object> recordDetail(long id) {
