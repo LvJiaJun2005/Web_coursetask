@@ -34,6 +34,9 @@ CREATE FUNCTION app.validate_fault_report_attachment_insert() RETURNS trigger
 LANGUAGE plpgsql AS $attachment_insert$
 DECLARE report_owner BIGINT; report_status VARCHAR(32); existing_count INTEGER; existing_bytes BIGINT; recent_count INTEGER;
 BEGIN
+ IF NEW.status<>'PENDING_STORAGE' THEN
+   RAISE EXCEPTION 'New attachments must begin in PENDING_STORAGE';
+ END IF;
  SELECT r.reporter_user_id,s.status INTO report_owner,report_status
  FROM app.fault_reports r JOIN app.fault_report_state s ON s.report_id=r.id
  WHERE r.id=NEW.report_id FOR UPDATE OF s;
@@ -91,7 +94,9 @@ CREATE TRIGGER fault_report_attachment_delete_guard
  FOR EACH ROW EXECUTE FUNCTION app.protect_fault_report_attachment();
 
 -- Runtime can append and read attachment metadata, but cannot rewrite or delete it.
-REVOKE UPDATE,DELETE ON app.fault_report_attachments FROM app_runtime;
-GRANT SELECT,INSERT ON app.fault_report_attachments TO app_runtime;
+REVOKE INSERT,UPDATE,DELETE ON app.fault_report_attachments FROM app_runtime;
+GRANT SELECT ON app.fault_report_attachments TO app_runtime;
+GRANT INSERT (report_id,uploader_user_id,storage_key,original_file_name,media_type,byte_size,sha256,width,height,idempotency_key,request_digest)
+ ON app.fault_report_attachments TO app_runtime;
 GRANT UPDATE(status) ON app.fault_report_attachments TO app_runtime;
 GRANT USAGE,SELECT ON SEQUENCE app.fault_report_attachments_id_seq TO app_runtime;
