@@ -77,7 +77,6 @@ public class FaultCategoryService {
         String reason=CatalogAccess.required(body.reason(),1000);
         Long parent=body.parentId();
         long parentVersion=globalParentVersion(parent);
-        int level=parent==null?1:2;
         Long id;
         if(parent==null){
             id=jdbc.queryForObject("""
