@@ -101,6 +101,13 @@ public class TechnicianQualificationService {
         Map<String,Object> current = qualification(qualificationId);
         if (!"ACTIVE".equals(current.get("status")) || ((Number)current.get("rowVersion")).longValue()!=expected)
             throw new CatalogConflictException();
+        if (access.exists("""
+            SELECT EXISTS(
+              SELECT 1 FROM app.fault_category_qualification_requirements r
+              JOIN app.fault_category_qualification_sets s ON s.id=r.set_id AND s.status='CURRENT'
+              WHERE r.qualification_id=?
+            )
+            """,qualificationId)) throw new CatalogConflictException();
         int changed = jdbc.update("""
             UPDATE app.technician_qualifications
             SET status='DISABLED',row_version=row_version+1,updated_by=?,updated_at=clock_timestamp(),change_reason=?
@@ -244,6 +251,9 @@ public class TechnicianQualificationService {
         if((List.of("APPROVE","REJECT").contains(decision)&&!"PENDING".equals(status))
             ||("REVOKE".equals(decision)&&!"VERIFIED".equals(status)))
             throw new CatalogConflictException();
+        LocalDate validUntil=(LocalDate)current.get("validUntil");
+        if("APPROVE".equals(decision)&&validUntil!=null&&validUntil.isBefore(LocalDate.now(ZoneOffset.UTC)))
+            throw new IllegalArgumentException("An expired credential cannot be approved.");
         jdbc.update("""
             INSERT INTO app.technician_qualification_reviews(record_id,decision,actor_id,reason,idempotency_key,request_digest)
             VALUES (?,?,?,?,?,?)
@@ -316,7 +326,7 @@ public class TechnicianQualificationService {
         if(body==null||body.requirements()==null||body.requirements().size()>50)
             throw new IllegalArgumentException("A requirement list of at most 50 items is required.");
         String reason=CatalogAccess.required(body.reason(),1000);
-        List<RequirementItem> items=List.copyOf(body.requirements());
+        List<RequirementItem> items=new ArrayList<>(body.requirements());
         Set<Long> ids=new LinkedHashSet<>();
         for(RequirementItem item:items){
             if(item==null||item.qualificationId()==null||item.qualificationId()<=0
