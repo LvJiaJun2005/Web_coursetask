@@ -11,6 +11,7 @@ import FaultCategories from './views/FaultCategories.vue'
 import FaultReports from './views/FaultReports.vue'
 import WorkOrders from './views/WorkOrders.vue'
 import TechnicianAssignments from './views/TechnicianAssignments.vue'
+import Notifications from './views/Notifications.vue'
 import type { Role } from './api'
 export const homes: Record<Role, string> = {
   CAMPUS_USER: '/campus', BUSINESS_ADMIN: '/admin', TECHNICIAN: '/technician', ACCEPTOR: '/acceptor',
@@ -30,6 +31,10 @@ export const router = createRouter({
     { path: '/admin/fault-reports', component: FaultReports, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/admin/work-orders', component: WorkOrders, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/technician/assignments', component: TechnicianAssignments, meta: { role: 'TECHNICIAN' } },
+    { path: '/campus/notifications', component: Notifications, meta: { role: 'CAMPUS_USER' } },
+    { path: '/technician/notifications', component: Notifications, meta: { role: 'TECHNICIAN' } },
+    { path: '/acceptor/notifications', component: Notifications, meta: { role: 'ACCEPTOR' } },
+    { path: '/admin/notifications', component: Notifications, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/user/reports', component: FaultReports, meta: { role: 'CAMPUS_USER' } },
     ...Object.entries(homes).map(([role,path])=>({path: role==='CAMPUS_USER'?'/user/facilities':path+'/public-facilities',component:Facilities,meta:{role}})),
     { path: '/:pathMatch(.*)*', redirect: '/' },
