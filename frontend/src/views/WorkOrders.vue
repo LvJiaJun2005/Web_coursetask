@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { ApiError, catalog, errorMessage, workOrders, type RegionEntry,
-  type WorkOrderCandidate, type WorkOrderDetail, type WorkOrderPage } from '../api'
+import { ApiError, catalog, errorMessage, workOrders, type DispatchCandidateResult, type RegionEntry,
+  type WorkOrderAssignment, type WorkOrderCandidate, type WorkOrderDetail, type WorkOrderPage } from '../api'
 
 const regions=ref<RegionEntry[]>([])
 const items=ref<WorkOrderPage['items']>([])
@@ -15,6 +15,18 @@ const correctionTargets=ref<Record<number,string>>({})
 const correctionReasons=ref<Record<number,string>>({})
 const correctionBusy=ref<number|null>(null)
 const correctionKeys=ref<Record<number,{signature:string;key:string}>>({})
+const dispatchSummary=ref<DispatchCandidateResult|null>(null)
+const dispatchHistory=ref<WorkOrderAssignment[]>([])
+const selectedTechnician=ref('')
+const assignmentMode=ref<'NORMAL'|'FORCED'>('NORMAL')
+const assignmentNote=ref('')
+const assignmentReason=ref('')
+const dispatchBusy=ref(false),dispatchError=ref('')
+let assignmentKey='',assignmentSignature=''
+const assignmentStatusNames:Record<string,string>={
+  PENDING_RESPONSE:'等待维修人员确认',ACCEPTED:'已接收',DECLINED:'已拒绝',
+  EXPIRED:'已超时',REVOKED:'已撤销'
+}
 let priorityKey='',prioritySignature=''
 
 const statusNames:Record<string,string>={
@@ -39,8 +51,19 @@ async function loadList(next=page.value,force=false){
   }catch(e){error.value=localError(e)}
   finally{busy.value=false}
 }
+async function loadDispatch(id:number){
+  dispatchSummary.value=null;dispatchHistory.value=[];dispatchError.value=''
+  try{
+    const [candidates,history]=await Promise.all([
+      workOrders.dispatchCandidates(id),workOrders.assignments(id)
+    ])
+    dispatchSummary.value=candidates.data
+    dispatchHistory.value=history.data.items
+  }catch(e){dispatchError.value=localError(e)}
+}
 async function openDetail(id:number){
   detail.value=null;correctionCandidates.value={};correctionTargets.value={};correctionReasons.value={}
+  dispatchSummary.value=null;dispatchHistory.value=[];dispatchError.value=''
   try{
     const result=await workOrders.detail(id)
     detail.value=result.data
@@ -53,6 +76,13 @@ async function openDetail(id:number){
       catch{return [link.linkId,[]] as const}
     }))
     correctionCandidates.value=Object.fromEntries(loaded)
+    if(['PENDING_DISPATCH','DISPATCHED'].includes(result.data.status)){
+      selectedTechnician.value=''
+      assignmentMode.value='NORMAL'
+      assignmentNote.value=''
+      assignmentReason.value=''
+      await loadDispatch(id)
+    }
   }catch(e){error.value=localError(e)}
 }
 async function changePriority(){
@@ -91,6 +121,30 @@ async function correctAssociation(link:WorkOrderDetail['reportLinks'][number]){
   }catch(e){error.value=localError(e);if(e instanceof ApiError&&[409,428].includes(e.status))await openDetail(detail.value.id)}
   finally{correctionBusy.value=null}
 }
+async function createAssignment(){
+  if(!detail.value||dispatchBusy.value)return
+  const technicianUserId=Number(selectedTechnician.value)
+  if(!technicianUserId){dispatchError.value='请选择维修人员。';return}
+  const reason=assignmentReason.value.trim()
+  if(detail.value.status==='DISPATCHED'&&!reason){dispatchError.value='更换当前维修人员时必须填写原因。';return}
+  const body={technicianUserId,assignmentMode:assignmentMode.value,
+    note:assignmentNote.value.trim()||null,reason:reason||null,responseDeadline:null}
+  const signature=JSON.stringify({workOrderId:detail.value.id,rowVersion:detail.value.rowVersion,body})
+  if(signature!==assignmentSignature){assignmentSignature=signature;assignmentKey=crypto.randomUUID()}
+  dispatchBusy.value=true;dispatchError.value='';error.value='';notice.value=''
+  try{
+    await workOrders.createAssignment(detail.value.id,body,detail.value.rowVersion,assignmentKey)
+    assignmentKey='';assignmentSignature=''
+    notice.value=assignmentMode.value==='FORCED'
+      ?'强制派单已创建，维修人员需要在 15 分钟内确认收到。'
+      :'普通派单已创建，等待维修人员接收或拒绝。'
+    await openDetail(detail.value.id)
+    await loadList(page.value,true)
+  }catch(e){
+    dispatchError.value=localError(e)
+    if(e instanceof ApiError&&[409,428].includes(e.status))await openDetail(detail.value.id)
+  }finally{dispatchBusy.value=false}
+}
 onMounted(async()=>{
   try{regions.value=await catalog.regions()}catch(e){error.value=localError(e)}
   await loadList(1)
@@ -100,8 +154,8 @@ onMounted(async()=>{
 <template>
 <section class="panel">
   <div class="section-head">
-    <div><span class="eyebrow">D3 · 重复关联与工单</span><h1>工单管理</h1>
-      <p class="muted">查看工单、调整优先级、纠正报告关联。派单与维修流程属于 D4，当前不在本阶段操作。</p>
+    <div><span class="eyebrow">D3–D4 · 工单与派单</span><h1>工单管理</h1>
+      <p class="muted">查看工单、调整优先级、纠正报告关联，并执行普通/强制派单与维修人员接收管理。</p>
     </div>
     <button class="secondary" :disabled="busy" @click="loadList(1)">刷新</button>
   </div>
@@ -158,6 +212,57 @@ onMounted(async()=>{
         <time>{{date(h.createdAt)}}</time><strong>{{priorityName(h.oldPriority)}} → {{priorityName(h.newPriority)}}</strong>
         <p>{{h.reason}}</p><small>{{h.actorName}}</small>
       </li><li v-if="!detail.priorityHistory.length">暂无优先级调整记录</li></ul>
+    </section>
+
+    <section v-if="['PENDING_DISPATCH','DISPATCHED'].includes(detail.status)" class="editor-inner">
+      <h3>派单与维修人员确认</h3>
+      <p class="muted">普通派单失败达到 3 次时只提醒管理员考虑强制派单；系统不会自动替管理员作出指派决定。</p>
+      <p v-if="dispatchError" class="error" role="alert">{{dispatchError}}</p>
+      <p v-if="dispatchSummary?.forceDispatchRecommended" class="notice" role="status">
+        普通派单已失败 {{dispatchSummary.normalFailureCount}} 次，建议管理员评估是否采用强制派单。
+      </p>
+      <p v-if="dispatchSummary&&!dispatchSummary.qualificationAssessmentConfigured" class="muted">
+        注意：当前版本尚未配置维修技能/资质字典，候选人仅按账号状态、维修人员角色和服务区域筛选，不能据此认定专业资质匹配。
+      </p>
+      <form @submit.prevent="createAssignment">
+        <label>维修人员
+          <select v-model="selectedTechnician" required>
+            <option value="">请选择服务区域内的维修人员</option>
+            <option v-for="candidate in dispatchSummary?.candidates||[]" :key="candidate.id"
+              :value="String(candidate.id)" :disabled="candidate.id===detail.technicianUserId">
+              {{candidate.displayName}} · 当前活动工单 {{candidate.activeTaskCount}} · 技能资质未配置
+            </option>
+          </select>
+        </label>
+        <label>派单方式
+          <select v-model="assignmentMode">
+            <option value="NORMAL">普通派单（等待接收或拒绝）</option>
+            <option value="FORCED">强制派单（15 分钟内确认收到）</option>
+          </select>
+        </label>
+        <p v-if="assignmentMode==='FORCED'" class="muted">强制派单默认确认时限为 15 分钟；超时不会自动视为接单。</p>
+        <label>派单备注（可选）<textarea v-model="assignmentNote" maxlength="1000"></textarea></label>
+        <label v-if="detail.status==='DISPATCHED'">更换当前维修人员的原因
+          <textarea v-model="assignmentReason" maxlength="1000" required placeholder="说明原维修人员无法继续承担任务的原因。"></textarea>
+        </label>
+        <button :disabled="dispatchBusy||!dispatchSummary?.candidates.length">
+          {{detail.status==='DISPATCHED'?'撤销当前派单并重新指派':'创建派单'}}
+        </button>
+        <button type="button" class="secondary" :disabled="dispatchBusy" @click="loadDispatch(detail!.id)">刷新派单信息</button>
+      </form>
+      <h4>派单尝试历史</h4>
+      <ul class="report-timeline">
+        <li v-for="assignment in dispatchHistory" :key="assignment.id">
+          <time>{{date(assignment.assignedAt)}}</time>
+          <strong>第 {{assignment.assignmentNo}} 次 · {{assignment.assignmentMode==='FORCED'?'强制派单':'普通派单'}} · {{assignmentStatusNames[assignment.status]||assignment.status}}</strong>
+          <p>指派给：{{assignment.assignedToName}} · 操作人：{{assignment.assignedByName}}</p>
+          <p v-if="assignment.responseDeadline">确认截止：{{date(assignment.responseDeadline)}}</p>
+          <p v-if="assignment.responseReason">拒绝原因：{{assignment.responseReason}}</p>
+          <p v-if="assignment.resolutionReason">结束原因：{{assignment.resolutionReason}}</p>
+          <p v-if="assignment.note">备注：{{assignment.note}}</p>
+        </li>
+        <li v-if="!dispatchHistory.length">暂无派单记录。</li>
+      </ul>
     </section>
 
     <section class="editor-inner">
