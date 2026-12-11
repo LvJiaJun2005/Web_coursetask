@@ -168,7 +168,7 @@ async function uploadAttachment(){
   if(d.status==='REJECTED'){error.value='已驳回的报告不能再上传附件。';return}
   if(attachments.value.length>=5){error.value='每份报告最多上传 5 张图片。';return}
   if(file.size<=0||file.size>10*1024*1024){error.value='单张图片不能超过 10 MiB。';return}
-  if(!/\\.(jpe?g|png)$/i.test(file.name)){error.value='仅接受 .jpg、.jpeg 或 .png 图片。';return}
+  if(!/\.(jpe?g|png)$/i.test(file.name)){error.value='仅接受 .jpg、.jpeg 或 .png 图片。';return}
   const signature=JSON.stringify({reportId:d.id,name:file.name,size:file.size,lastModified:file.lastModified})
   if(signature!==attachmentSignature){attachmentSignature=signature;attachmentKey=crypto.randomUUID()}
   busy.value=true;error.value='';notice.value=''
