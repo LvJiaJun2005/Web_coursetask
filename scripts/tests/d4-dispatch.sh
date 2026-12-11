@@ -156,4 +156,12 @@ if sql "DELETE FROM app.work_order_assignments WHERE id=$a6" >/dev/null 2>&1; th
   echo "FAIL: app_runtime unexpectedly deleted dispatch history." >&2; exit 1
 fi
 
-printf 'D4-1 integration passed: %s HTTP checks plus database assertions for ordinary/forced dispatch, refusal, idempotency, reassignment, expiry and ownership.\n' "$count"
+# Real browser-to-backend verification uses the second untouched D3 work order.
+export D4_BROWSER_WORK_ORDER_NO="$(sql "SELECT work_order_no FROM app.work_orders WHERE id=$another_order_id")"
+export D4_BROWSER_TECHNICIAN_USERNAME=d4-technician-one
+export D4_BROWSER_TECHNICIAN_PASSWORD="$fixture_password"
+cd frontend
+npx playwright test tests/dispatch.integration.spec.ts
+cd ..
+
+printf 'D4-1 integration passed: %s HTTP checks plus database and browser assertions for ordinary/forced dispatch, refusal, idempotency, reassignment, expiry and ownership.\n' "$count"
