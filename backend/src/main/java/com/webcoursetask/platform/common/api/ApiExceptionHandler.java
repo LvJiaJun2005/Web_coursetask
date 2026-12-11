@@ -127,6 +127,39 @@ public class ApiExceptionHandler {
         return response(HttpStatus.UNPROCESSABLE_ENTITY,"BUSINESS_RULE_VIOLATION",e.getMessage());
     }
 
+    @ExceptionHandler(com.webcoursetask.platform.workorders.RepairService.RepairNotFoundException.class)
+    public ResponseEntity<Map<String,Object>> repairNotFound() {
+        return response(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND","The requested repair resource is unavailable.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.workorders.RepairService.RepairPreconditionException.class)
+    public ResponseEntity<Map<String,Object>> repairPrecondition() {
+        return response(HttpStatus.PRECONDITION_REQUIRED,"PRECONDITION_REQUIRED","If-Match is required.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.workorders.RepairService.RepairConflictException.class)
+    public ResponseEntity<Map<String,Object>> repairConflict() {
+        return response(HttpStatus.CONFLICT,"STATE_CONFLICT","The repair round or work-order version has changed. Reload and retry.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.workorders.RepairService.RepairBusinessRuleException.class)
+    public ResponseEntity<Map<String,Object>> repairBusinessRule(com.webcoursetask.platform.workorders.RepairService.RepairBusinessRuleException e) {
+        return response(HttpStatus.UNPROCESSABLE_ENTITY,"BUSINESS_RULE_VIOLATION",e.getMessage());
+    }
+    @ExceptionHandler(com.webcoursetask.platform.workorders.RepairAttachmentService.RepairAttachmentConflictException.class)
+    public ResponseEntity<Map<String,Object>> repairAttachmentConflict() {
+        return response(HttpStatus.CONFLICT,"ATTACHMENT_CONFLICT","The repair round or idempotent upload request has changed.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.workorders.RepairAttachmentService.RepairAttachmentNotFoundException.class)
+    public ResponseEntity<Map<String,Object>> repairAttachmentNotFound() {
+        return response(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND","The requested repair evidence is unavailable.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.workorders.RepairAttachmentService.RepairAttachmentQuotaException.class)
+    public ResponseEntity<Map<String,Object>> repairAttachmentQuota() {
+        return response(HttpStatus.CONFLICT,"ATTACHMENT_QUOTA_EXCEEDED","The repair round has reached its evidence limit.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.workorders.RepairAttachmentService.RepairAttachmentRateLimitException.class)
+    public ResponseEntity<Map<String,Object>> repairAttachmentRateLimited() {
+        return response(HttpStatus.TOO_MANY_REQUESTS,"RATE_LIMITED","Too many repair evidence uploads. Retry later.");
+    }
+
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String,Object>> invalidJson() {
         return response(HttpStatus.BAD_REQUEST,"VALIDATION_FAILED","Invalid request body.");
