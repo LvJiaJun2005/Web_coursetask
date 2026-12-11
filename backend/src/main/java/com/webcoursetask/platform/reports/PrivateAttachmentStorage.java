@@ -207,9 +207,12 @@ public class PrivateAttachmentStorage {
         }
     }
 
-    private void privateFile(Path path) {
-        try { Files.setPosixFilePermissions(path, Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE)); }
-        catch (UnsupportedOperationException | IOException ignored) { }
+    private void privateFile(Path path) throws IOException {
+        try {
+            Files.setPosixFilePermissions(path, Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
+        } catch (UnsupportedOperationException ignored) {
+            // Non-POSIX file systems must enforce equivalent ACLs for the application account.
+        }
     }
 
     public static class StorageException extends RuntimeException {
