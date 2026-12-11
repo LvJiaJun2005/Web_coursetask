@@ -80,6 +80,26 @@ public class ApiExceptionHandler {
         return response(HttpStatus.BAD_REQUEST,"VALIDATION_FAILED","Invalid request body.");
     }
 
+    @ExceptionHandler(com.webcoursetask.platform.catalog.FacilityImportWorkbook.WorkbookRejectedException.class)
+    public ResponseEntity<Map<String,Object>> workbookRejected(com.webcoursetask.platform.catalog.FacilityImportWorkbook.WorkbookRejectedException e) {
+        return response(HttpStatus.UNPROCESSABLE_ENTITY,"FILE_TYPE_NOT_ALLOWED",e.getMessage());
+    }
+
+    @ExceptionHandler(com.webcoursetask.platform.catalog.FacilityImportService.ImportRateLimitException.class)
+    public ResponseEntity<Map<String,Object>> importRateLimited() {
+        return response(HttpStatus.TOO_MANY_REQUESTS,"RATE_LIMITED","Too many new import batches. Retry later.");
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<Map<String,Object>> uploadTooLarge() {
+        return response(HttpStatus.PAYLOAD_TOO_LARGE,"FILE_TOO_LARGE","The import file exceeds the allowed size.");
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
+    public ResponseEntity<Map<String,Object>> invalidMultipart() {
+        return response(HttpStatus.BAD_REQUEST,"VALIDATION_FAILED","Invalid multipart request.");
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> invalidArgument() {
         return response(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "The request contains invalid values.");

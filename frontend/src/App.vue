@@ -30,6 +30,7 @@ async function signOut() {
         <RouterLink to="/admin/grants">区域授权</RouterLink>
         <RouterLink to="/admin/regions">区域与分类</RouterLink>
         <RouterLink to="/admin/facilities">设施档案</RouterLink>
+        <RouterLink to="/admin/facilities/imports">批量导入</RouterLink>
       </template>
       <RouterLink :to="auth.session.roleCode==='CAMPUS_USER'?'/user/facilities':homes[auth.session.roleCode]+'/public-facilities'">公开设施</RouterLink>
     </nav>
