@@ -106,8 +106,7 @@ async function openDetail(id:number){
       catch{return [link.linkId,[]] as const}
     }))
     correctionCandidates.value=Object.fromEntries(loaded)
-    if(['IN_PROGRESS','PENDING_ACCEPTANCE','REWORKING'].includes(result.data.status))
-      await loadRepairRounds(id)
+    await loadRepairRounds(id)
     if(['PENDING_DISPATCH','DISPATCHED'].includes(result.data.status)){
       selectedTechnician.value=''
       assignmentMode.value='NORMAL'
@@ -303,7 +302,7 @@ onMounted(async()=>{
       </ul>
     </section>
 
-    <section v-if="['IN_PROGRESS','PENDING_ACCEPTANCE','REWORKING'].includes(detail.status)" class="editor-inner">
+    <section v-if="repairRounds.length||['IN_PROGRESS','PENDING_ACCEPTANCE','REWORKING'].includes(detail.status)" class="editor-inner">
       <h3>维修过程与结果</h3>
       <p v-if="repairError" class="error" role="alert">{{repairError}}</p>
       <article v-for="round in repairRounds" :key="round.id" class="repair-round-admin">
