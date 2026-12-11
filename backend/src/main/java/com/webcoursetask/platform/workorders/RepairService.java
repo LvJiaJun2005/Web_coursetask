@@ -81,23 +81,25 @@ public class RepairService {
         authorization.assertCurrentActor(actor);
         OrderState order=order(workOrderId,false);
         authorizeRead(actor,order);
-        List<Map<String,Object>> items=jdbc.query("""
+        String roundsSql="""
             SELECT id,work_order_id AS "workOrderId",round_no AS "roundNo",
               assignment_id AS "assignmentId",technician_user_id AS "technicianUserId",
               status,started_at AS "startedAt",submitted_at AS "submittedAt",row_version AS "rowVersion"
             FROM app.work_order_repair_rounds WHERE work_order_id=?
-            ORDER BY round_no,id
-            """,(rs,row)->{
-                Map<String,Object> item=new LinkedHashMap<>();
-                item.put("id",rs.getLong("id"));item.put("workOrderId",rs.getLong("workOrderId"));
-                item.put("roundNo",rs.getInt("roundNo"));item.put("assignmentId",rs.getLong("assignmentId"));
-                item.put("technicianUserId",rs.getLong("technicianUserId"));item.put("status",rs.getString("status"));
-                item.put("startedAt",rs.getTimestamp("startedAt").toInstant().toString());
-                Timestamp submitted=rs.getTimestamp("submittedAt");
-                item.put("submittedAt",submitted==null?null:submitted.toInstant().toString());
-                item.put("rowVersion",rs.getLong("rowVersion"));
-                return item;
-            },workOrderId);
+            """+(actor.roleCode()==RoleCode.TECHNICIAN?" AND technician_user_id=?":"")+" ORDER BY round_no,id";
+        Object[] roundArgs=actor.roleCode()==RoleCode.TECHNICIAN
+            ?new Object[]{workOrderId,actor.id()}:new Object[]{workOrderId};
+        List<Map<String,Object>> items=jdbc.query(roundsSql,(rs,row)->{
+            Map<String,Object> item=new LinkedHashMap<>();
+            item.put("id",rs.getLong("id"));item.put("workOrderId",rs.getLong("workOrderId"));
+            item.put("roundNo",rs.getInt("roundNo"));item.put("assignmentId",rs.getLong("assignmentId"));
+            item.put("technicianUserId",rs.getLong("technicianUserId"));item.put("status",rs.getString("status"));
+            item.put("startedAt",rs.getTimestamp("startedAt").toInstant().toString());
+            Timestamp submitted=rs.getTimestamp("submittedAt");
+            item.put("submittedAt",submitted==null?null:submitted.toInstant().toString());
+            item.put("rowVersion",rs.getLong("rowVersion"));
+            return item;
+        },roundArgs);
         for(Map<String,Object> item:items){
             long roundId=((Number)item.get("id")).longValue();
             item.put("records",recordList(roundId));
@@ -311,14 +313,15 @@ public class RepairService {
     @Transactional(readOnly=true)
     public List<Map<String,Object>> records(AppUserPrincipal actor,long roundId) {
         authorization.assertCurrentActor(actor);
-        RoundState round=round(roundId,false);authorizeRead(actor,new OrderState(
-            round.workOrderId(),round.regionId(),"",round.technicianId(),0));
+        RoundState round=round(roundId,false);
+        authorizeRoundRead(actor,round);
         return recordList(roundId);
     }
 
     private List<Map<String,Object>> recordList(long roundId) {
         return jdbc.query("""
-            SELECT id,record_type AS "recordType",content,metadata::text AS metadata,
+            SELECT id,work_order_id AS "workOrderId",repair_round_id AS "repairRoundId",
+              record_type AS "recordType",content,metadata::text AS metadata,
               corrects_record_id AS "correctsRecordId",correction_reason AS "correctionReason",
               actor_id AS "actorId",created_at AS "createdAt"
             FROM app.work_order_repair_records WHERE repair_round_id=?
@@ -447,6 +450,7 @@ public class RepairService {
     private void authorizeRead(AppUserPrincipal actor,OrderState order) {
         if(actor.roleCode()==RoleCode.TECHNICIAN){
             authorizeTechnician(actor);
+            if(!coversRegion(actor.id(),order.regionId()))throw new RepairNotFoundException();
             Boolean own=jdbc.query("""
                 SELECT EXISTS(SELECT 1 FROM app.work_order_repair_rounds
                  WHERE work_order_id=? AND technician_user_id=?)
@@ -459,8 +463,20 @@ public class RepairService {
             return;
         }
         if(actor.roleCode()!=RoleCode.BUSINESS_ADMIN
-            ||!authorization.canAccessRegion(actor.id(),order.regionId(),"WORK_ORDER_REPAIR_READ")
             ||!authorization.canAccessRegion(actor.id(),order.regionId(),"WORK_ORDER_READ_SCOPED"))
+            throw new RegionAuthorizationService.RegionScopeDeniedException();
+    }
+
+    private void authorizeRoundRead(AppUserPrincipal actor,RoundState round) {
+        authorization.assertCurrentActor(actor);
+        if(actor.roleCode()==RoleCode.TECHNICIAN){
+            authorizeTechnician(actor);
+            if(round.technicianId()!=actor.id()||!coversRegion(actor.id(),round.regionId()))
+                throw new RepairNotFoundException();
+            return;
+        }
+        if(actor.roleCode()!=RoleCode.BUSINESS_ADMIN
+            ||!authorization.canAccessRegion(actor.id(),round.regionId(),"WORK_ORDER_READ_SCOPED"))
             throw new RegionAuthorizationService.RegionScopeDeniedException();
     }
 
