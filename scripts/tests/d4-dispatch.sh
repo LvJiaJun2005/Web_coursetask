@@ -91,6 +91,8 @@ request root POST "/api/work-orders/$order_id/assignments" 201 \
   "$v1" d4-assignment-001
 [[ "$(uid)" == "$a1" ]]
 login tech-one d4-technician-one "$fixture_password"
+request tech-one GET /api/notifications 200
+check --argjson id "$a1" 'any(.data.items[];.notificationCode=="ASSIGNMENT_CREATED" and .resourceId==$id)'
 request tech-one POST "/api/work-orders/$order_id/assignments/$a1/response" 400 '{"decision":"DECLINE"}' "" d4-response-001-bad
 request tech-one POST "/api/work-orders/$order_id/assignments/$a1/response" 200 \
   '{"decision":"DECLINE","reason":"The required electrical qualification is not available on this shift."}' "" d4-response-001
@@ -99,6 +101,8 @@ request tech-one POST "/api/work-orders/$order_id/assignments/$a1/response" 200 
   '{"decision":"DECLINE","reason":"The required electrical qualification is not available on this shift."}' "" d4-response-001
 [[ "$(sql "SELECT status FROM app.work_order_assignments WHERE id=$a1")" == "DECLINED" ]]
 [[ "$(sql "SELECT status||':'||COALESCE(current_technician_user_id::text,'null') FROM app.work_orders WHERE id=$order_id")" == "PENDING_DISPATCH:null" ]]
+request root GET /api/notifications 200
+check --argjson id "$a1" 'any(.data.items[];.notificationCode=="ASSIGNMENT_DECLINED" and .resourceId==$id)'
 
 # T33: three ordinary failures trigger a recommendation, never an automatic forced dispatch.
 for n in 2 3; do
@@ -108,6 +112,13 @@ for n in 2 3; do
 done
 request root GET "/api/work-orders/$order_id/dispatch-candidates" 200
 check '.data.normalFailureCount==3 and .data.forceDispatchRecommended==true'
+request root GET /api/notifications 200
+check --argjson id "$order_id" 'any(.data.items[];.notificationCode=="DISPATCH_FAILURE_THRESHOLD" and .resourceType=="WORK_ORDER" and .resourceId==$id)'
+threshold_notification_id=$(jq -er --argjson id "$order_id" '.data.items[]|select(.notificationCode=="DISPATCH_FAILURE_THRESHOLD" and .resourceId==$id)|.id' "$work/response.json" | head -1)
+request root POST "/api/notifications/$threshold_notification_id/read" 200 '{}'
+check '.data.readAt!=null and .data.changed==true'
+request root GET "/api/notifications?unreadOnly=true" 200
+check --argjson id "$threshold_notification_id" 'all(.data.items[];.id!=$id)'
 [[ "$(sql "SELECT status FROM app.work_orders WHERE id=$order_id")" == "PENDING_DISPATCH" ]]
 
 # T34: forced assignment defaults to a 15-minute acknowledgement window and can be accepted.
@@ -120,6 +131,8 @@ request tech-two POST "/api/work-orders/$order_id/assignments/$a4/response" 200 
   '{"decision":"ACCEPT"}' "" d4-response-004
 check '.data.status=="ACCEPTED" and .data.workOrderStatus=="DISPATCHED"'
 [[ "$(sql "SELECT status FROM app.work_order_assignments WHERE id=$a4")" == "ACCEPTED" ]]
+request root GET /api/notifications 200
+check --argjson id "$a4" 'any(.data.items[];.notificationCode=="ASSIGNMENT_ACCEPTED" and .resourceId==$id)'
 
 # T40: before repair starts, an administrator can replace the accepted assignee with a reason.
 a5=$(create_assignment "$tech_one" NORMAL d4-assignment-005 \
@@ -138,7 +151,12 @@ request tech-one POST "/api/work-orders/$another_order_id/assignments/$a5/respon
 # T35: a forced response arriving after its deadline expires the attempt; it is never auto-accepted.
 deadline=$(date -u -d '+8 seconds' +%Y-%m-%dT%H:%M:%SZ)
 a6=$(create_assignment "$tech_two" FORCED d4-assignment-006 "Reassignment for timeout-path integration test." "$deadline")
-sleep 9
+sleep 14
+[[ "$(sql "SELECT status FROM app.work_order_assignments WHERE id=$a6")" == "EXPIRED" ]]
+request root GET /api/notifications 200
+check --argjson id "$a6" 'any(.data.items[];.notificationCode=="ASSIGNMENT_EXPIRED" and .resourceId==$id)'
+request tech-two GET /api/notifications 200
+check --argjson id "$a6" 'any(.data.items[];.notificationCode=="ASSIGNMENT_EXPIRED" and .resourceId==$id)'
 request tech-two POST "/api/work-orders/$order_id/assignments/$a6/response" 409 \
   '{"decision":"ACCEPT"}' "" d4-response-006
 check '.data.status=="EXPIRED" and .data.workOrderStatus=="PENDING_DISPATCH"'
