@@ -49,6 +49,12 @@ public class TechnicianQualificationController {
         return Map.of("data",qualifications.records(actor,id));
     }
 
+    @GetMapping("/technicians/{id}/service-regions")
+    @PreAuthorize("hasRole('TECHNICIAN')")
+    public Object serviceRegions(@AuthenticationPrincipal AppUserPrincipal actor,@PathVariable long id) {
+        return Map.of("data",qualifications.serviceRegions(actor,id));
+    }
+
     @PostMapping("/technicians/{id}/qualifications")
     @PreAuthorize("hasRole('TECHNICIAN')")
     public ResponseEntity<?> submit(@AuthenticationPrincipal AppUserPrincipal actor,
