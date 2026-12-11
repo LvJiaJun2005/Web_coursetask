@@ -105,12 +105,12 @@ BEGIN
 
  BEGIN
    UPDATE app.fault_report_state SET status='REJECTED',row_version=row_version+1 WHERE report_id=report_id;
-   SET CONSTRAINTS fault_report_state_requires_review IMMEDIATE;
+   SET CONSTRAINTS ALL IMMEDIATE;
    RAISE EXCEPTION 'A state transition without review history was accepted';
  EXCEPTION WHEN OTHERS THEN
    IF SQLERRM='A state transition without review history was accepted' THEN RAISE; END IF;
  END;
- SET CONSTRAINTS fault_report_state_requires_review DEFERRED;
+ SET CONSTRAINTS ALL DEFERRED;
 
  IF has_table_privilege('app_runtime','app.fault_reports','UPDATE')
     OR has_table_privilege('app_runtime','app.fault_reports','DELETE')
