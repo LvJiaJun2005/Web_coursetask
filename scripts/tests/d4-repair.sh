@@ -112,6 +112,9 @@ cd ..
 [[ "$(sql "SELECT count(*) FROM app.work_order_repair_records WHERE repair_round_id=$round_id AND record_type='ARRIVAL_CONFIRMED'")" == "1" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_repair_records WHERE repair_round_id=$round_id AND record_type='STARTED'")" == "1" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_events WHERE work_order_id=$order_id AND event_code='REPAIR_SUBMITTED'")" == "1" ]]
+attachment_id=$(sql "SELECT id FROM app.work_order_repair_attachments WHERE repair_round_id=$round_id AND status='AVAILABLE' ORDER BY id LIMIT 1")
+login other d4-technician-one "$fixture_password"
+request other GET "/api/repair-rounds/$round_id/attachments/$attachment_id/content" 404
 record_id=$(sql "SELECT id FROM app.work_order_repair_records WHERE repair_round_id=$round_id AND record_type='NOTE' ORDER BY id LIMIT 1")
 if sql "UPDATE app.work_order_repair_records SET content='tampered' WHERE id=$record_id" >/dev/null 2>&1; then
   echo "FAIL: app_runtime unexpectedly modified append-only repair records." >&2; exit 1
@@ -119,9 +122,21 @@ fi
 if sql "DELETE FROM app.work_order_repair_records WHERE id=$record_id" >/dev/null 2>&1; then
   echo "FAIL: app_runtime unexpectedly deleted append-only repair records." >&2; exit 1
 fi
-attachment_id=$(sql "SELECT id FROM app.work_order_repair_attachments WHERE repair_round_id=$round_id AND status='AVAILABLE' ORDER BY id LIMIT 1")
 if sql "DELETE FROM app.work_order_repair_attachments WHERE id=$attachment_id" >/dev/null 2>&1; then
   echo "FAIL: app_runtime unexpectedly deleted repair evidence." >&2; exit 1
+fi
+if sql "UPDATE app.work_order_repair_attachments SET status='PENDING_STORAGE' WHERE id=$attachment_id" >/dev/null 2>&1; then
+  echo "FAIL: app_runtime unexpectedly reversed repair evidence publication." >&2; exit 1
+fi
+submission_id=$(sql "SELECT id FROM app.work_order_repair_submissions WHERE repair_round_id=$round_id")
+if sql "UPDATE app.work_order_repair_submissions SET result_summary='tampered' WHERE id=$submission_id" >/dev/null 2>&1; then
+  echo "FAIL: app_runtime unexpectedly modified repair submissions." >&2; exit 1
+fi
+if sql "DELETE FROM app.work_order_repair_submissions WHERE id=$submission_id" >/dev/null 2>&1; then
+  echo "FAIL: app_runtime unexpectedly deleted repair submissions." >&2; exit 1
+fi
+if sql "UPDATE app.work_order_repair_rounds SET status='ACCEPTED',row_version=row_version+1 WHERE id=$round_id" >/dev/null 2>&1; then
+  echo "FAIL: app_runtime unexpectedly performed a D5 acceptance transition." >&2; exit 1
 fi
 
 printf 'D4-3 repair integration passed: %s HTTP checks plus real-browser repair start, arrival, timeline, private evidence, result submission and append-only database assertions.\n' "$count"
