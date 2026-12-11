@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# D4-3 repair-round, append-only timeline, evidence and submission invariants.
+set -Eeuo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "${D4_REPAIR_CI:-}" == 1 ]]
+[[ "${DB_NAME:-}" == campus_ops_db && "${DB_HOST:-localhost}" == localhost ]]
+: "${DB_PASSWORD:?}"
+export PGPASSWORD="$DB_PASSWORD"
+query() { psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" "$@"; }
+
+query <<'SQL' | grep -qx t
+SELECT to_regclass('app.work_order_repair_rounds') IS NOT NULL
+ AND to_regclass('app.work_order_repair_records') IS NOT NULL
+ AND to_regclass('app.work_order_repair_attachments') IS NOT NULL
+ AND to_regclass('app.work_order_repair_submissions') IS NOT NULL
+ AND EXISTS(SELECT 1 FROM app.permissions WHERE permission_code='TECHNICIAN_REPAIR_EXECUTE')
+ AND EXISTS(SELECT 1 FROM app.permissions WHERE permission_code='WORK_ORDER_REPAIR_READ')
+ AND EXISTS(SELECT 1 FROM app.role_permissions
+   WHERE role_code='TECHNICIAN' AND permission_code='TECHNICIAN_REPAIR_EXECUTE')
+ AND EXISTS(SELECT 1 FROM app.role_permissions
+   WHERE role_code='BUSINESS_ADMIN' AND permission_code='WORK_ORDER_REPAIR_READ')
+ AND EXISTS(SELECT 1 FROM pg_indexes
+   WHERE schemaname='app' AND indexname='uq_work_order_repair_round_active')
+ AND EXISTS(SELECT 1 FROM pg_indexes
+   WHERE schemaname='app' AND indexname='uq_work_order_repair_round_no')
+ AND EXISTS(SELECT 1 FROM pg_indexes
+   WHERE schemaname='app' AND indexname='uq_work_order_repair_arrival')
+ AND EXISTS(SELECT 1 FROM pg_trigger
+   WHERE tgrelid='app.work_order_repair_rounds'::regclass
+     AND tgname='work_order_repair_round_insert_guard')
+ AND EXISTS(SELECT 1 FROM pg_trigger
+   WHERE tgrelid='app.work_order_repair_rounds'::regclass
+     AND tgname='work_order_repair_round_update_guard')
+ AND EXISTS(SELECT 1 FROM pg_trigger
+   WHERE tgrelid='app.work_order_repair_records'::regclass
+     AND tgname='work_order_repair_record_insert_guard')
+ AND EXISTS(SELECT 1 FROM pg_trigger
+   WHERE tgrelid='app.work_order_repair_records'::regclass
+     AND tgname='work_order_repair_record_update_guard')
+ AND EXISTS(SELECT 1 FROM pg_trigger
+   WHERE tgrelid='app.work_order_repair_attachments'::regclass
+     AND tgname='work_order_repair_attachment_insert_guard')
+ AND EXISTS(SELECT 1 FROM pg_trigger
+   WHERE tgrelid='app.work_order_repair_attachments'::regclass
+     AND tgname='work_order_repair_attachment_update_guard')
+ AND EXISTS(SELECT 1 FROM pg_trigger
+   WHERE tgrelid='app.work_order_repair_submissions'::regclass
+     AND tgname='work_order_repair_submission_insert_guard')
+ AND EXISTS(SELECT 1 FROM pg_trigger
+   WHERE tgrelid='app.work_orders'::regclass
+     AND tgname='work_order_update_guard');
+SQL
+
+query <<'SQL' | grep -qx t
+SELECT has_table_privilege('app_runtime','app.work_order_repair_rounds','SELECT')
+ AND NOT has_table_privilege('app_runtime','app.work_order_repair_rounds','DELETE')
+ AND has_column_privilege('app_runtime','app.work_order_repair_rounds','work_order_id','INSERT')
+ AND NOT has_column_privilege('app_runtime','app.work_order_repair_rounds','status','INSERT')
+ AND has_column_privilege('app_runtime','app.work_order_repair_rounds','status','UPDATE')
+ AND NOT has_column_privilege('app_runtime','app.work_order_repair_rounds','technician_user_id','UPDATE')
+ AND has_table_privilege('app_runtime','app.work_order_repair_records','SELECT')
+ AND has_column_privilege('app_runtime','app.work_order_repair_records','content','INSERT')
+ AND NOT has_column_privilege('app_runtime','app.work_order_repair_records','created_at','INSERT')
+ AND NOT has_table_privilege('app_runtime','app.work_order_repair_records','UPDATE')
+ AND has_table_privilege('app_runtime','app.work_order_repair_attachments','SELECT')
+ AND has_column_privilege('app_runtime','app.work_order_repair_attachments','storage_key','INSERT')
+ AND has_column_privilege('app_runtime','app.work_order_repair_attachments','status','UPDATE')
+ AND NOT has_column_privilege('app_runtime','app.work_order_repair_attachments','status','INSERT')
+ AND has_table_privilege('app_runtime','app.work_order_repair_submissions','SELECT')
+ AND has_column_privilege('app_runtime','app.work_order_repair_submissions','diagnosis','INSERT')
+ AND NOT has_table_privilege('app_runtime','app.work_order_repair_submissions','UPDATE')
+ AND has_column_privilege('app_runtime','app.work_orders','status','UPDATE');
+SQL
+
+echo 'D4-3 repair schema passed: repair rounds, append-only timeline, private evidence, required submission and least-privilege runtime grants verified.'
