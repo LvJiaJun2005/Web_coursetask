@@ -64,23 +64,25 @@ BEGIN
     FROM jsonb_array_elements(NEW.checks);
 
   IF expected_count=0 OR supplied_count<>expected_count
-     OR (SELECT count(DISTINCT x->>'itemCode') FROM jsonb_array_elements(NEW.checks) x)<>expected_count
+     OR (SELECT count(DISTINCT item->>'itemCode')
+         FROM jsonb_array_elements(NEW.checks) AS checks(item))<>expected_count
      OR EXISTS(
        SELECT 1
-       FROM jsonb_array_elements(NEW.checks) x
+       FROM jsonb_array_elements(NEW.checks) AS checks(item)
        LEFT JOIN app.work_order_repair_safety_items i
-         ON i.item_code=x->>'itemCode' AND i.active
+         ON i.item_code=item->>'itemCode' AND i.active
        WHERE i.item_code IS NULL
-          OR COALESCE(x->>'outcome','') NOT IN ('PASS','FAIL','NOT_APPLICABLE')
-          OR (i.is_critical AND x->>'outcome'<>'PASS')
-          OR (x->>'outcome' IN ('FAIL','NOT_APPLICABLE')
-              AND length(btrim(COALESCE(x->>'explanation','')))=0)
+          OR COALESCE(item->>'outcome','') NOT IN ('PASS','FAIL','NOT_APPLICABLE')
+          OR (i.is_critical AND item->>'outcome'<>'PASS')
+          OR (item->>'outcome' IN ('FAIL','NOT_APPLICABLE')
+              AND length(btrim(COALESCE(item->>'explanation','')))=0)
      ) THEN
     RAISE EXCEPTION 'Every active safety item requires a valid and explained assessment';
   END IF;
 
   NEW.assessment_status:=CASE WHEN EXISTS(
-    SELECT 1 FROM jsonb_array_elements(NEW.checks) x WHERE x->>'outcome'='FAIL'
+    SELECT 1 FROM jsonb_array_elements(NEW.checks) AS checks(item)
+    WHERE item->>'outcome'='FAIL'
   ) THEN 'BLOCKED' ELSE 'CLEARED' END;
   NEW.checked_at:=clock_timestamp();
   RETURN NEW;
@@ -146,6 +148,31 @@ BEGIN
   RETURN NEW;
 END $repair_attachment_insert$;
 
+CREATE OR REPLACE FUNCTION app.protect_work_order_repair_attachment()
+RETURNS trigger LANGUAGE plpgsql AS $repair_attachment_update$
+BEGIN
+  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Repair evidence is append-only'; END IF;
+  IF NEW.id IS DISTINCT FROM OLD.id
+     OR NEW.work_order_id IS DISTINCT FROM OLD.work_order_id
+     OR NEW.repair_round_id IS DISTINCT FROM OLD.repair_round_id
+     OR NEW.uploader_user_id IS DISTINCT FROM OLD.uploader_user_id
+     OR NEW.evidence_type IS DISTINCT FROM OLD.evidence_type
+     OR NEW.storage_key IS DISTINCT FROM OLD.storage_key
+     OR NEW.original_file_name IS DISTINCT FROM OLD.original_file_name
+     OR NEW.media_type IS DISTINCT FROM OLD.media_type
+     OR NEW.byte_size IS DISTINCT FROM OLD.byte_size
+     OR NEW.sha256 IS DISTINCT FROM OLD.sha256
+     OR NEW.width IS DISTINCT FROM OLD.width
+     OR NEW.height IS DISTINCT FROM OLD.height
+     OR NEW.idempotency_key IS DISTINCT FROM OLD.idempotency_key
+     OR NEW.request_digest IS DISTINCT FROM OLD.request_digest
+     OR NEW.created_at IS DISTINCT FROM OLD.created_at
+     OR OLD.status<>'PENDING_STORAGE' OR NEW.status<>'AVAILABLE' THEN
+    RAISE EXCEPTION 'Only PENDING_STORAGE to AVAILABLE is permitted for repair evidence';
+  END IF;
+  RETURN NEW;
+END $repair_attachment_update$;
+
 CREATE OR REPLACE FUNCTION app.validate_work_order_repair_submission_insert()
 RETURNS trigger LANGUAGE plpgsql AS $repair_submission_insert$
 DECLARE
@@ -180,6 +207,7 @@ REVOKE INSERT,UPDATE,DELETE ON app.work_order_repair_safety_assessments FROM app
 GRANT SELECT ON app.work_order_repair_safety_assessments TO app_runtime;
 GRANT INSERT (work_order_id,repair_round_id,technician_user_id,assessment_no,checks,idempotency_key,request_digest)
  ON app.work_order_repair_safety_assessments TO app_runtime;
+GRANT INSERT (evidence_type) ON app.work_order_repair_attachments TO app_runtime;
 GRANT USAGE,SELECT ON SEQUENCE app.work_order_repair_safety_assessments_id_seq TO app_runtime;
 
 COMMENT ON TABLE app.work_order_repair_safety_items IS
