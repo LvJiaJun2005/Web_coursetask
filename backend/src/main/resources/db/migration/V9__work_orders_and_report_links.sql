@@ -1,4 +1,16 @@
--- D3: work-order creation, manual report association and append-only corrections.
+-- D3: duplicate-work-order review, manual report association and append-only correction history.
+INSERT INTO app.permissions(permission_code,description) VALUES
+ ('WORK_ORDER_CREATE','Create work orders from reviewed fault reports'),
+ ('WORK_ORDER_LINK','Manually associate reviewed fault reports with active work orders'),
+ ('WORK_ORDER_CORRECT','Correct an existing report-to-work-order association'),
+ ('WORK_ORDER_PRIORITY_MANAGE','Change work-order priority with an auditable reason')
+ON CONFLICT (permission_code) DO NOTHING;
+
+INSERT INTO app.role_permissions(role_code,permission_code)
+SELECT 'BUSINESS_ADMIN',permission_code FROM app.permissions
+WHERE permission_code IN ('WORK_ORDER_CREATE','WORK_ORDER_LINK','WORK_ORDER_CORRECT','WORK_ORDER_PRIORITY_MANAGE')
+ON CONFLICT DO NOTHING;
+
 CREATE SEQUENCE app.work_order_number_seq AS BIGINT START WITH 1 INCREMENT BY 1 NO CYCLE;
 
 CREATE TABLE app.work_orders (
@@ -95,8 +107,29 @@ BEGIN
    RAISE EXCEPTION 'New work orders must begin pending dispatch without an assigned technician';
  END IF;
  IF NOT EXISTS(SELECT 1 FROM app.users u WHERE u.id=NEW.created_by AND u.role_code='BUSINESS_ADMIN' AND u.status='ACTIVE')
-    OR NOT EXISTS(SELECT 1 FROM app.users u WHERE u.id=NEW.current_acceptance_user_id AND u.role_code='ACCEPTOR' AND u.status='ACTIVE') THEN
-   RAISE EXCEPTION 'Work order creator and acceptance user must be active accounts with the required roles';
+    OR NOT EXISTS(
+      SELECT 1 FROM app.users u
+      JOIN app.user_region_memberships m ON m.user_id=u.id AND m.membership_type='SERVICE_AREA'
+      JOIN app.active_region_ancestry a ON a.region_id=NEW.region_id_snapshot AND a.ancestor_id=m.region_id
+      WHERE u.id=NEW.current_acceptance_user_id AND u.role_code='ACCEPTOR' AND u.status='ACTIVE'
+    ) THEN
+   RAISE EXCEPTION 'Work order creator must be active admin and acceptance user must be active and assigned to the work-order region';
+ END IF;
+ IF NOT EXISTS(
+   SELECT 1 FROM app.facilities f WHERE f.id=NEW.facility_id
+     AND f.region_id=NEW.region_id_snapshot AND f.category_id=NEW.facility_category_id
+ ) OR NOT EXISTS(
+   SELECT 1 FROM app.fault_category_versions v
+   WHERE v.id=NEW.global_category_version_id AND v.category_id=NEW.fault_category_id
+ ) OR (NEW.region_category_version_id IS NOT NULL AND NOT EXISTS(
+   SELECT 1 FROM app.region_fault_category_versions rv
+   WHERE rv.id=NEW.region_category_version_id AND rv.region_id=NEW.region_id_snapshot
+     AND rv.global_category_version_id=NEW.global_category_version_id
+ )) OR (NEW.region_category_version_id IS NULL AND EXISTS(
+   SELECT 1 FROM app.region_fault_categories rc
+   WHERE rc.region_id=NEW.region_id_snapshot AND rc.status='ACTIVE'
+ )) THEN
+   RAISE EXCEPTION 'Work order facility or immutable fault-category snapshot is inconsistent';
  END IF;
  RETURN NEW;
 END $work_order_insert$;
@@ -139,27 +172,46 @@ CREATE TRIGGER work_order_update_guard BEFORE UPDATE ON app.work_orders
 
 CREATE FUNCTION app.validate_work_order_report_link_insert() RETURNS trigger LANGUAGE plpgsql AS $work_order_link_insert$
 DECLARE
- report_facility BIGINT; report_region BIGINT; report_fault_category BIGINT; report_status VARCHAR(32);
- order_facility BIGINT; order_region BIGINT; order_fault_category BIGINT; order_status VARCHAR(32);
+ report_facility BIGINT; report_region BIGINT; report_facility_category BIGINT;
+ report_fault_category BIGINT; report_global_version BIGINT; report_region_version BIGINT;
+ report_status VARCHAR(32); order_facility BIGINT; order_region BIGINT;
+ order_facility_category BIGINT; order_fault_category BIGINT; order_global_version BIGINT;
+ order_region_version BIGINT; order_status VARCHAR(32);
 BEGIN
  SELECT COALESCE(s.verified_facility_id,r.original_facility_id),
-        COALESCE(s.verified_region_id,r.original_region_id),
-        gv.category_id,s.status
-   INTO report_facility,report_region,report_fault_category,report_status
+        COALESCE(s.verified_region_id,r.original_region_id),r.facility_category_id,
+        gv.category_id,r.original_global_category_version_id,
+        COALESCE(s.verified_region_category_version_id,r.original_region_category_version_id),s.status
+   INTO report_facility,report_region,report_facility_category,report_fault_category,
+        report_global_version,report_region_version,report_status
  FROM app.fault_reports r
  JOIN app.fault_report_state s ON s.report_id=r.id
  JOIN app.fault_category_versions gv ON gv.id=r.original_global_category_version_id
  WHERE r.id=NEW.report_id
  FOR UPDATE OF s;
- SELECT facility_id,region_id_snapshot,fault_category_id,status
-   INTO order_facility,order_region,order_fault_category,order_status
+ SELECT facility_id,region_id_snapshot,facility_category_id,fault_category_id,
+        global_category_version_id,region_category_version_id,status
+   INTO order_facility,order_region,order_facility_category,order_fault_category,
+        order_global_version,order_region_version,order_status
  FROM app.work_orders WHERE id=NEW.work_order_id;
  IF report_facility IS NULL OR report_region IS NULL OR report_fault_category IS NULL
     OR order_facility IS NULL OR order_region IS NULL OR order_fault_category IS NULL THEN
-   RAISE EXCEPTION 'A report must have verified facility, region and fault category before work-order linking';
+   RAISE EXCEPTION 'A report must have a verified facility, region and fault category before work-order linking';
  END IF;
- IF report_facility<>order_facility OR report_region<>order_region OR report_fault_category<>order_fault_category THEN
-   RAISE EXCEPTION 'A report can only link to a work order for the same facility, region and fault category';
+ IF report_facility<>order_facility OR report_region<>order_region
+    OR report_facility_category<>order_facility_category
+    OR report_fault_category<>order_fault_category
+    OR report_global_version<>order_global_version
+    OR report_region_version IS DISTINCT FROM order_region_version THEN
+   RAISE EXCEPTION 'A report can only link to a work order with the same facility, region and immutable category snapshots';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM app.users u WHERE u.id=NEW.linked_by AND u.role_code='BUSINESS_ADMIN' AND u.status='ACTIVE') THEN
+   RAISE EXCEPTION 'Only an active business administrator can link reports to work orders';
+ END IF;
+ IF NEW.link_type='INITIAL' AND NOT EXISTS(
+   SELECT 1 FROM app.work_orders w WHERE w.id=NEW.work_order_id AND w.created_at>=transaction_timestamp()
+ ) THEN
+   RAISE EXCEPTION 'An initial report link must be created in the same transaction as its work order';
  END IF;
  IF order_status NOT IN ('PENDING_DISPATCH','DISPATCHED','IN_PROGRESS','PENDING_ACCEPTANCE','REWORKING') THEN
    RAISE EXCEPTION 'A terminal work order cannot receive another report';
@@ -226,6 +278,24 @@ BEGIN
 END $work_order_correction$;
 CREATE TRIGGER work_order_link_correction_guard BEFORE INSERT ON app.work_order_link_corrections
  FOR EACH ROW EXECUTE FUNCTION app.validate_work_order_link_correction();
+CREATE FUNCTION app.require_work_order_link_correction() RETURNS trigger LANGUAGE plpgsql AS $link_correction_required$
+BEGIN
+ IF NOT EXISTS(
+   SELECT 1 FROM app.work_order_link_corrections c
+   JOIN app.work_order_report_links target ON target.id=c.target_link_id
+   WHERE c.source_link_id=NEW.id AND c.report_id=NEW.report_id
+     AND c.source_work_order_id=NEW.work_order_id
+     AND target.status='ACTIVE' AND target.report_id=NEW.report_id
+ ) THEN
+   RAISE EXCEPTION 'A revoked report link must have a matching correction record and active replacement link';
+ END IF;
+ RETURN NULL;
+END $link_correction_required$;
+CREATE CONSTRAINT TRIGGER work_order_link_requires_correction
+ AFTER UPDATE ON app.work_order_report_links DEFERRABLE INITIALLY DEFERRED
+ FOR EACH ROW WHEN (OLD.status='ACTIVE' AND NEW.status='REVOKED')
+ EXECUTE FUNCTION app.require_work_order_link_correction();
+
 
 CREATE FUNCTION app.validate_work_order_priority_change() RETURNS trigger LANGUAGE plpgsql AS $priority_change$
 DECLARE current_priority VARCHAR(12); current_status VARCHAR(32);
