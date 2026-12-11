@@ -18,6 +18,7 @@ const serviceRegions=ref<TechnicianServiceRegion[]>([])
 const globalOptions=ref<FaultCategoryOption[]>([])
 const selectedGlobalVersion=ref('')
 const requirementSet=ref<QualificationRequirementSet|null>(null)
+const requirementReason=ref('')
 const requirementLevels=ref<Record<number,''|'REQUIRED'|'PREFERRED'>>({})
 const reviewReasons=ref<Record<number,string>>({})
 const form=ref({code:'',type:'CERTIFICATE' as 'SKILL'|'CERTIFICATE',name:'',description:'',requiresExpiry:true})
@@ -36,6 +37,7 @@ async function loadRequirements(){
   if(!selectedGlobalVersion.value)return
   const result=await technicianQualifications.requirements(Number(selectedGlobalVersion.value))
   requirementSet.value=result.data
+  requirementReason.value=''
   const levels:Record<number,''|'REQUIRED'|'PREFERRED'>={}
   for(const item of result.data.requirements)levels[item.qualificationId]=item.requirementLevel
   requirementLevels.value=levels
@@ -80,13 +82,14 @@ async function createCatalog(){
 }
 async function saveRequirements(){
   if(busy.value||!selectedGlobalVersion.value||!requirementSet.value)return
+  if(!requirementReason.value.trim()){error.value='请填写要求集变更原因。';return}
   busy.value=true;error.value='';notice.value=''
   try{
     const requirements=Object.entries(requirementLevels.value)
       .filter(([,level])=>level==='REQUIRED'||level==='PREFERRED')
       .map(([id,requirementLevel])=>({qualificationId:Number(id),requirementLevel:requirementLevel as 'REQUIRED'|'PREFERRED'}))
     await technicianQualifications.replaceRequirements(Number(selectedGlobalVersion.value),requirementSet.value.setVersion,
-      {reason:'管理员更新故障类别所需技能与资质。',requirements},crypto.randomUUID())
+      {reason:requirementReason.value.trim(),requirements},crypto.randomUUID())
     await loadRequirements();notice.value='已发布新的资质要求版本；已创建工单继续使用原规则快照。'
   }catch(e){error.value=localError(e)}
   finally{busy.value=false}
@@ -185,6 +188,7 @@ onMounted(load)
           </select></td>
           <td>{{item.requiresExpiry?'必须有效':'不限'}}</td>
         </tr><tr v-if="!activeCatalog.length"><td colspan="4">请先新增启用的资质字典项。</td></tr></tbody></table></div>
+      <label>变更原因<textarea v-model="requirementReason" required maxlength="1000" placeholder="说明新增、调整或取消资质要求的原因。"></textarea></label>
       <button class="primary-action" :disabled="busy||!requirementSet" @click="saveRequirements">保存并发布要求</button>
     </section>
 
