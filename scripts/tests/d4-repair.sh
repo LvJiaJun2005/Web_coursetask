@@ -77,6 +77,19 @@ expect_migrator_rejection() {
     exit 1
   fi
 }
+
+expect_runtime_rejection() {
+  local expected_message="$1" statement="$2" output="$work/runtime-trigger-rejection.log"
+  if sql "$statement" >"$output" 2>&1; then
+    printf 'FAIL: app_runtime completed a statement that should be rejected by a trigger: %s\n' "$expected_message" >&2
+    exit 1
+  fi
+  if ! grep -Fq "$expected_message" "$output"; then
+    printf 'FAIL: expected runtime trigger message "%s"; actual database output:\n' "$expected_message" >&2
+    cat "$output" >&2
+    exit 1
+  fi
+}
 [[ "$(sql_migrator "SELECT current_user")" == "$MIGRATOR_USERNAME" ]]
 [[ "$(sql_migrator "SELECT has_table_privilege(current_user,'app.work_order_repair_records','INSERT') AND has_table_privilege(current_user,'app.work_order_repair_safety_assessments','INSERT') AND has_table_privilege(current_user,'app.work_order_repair_submissions','INSERT')")" == "t" ]]
 uid() { jq -er '.data.id' "$work/response.json"; }
@@ -201,7 +214,7 @@ acceptance_user_id=$(sql "SELECT current_acceptance_user_id FROM app.work_orders
 [[ "$(sql "SELECT count(*) FROM app.user_notifications WHERE recipient_user_id=$acceptance_user_id AND notification_code='REPAIR_SUBMITTED' AND resource_id=$order_id")" == "1" ]]
 [[ "$(sql "SELECT count(*) FROM app.user_notifications WHERE notification_code='REPAIR_SUBMITTED' AND resource_type='WORK_ORDER' AND resource_id=$order_id")" -ge 2 ]]
 # A pending object cannot be published after the repair round is submitted.
-expect_migrator_rejection "Repair evidence can only be published by the current technician in an active repair round" \
+expect_runtime_rejection "Repair evidence can only be published by the current technician in an active repair round" \
   "UPDATE app.work_order_repair_attachments SET status='AVAILABLE' WHERE id=$pending_attachment_id"
 # The original technician may replay their own record receipt after submission, subject to round read authorization.
 request technician POST "/api/repair-rounds/$round_id/records" 201 "$note_body" "" d4-repair-note-001
