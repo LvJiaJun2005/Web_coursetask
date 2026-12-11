@@ -82,6 +82,10 @@ request technician POST "/api/repair-rounds/$round_id/records" 400   '{"recordTy
 check '.error.code=="VALIDATION_FAILED"'
 request technician POST "/api/repair-rounds/$round_id/records" 400 '{"recordType":"ARRIVAL_CONFIRMED","content":"GPS arrival without captured coordinates","arrivalMethod":"GPS"}' "" d4-repair-arrival-gps-unverified
 check '.error.code=="VALIDATION_FAILED"'
+# The database trigger independently rejects a direct, unverified GPS arrival claim.
+if sql "INSERT INTO app.work_order_repair_records(work_order_id,repair_round_id,record_type,content,metadata,actor_id,idempotency_key,request_digest) VALUES ($order_id,$round_id,'ARRIVAL_CONFIRMED','Unverified GPS arrival','{\\"arrivalMethod\\":\\"GPS\\"}'::jsonb,$tech_id,'d4-repair-gps-db-guard',repeat('a',64))" >/dev/null 2>&1; then
+  echo "FAIL: database accepted an unverified GPS arrival claim." >&2; exit 1
+fi
 
 # Every safety item is exposed, critical items cannot be skipped, and optional N/A needs a reason.
 request technician GET "/api/repair-rounds/$round_id/safety-checklist" 200
