@@ -81,7 +81,7 @@ async function init(){
       if(!form.value.regionId&&regions.value.length)form.value.regionId=String(regions.value[0].id)
       form.value.observedAt=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16)
       if(form.value.regionId)await loadRegionContext(form.value.regionId)
-    }else if(!filterRegion.value&&regions.value.length)filterRegion.value=String(regions.value[0].id)
+    }
   }catch(e){error.value=localError(e)}
   finally{busy.value=false}
   await loadList(1)
