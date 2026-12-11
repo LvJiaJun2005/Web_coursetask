@@ -22,6 +22,7 @@ const currentRequirementSet=computed(()=>requirementSets.value.find(x=>x.status=
 const requirementReason=ref('')
 const requirementLevels=ref<Record<number,''|'REQUIRED'|'PREFERRED'>>({})
 const reviewReasons=ref<Record<number,string>>({})
+const disableReasons=ref<Record<number,string>>({})
 const form=ref({code:'',type:'CERTIFICATE' as 'SKILL'|'CERTIFICATE',name:'',description:'',requiresExpiry:true})
 const submission=ref({qualificationId:'',regionId:'',credentialNumber:'',validFrom:new Date().toISOString().slice(0,10),
   validUntil:'',evidenceDescription:''})
@@ -76,6 +77,19 @@ async function createCatalog(){
     },crypto.randomUUID())
     form.value={code:'',type:'CERTIFICATE',name:'',description:'',requiresExpiry:true}
     await loadCatalog();notice.value='资质字典已新增。'
+  }catch(e){error.value=localError(e)}
+  finally{busy.value=false}
+}
+async function disableCatalog(item:TechnicianQualificationCatalogItem){
+  if(busy.value||item.status!=='ACTIVE')return
+  const reason=disableReasons.value[item.id]?.trim()||''
+  if(!reason){error.value='停用资质前必须填写原因。';return}
+  busy.value=true;error.value='';notice.value=''
+  try{
+    await technicianQualifications.disableCatalog(item.id,item.rowVersion,{reason,confirmed:true},crypto.randomUUID())
+    delete disableReasons.value[item.id]
+    await loadCatalog()
+    notice.value='资质字典项已停用；历史要求集及已创建工单的规则快照保持不变。'
   }catch(e){error.value=localError(e)}
   finally{busy.value=false}
 }
@@ -157,11 +171,18 @@ onMounted(load)
         <label class="wide">说明<textarea v-model="form.description" maxlength="500"></textarea></label>
         <div class="wide"><button :disabled="busy">新增资质字典项</button></div>
       </form>
-      <div class="table-wrap"><table><thead><tr><th>编码</th><th>名称</th><th>类型</th><th>有效期</th><th>状态</th></tr></thead>
+      <div class="table-wrap"><table><thead><tr><th>编码</th><th>名称</th><th>类型</th><th>有效期</th><th>状态</th><th>操作</th></tr></thead>
         <tbody><tr v-for="item in catalog" :key="item.id">
           <td>{{item.qualificationCode}}</td><td>{{item.name}}</td><td>{{item.qualificationType==='SKILL'?'技能':'证书'}}</td>
           <td>{{item.requiresExpiry?'必填':'非必填'}}</td><td>{{item.status==='ACTIVE'?'启用':'停用'}}</td>
-        </tr><tr v-if="!catalog.length"><td colspan="5">暂无资质字典项。</td></tr></tbody></table></div>
+          <td>
+            <template v-if="item.status==='ACTIVE'">
+              <input v-model="disableReasons[item.id]" maxlength="1000" aria-label="资质停用原因" placeholder="填写停用原因">
+              <button class="secondary" :disabled="busy" @click="disableCatalog(item)">停用</button>
+            </template>
+            <span v-else class="muted">已停用</span>
+          </td>
+        </tr><tr v-if="!catalog.length"><td colspan="6">暂无资质字典项。</td></tr></tbody></table></div>
     </section>
 
     <section class="subsection">
@@ -259,6 +280,7 @@ td small{display:block;color:var(--muted,#667085);margin-top:3px}
 .review-cell{min-width:260px}
 .review-cell p{white-space:pre-wrap;margin:0 0 8px}
 .review-cell textarea{min-width:230px;min-height:70px}
+td input{max-width:210px;margin-bottom:6px}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .primary-action{margin-top:10px}
 @media(max-width:720px){.editor-grid{grid-template-columns:1fr}.editor-grid .wide{grid-column:auto}}
