@@ -45,7 +45,7 @@ public class FaultReportService {
     private record State(long reportId, long reporterId, long originalRegionId, Long originalFacilityId,
         Long facilityCategoryId, Long globalCategoryVersionId, Long regionCategoryVersionId,
         String status, long rowVersion, Long verifiedRegionId, Long verifiedFacilityId, Long verifiedRegionCategoryVersionId) {}
-    private record Idempotent(long id, long reportId, String digest) {}
+    private record Idempotent(long id, long reportId, String digest, String status, Long rowVersion) {}
 
     private static final String SUMMARY_COLUMNS = """
         r.id,r.report_no AS "reportNo",r.submitted_at AS "submittedAt",r.observed_at AS "observedAt",
@@ -270,7 +270,9 @@ public class FaultReportService {
         if (previous != null) {
             if (previous.reportId() != reportId || !previous.digest().equals(digest))
                 throw new CatalogAccess.CatalogConflictException();
-            return Map.of("id", previous.id());
+            State priorState = state(reportId, false);
+            requireAdminScope(actor, priorState.originalRegionId(), priorState.verifiedRegionId());
+            return Map.of("id", previous.id(), "status", previous.status(), "rowVersion", previous.rowVersion());
         }
 
         State current = state(reportId, true);
@@ -479,21 +481,22 @@ public class FaultReportService {
         return jdbc.query("""
             SELECT report_id,request_digest FROM app.fault_report_idempotency
             WHERE actor_id=? AND idempotency_key=?
-            """, rs -> rs.next() ? new Idempotent(0,rs.getLong(1),rs.getString(2)) : null, actorId, key);
+            """, rs -> rs.next() ? new Idempotent(0,rs.getLong(1),rs.getString(2),null,null) : null, actorId, key);
     }
 
     private Idempotent findSupplementIdempotency(long actorId, String key) {
         return jdbc.query("""
             SELECT id,report_id,request_digest FROM app.fault_report_supplements
             WHERE actor_id=? AND idempotency_key=?
-            """, rs -> rs.next() ? new Idempotent(rs.getLong(1),rs.getLong(2),rs.getString(3)) : null, actorId, key);
+            """, rs -> rs.next() ? new Idempotent(rs.getLong(1),rs.getLong(2),rs.getString(3),null,null) : null, actorId, key);
     }
 
     private Idempotent findReviewIdempotency(long actorId, String key) {
         return jdbc.query("""
-            SELECT id,report_id,request_digest FROM app.fault_report_reviews
-            WHERE actor_id=? AND idempotency_key=?
-            """, rs -> rs.next() ? new Idempotent(rs.getLong(1),rs.getLong(2),rs.getString(3)) : null, actorId, key);
+            SELECT id,report_id,request_digest,new_status,(after_values->>'rowVersion')::bigint
+            FROM app.fault_report_reviews WHERE actor_id=? AND idempotency_key=?
+            """, rs -> rs.next() ? new Idempotent(rs.getLong(1),rs.getLong(2),rs.getString(3),
+                rs.getString(4),rs.getLong(5)) : null, actorId, key);
     }
 
     private void lockIdempotency(String scope) {
@@ -513,8 +516,6 @@ public class FaultReportService {
                 Map<String,Object> value = new LinkedHashMap<>();
                 value.put("id", rs.getLong("id"));
                 value.put("reportNo", rs.getString("reportNo"));
-                value.put("status", rs.getString("status"));
-                value.put("rowVersion", rs.getLong("rowVersion"));
                 return value;
             }, reportId);
     }
