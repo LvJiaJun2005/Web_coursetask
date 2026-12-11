@@ -25,8 +25,8 @@ const statusNames:Record<string,string>={
 function priorityName(value:string){return value==='URGENT'?'紧急':value==='HIGH'?'较高':'普通'}
 function date(value:string|null|undefined){return value?new Date(value).toLocaleString():'—'}
 function localError(e:unknown){return e instanceof Error&&!(e instanceof ApiError)&&!(e instanceof TypeError)?e.message:errorMessage(e)}
-async function loadList(next=page.value){
-  if(busy.value)return
+async function loadList(next=page.value,force=false){
+  if(busy.value&&!force)return
   busy.value=true;error.value=''
   try{
     const params=new URLSearchParams({page:String(next),size:'20'})
@@ -67,7 +67,7 @@ async function changePriority(){
     await workOrders.changePriority(detail.value.id,body,detail.value.rowVersion,priorityKey)
     priorityKey='';prioritySignature=''
     notice.value='工单优先级已调整，变更历史已追加。'
-    await openDetail(detail.value.id);await loadList(page.value)
+    await openDetail(detail.value.id);await loadList(page.value,true)
   }catch(e){error.value=localError(e);if(e instanceof ApiError&&[409,428].includes(e.status))await openDetail(detail.value.id)}
   finally{busy.value=false}
 }
