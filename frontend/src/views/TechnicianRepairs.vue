@@ -176,7 +176,8 @@ async function addTimelineRecord(){
     body.correctionReason=recordForm.value.correctionReason.trim()
   }
   const scope=`repair-record:${currentRound.value.id}`
-  const key=commandKey(scope,[currentRound.value.id,body])
+  const payload=[currentRound.value.id,body]
+  const key=commandKey(scope,payload)
   saving.value=true;error.value='';notice.value=''
   try{
     await repairs.addRecord(currentRound.value.id,body,key)
