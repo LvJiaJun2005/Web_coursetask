@@ -94,7 +94,7 @@ check '.error.code=="BUSINESS_RULE_VIOLATION"'
 [[ "$(sql "SELECT status FROM app.work_orders WHERE id=$order_id")" == "IN_PROGRESS" ]]
 
 # The UI now completes arrival, timeline, safe image upload and result submission against the real backend.
-png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII='
+png='iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGOs2HKHgYGBiYGBgYGBAQAYJgIMiYqd0gAAAABJRU5ErkJggg=='
 export D4_REPAIR_TECHNICIAN_USERNAME=d4-qualification-tech
 export D4_REPAIR_TECHNICIAN_PASSWORD="$fixture_password"
 export D4_REPAIR_BROWSER_WORK_ORDER_ID="$order_id"
