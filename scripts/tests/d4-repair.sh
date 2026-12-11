@@ -221,9 +221,13 @@ count_storage_files() {
 storage_before=$(count_storage_files)
 sql_migrator "DROP TRIGGER IF EXISTS zz_d4_test_reject_repair_attachment_publish ON app.work_order_repair_attachments;
 DROP FUNCTION IF EXISTS app.d4_test_reject_repair_evidence_publish();
+DROP SEQUENCE IF EXISTS app.d4_repair_publish_failure_probe;
+CREATE SEQUENCE app.d4_repair_publish_failure_probe START 1;
+GRANT USAGE,SELECT ON SEQUENCE app.d4_repair_publish_failure_probe TO app_runtime;
 CREATE FUNCTION app.d4_test_reject_repair_evidence_publish() RETURNS trigger LANGUAGE plpgsql AS \$d4_test\$
 BEGIN
  IF NEW.idempotency_key='d4-repair-force-rollback-001' THEN
+   PERFORM nextval('app.d4_repair_publish_failure_probe');
    RAISE EXCEPTION 'D4 forced repair evidence publish failure';
  END IF;
  RETURN NEW;
@@ -233,10 +237,12 @@ BEFORE UPDATE OF status ON app.work_order_repair_attachments
 FOR EACH ROW EXECUTE FUNCTION app.d4_test_reject_repair_evidence_publish();"
 upload_attachment technician "$round_id" "$work/arrival-before.png" REPAIR_RESULT 500 d4-repair-force-rollback-001
 [[ "$(sql "SELECT count(*) FROM app.work_order_repair_attachments WHERE uploader_user_id=$tech_id AND idempotency_key='d4-repair-force-rollback-001'")" == "0" ]]
+[[ "$(sql_migrator "SELECT is_called FROM app.d4_repair_publish_failure_probe")" == "t" ]]
 storage_after=$(count_storage_files)
 [[ "$storage_after" == "$storage_before" ]]
 sql_migrator "DROP TRIGGER zz_d4_test_reject_repair_attachment_publish ON app.work_order_repair_attachments;
-DROP FUNCTION app.d4_test_reject_repair_evidence_publish();"
+DROP FUNCTION app.d4_test_reject_repair_evidence_publish();
+DROP SEQUENCE app.d4_repair_publish_failure_probe;"
 
 # A result without an available post-repair image is rejected and leaves the round in progress.
 request technician POST "/api/repair-rounds/$round_id/submissions" 422   '{"diagnosis":"Loose terminal","actionTaken":"Retightened the terminal","resultSummary":"The equipment works."}' 0 d4-repair-submit-no-evidence
