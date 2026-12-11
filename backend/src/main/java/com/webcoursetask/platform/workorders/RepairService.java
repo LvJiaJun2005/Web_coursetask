@@ -1,0 +1,475 @@
+package com.webcoursetask.platform.workorders;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.webcoursetask.platform.auth.AppUserPrincipal;
+import com.webcoursetask.platform.auth.RegionAuthorizationService;
+import com.webcoursetask.platform.auth.RoleCode;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+@Service
+public class RepairService {
+    private static final Set<String> RECORD_TYPES=Set.of("ARRIVAL_CONFIRMED","INSPECTION","MEASURE","NOTE","CORRECTION");
+    private final JdbcTemplate jdbc;
+    private final RegionAuthorizationService authorization;
+    private final ObjectMapper json;
+
+    public RepairService(JdbcTemplate jdbc,RegionAuthorizationService authorization,ObjectMapper json) {
+        this.jdbc=jdbc;this.authorization=authorization;this.json=json;
+    }
+
+    public record AddRecordRequest(String recordType,String content,String arrivalMethod,
+        String arrivalExplanation,Long correctsRecordId,String correctionReason) {}
+    public record SubmitRequest(String diagnosis,String actionTaken,String resultSummary) {}
+    private record OrderState(long id,long regionId,String status,long technicianId,long rowVersion) {}
+    private record RoundState(long id,long workOrderId,long regionId,long technicianId,long assignmentId,
+        int roundNo,String status,long rowVersion,Instant startedAt,Instant submittedAt) {}
+
+    @Transactional(readOnly=true)
+    public Map<String,Object> listRounds(AppUserPrincipal actor,long workOrderId) {
+        authorization.assertCurrentActor(actor);
+        OrderState order=order(workOrderId,false);
+        authorizeRead(actor,order);
+        List<Map<String,Object>> items=jdbc.query("""
+            SELECT id,work_order_id AS "workOrderId",round_no AS "roundNo",
+              assignment_id AS "assignmentId",technician_user_id AS "technicianUserId",
+              status,started_at AS "startedAt",submitted_at AS "submittedAt",row_version AS "rowVersion"
+            FROM app.work_order_repair_rounds WHERE work_order_id=?
+            ORDER BY round_no,id
+            """,(rs,row)->{
+                Map<String,Object> item=new LinkedHashMap<>();
+                item.put("id",rs.getLong("id"));item.put("workOrderId",rs.getLong("workOrderId"));
+                item.put("roundNo",rs.getInt("roundNo"));item.put("assignmentId",rs.getLong("assignmentId"));
+                item.put("technicianUserId",rs.getLong("technicianUserId"));item.put("status",rs.getString("status"));
+                item.put("startedAt",rs.getTimestamp("startedAt").toInstant().toString());
+                Timestamp submitted=rs.getTimestamp("submittedAt");
+                item.put("submittedAt",submitted==null?null:submitted.toInstant().toString());
+                item.put("rowVersion",rs.getLong("rowVersion"));
+                item.put("records",records(actor,rs.getLong("id")));
+                item.put("submission",submission(rs.getLong("id")));
+                return item;
+            },workOrderId);
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("workOrderId",workOrderId);result.put("workOrderStatus",order.status());
+        result.put("items",items);return result;
+    }
+
+    @Transactional
+    public Map<String,Object> start(AppUserPrincipal actor,long workOrderId,String ifMatch,String idempotencyKey) {
+        authorization.lockIdentityWrites();authorizeTechnician(actor);
+        String key=clientKey(idempotencyKey);long expected=version(ifMatch);
+        String digest=fingerprint(List.of(workOrderId,expected,"START_REPAIR"));
+        lockIdempotency("repair-start:"+actor.id()+":"+key);
+        Map<String,Object> previous=jdbc.query("""
+            SELECT id,work_order_id,request_digest FROM app.work_order_repair_rounds
+            WHERE technician_user_id=? AND idempotency_key=?
+            """,rs->rs.next()?Map.of("id",rs.getLong(1),"workOrderId",rs.getLong(2),"digest",rs.getString(3)):null,
+            actor.id(),key);
+        if(previous!=null){
+            if(((Number)previous.get("workOrderId")).longValue()!=workOrderId||!digest.equals(previous.get("digest")))
+                throw new RepairConflictException();
+            return roundDetail(((Number)previous.get("id")).longValue());
+        }
+        OrderState order=order(workOrderId,true);
+        if(order.rowVersion()!=expected)throw new RepairConflictException();
+        if(!"DISPATCHED".equals(order.status())||order.technicianId()!=actor.id())
+            throw new RepairBusinessRuleException("Only the current dispatched technician can start repair.");
+        Long assignmentId=jdbc.query("""
+            SELECT id FROM app.work_order_assignments
+            WHERE work_order_id=? AND assigned_to=? AND status='ACCEPTED'
+            ORDER BY assignment_no DESC LIMIT 1 FOR UPDATE
+            """,rs->rs.next()?rs.getLong(1):null,workOrderId,actor.id());
+        if(assignmentId==null)throw new RepairBusinessRuleException("The current dispatch must be accepted before repair starts.");
+        if(!coversRegion(actor.id(),order.regionId()))
+            throw new RegionAuthorizationService.RegionScopeDeniedException();
+        Integer next=jdbc.queryForObject("""
+            SELECT COALESCE(max(round_no),0)+1 FROM app.work_order_repair_rounds WHERE work_order_id=?
+            """,Integer.class,workOrderId);
+        Long roundId=jdbc.queryForObject("""
+            INSERT INTO app.work_order_repair_rounds(
+              work_order_id,round_no,assignment_id,technician_user_id,idempotency_key,request_digest
+            ) VALUES (?,?,?,?,?,?) RETURNING id
+            """,Long.class,workOrderId,next,assignmentId,actor.id(),key,digest);
+        event(workOrderId,"REPAIR_ROUND_STARTED",actor.id(),Map.of(
+            "repairRoundId",roundId,"assignmentId",assignmentId,"roundNo",next));
+        String startRecordKey="start-record-"+sha256(key);
+        jdbc.update("""
+            INSERT INTO app.work_order_repair_records(
+              work_order_id,repair_round_id,record_type,content,metadata,actor_id,idempotency_key,request_digest
+            ) VALUES (?,?,'STARTED','维修人员已开始本轮维修。','{}'::jsonb,?,?,?)
+            """,workOrderId,roundId,actor.id(),startRecordKey,
+            fingerprint(List.of(roundId,"STARTED",actor.id())));
+        int changed=jdbc.update("""
+            UPDATE app.work_orders SET status='IN_PROGRESS',row_version=row_version+1,updated_at=clock_timestamp()
+            WHERE id=? AND status='DISPATCHED' AND current_technician_user_id=? AND row_version=?
+            """,workOrderId,actor.id(),expected);
+        if(changed!=1)throw new RepairConflictException();
+        audit(actor.id(),"WORK_ORDER_REPAIR_START",roundId,Map.of(
+            "workOrderId",workOrderId,"assignmentId",assignmentId,"roundNo",next));
+        return roundDetail(roundId);
+    }
+
+    @Transactional
+    public Map<String,Object> addRecord(AppUserPrincipal actor,long roundId,String idempotencyKey,AddRecordRequest body) {
+        authorization.lockIdentityWrites();authorizeTechnician(actor);
+        if(body==null)throw new IllegalArgumentException("A repair record is required.");
+        String key=clientKey(idempotencyKey);
+        String type=upper(body.recordType(),RECORD_TYPES,"record type");
+        String content=required(body.content(),4000);
+        Long corrects=body.correctsRecordId();
+        String correctionReason=optional(body.correctionReason(),1000);
+        Map<String,Object> metadata=new LinkedHashMap<>();
+        if("ARRIVAL_CONFIRMED".equals(type)){
+            String method=upper(body.arrivalMethod(),Set.of("GPS","MANUAL"),"arrival method");
+            metadata.put("arrivalMethod",method);
+            if("MANUAL".equals(method))metadata.put("arrivalExplanation",required(body.arrivalExplanation(),1000));
+            else if(body.arrivalExplanation()!=null&&!body.arrivalExplanation().isBlank())
+                metadata.put("arrivalExplanation",optional(body.arrivalExplanation(),1000));
+        }else if(body.arrivalMethod()!=null||body.arrivalExplanation()!=null){
+            throw new IllegalArgumentException("Arrival details are only valid for arrival confirmation records.");
+        }
+        if("CORRECTION".equals(type)){
+            if(corrects==null)throw new IllegalArgumentException("A correction must reference an original record.");
+            correctionReason=required(correctionReason,1000);
+        }else if(corrects!=null||correctionReason!=null){
+            throw new IllegalArgumentException("Correction fields are only valid for correction records.");
+        }
+        String digest=fingerprint(List.of(roundId,type,content,metadata,corrects==null?0:corrects,
+            correctionReason==null?"":correctionReason));
+        lockIdempotency("repair-record:"+actor.id()+":"+key);
+        Map<String,Object> previous=jdbc.query("""
+            SELECT id,repair_round_id,request_digest FROM app.work_order_repair_records
+            WHERE actor_id=? AND idempotency_key=?
+            """,rs->rs.next()?Map.of("id",rs.getLong(1),"roundId",rs.getLong(2),"digest",rs.getString(3)):null,
+            actor.id(),key);
+        if(previous!=null){
+            if(((Number)previous.get("roundId")).longValue()!=roundId||!digest.equals(previous.get("digest")))
+                throw new RepairConflictException();
+            return recordDetail(((Number)previous.get("id")).longValue());
+        }
+        RoundState round=round(roundId,true);
+        assertWritableRound(actor,round);
+        Long id=jdbc.queryForObject("""
+            INSERT INTO app.work_order_repair_records(
+              work_order_id,repair_round_id,record_type,content,metadata,corrects_record_id,
+              correction_reason,actor_id,idempotency_key,request_digest
+            ) VALUES (?,?,?, ?,?::jsonb,?,?,?,?,?) RETURNING id
+            """,Long.class,round.workOrderId(),roundId,type,content,serialize(metadata),corrects,
+            correctionReason,actor.id(),key,digest);
+        event(round.workOrderId(),"ARRIVAL_CONFIRMED".equals(type)?"ARRIVAL_CONFIRMED":"REPAIR_RECORD_ADDED",
+            actor.id(),Map.of("repairRoundId",roundId,"recordId",id,"recordType",type));
+        audit(actor.id(),"WORK_ORDER_REPAIR_RECORD_ADD",id,Map.of(
+            "workOrderId",round.workOrderId(),"repairRoundId",roundId,"recordType",type));
+        return recordDetail(id);
+    }
+
+    @Transactional
+    public Map<String,Object> submit(AppUserPrincipal actor,long roundId,String ifMatch,String idempotencyKey,SubmitRequest body) {
+        authorization.lockIdentityWrites();authorizeTechnician(actor);
+        if(body==null)throw new IllegalArgumentException("Repair result details are required.");
+        String key=clientKey(idempotencyKey);long expected=version(ifMatch);
+        String diagnosis=required(body.diagnosis(),2000);
+        String action=required(body.actionTaken(),3000);
+        String summary=required(body.resultSummary(),2000);
+        String digest=fingerprint(List.of(roundId,expected,diagnosis,action,summary));
+        lockIdempotency("repair-submit:"+actor.id()+":"+key);
+        Map<String,Object> previous=jdbc.query("""
+            SELECT id,repair_round_id,request_digest FROM app.work_order_repair_submissions
+            WHERE technician_user_id=? AND idempotency_key=?
+            """,rs->rs.next()?Map.of("id",rs.getLong(1),"roundId",rs.getLong(2),"digest",rs.getString(3)):null,
+            actor.id(),key);
+        if(previous!=null){
+            if(((Number)previous.get("roundId")).longValue()!=roundId||!digest.equals(previous.get("digest")))
+                throw new RepairConflictException();
+            return submissionDetail(((Number)previous.get("id")).longValue());
+        }
+        RoundState round=round(roundId,true);assertWritableRound(actor,round);
+        if(round.rowVersion()!=expected)throw new RepairConflictException();
+        Long evidence=jdbc.queryForObject("""
+            SELECT count(*) FROM app.work_order_repair_attachments
+            WHERE repair_round_id=? AND uploader_user_id=? AND status='AVAILABLE'
+            """,Long.class,roundId,actor.id());
+        if(evidence==null||evidence<1)
+            throw new RepairBusinessRuleException("At least one available post-repair image is required before submission.");
+        Timestamp submittedAt=jdbc.queryForObject("SELECT clock_timestamp()",Timestamp.class);
+        Long submissionId=jdbc.queryForObject("""
+            INSERT INTO app.work_order_repair_submissions(
+              work_order_id,repair_round_id,technician_user_id,diagnosis,action_taken,result_summary,
+              submitted_at,idempotency_key,request_digest
+            ) VALUES (?,?,?,?,?,?,?,?,?) RETURNING id
+            """,Long.class,round.workOrderId(),roundId,actor.id(),diagnosis,action,summary,submittedAt,key,digest);
+        event(round.workOrderId(),"REPAIR_SUBMITTED",actor.id(),Map.of(
+            "repairRoundId",roundId,"submissionId",submissionId));
+        int roundChanged=jdbc.update("""
+            UPDATE app.work_order_repair_rounds SET status='SUBMITTED',submitted_at=?,row_version=row_version+1
+            WHERE id=? AND status='IN_PROGRESS' AND row_version=?
+            """,submittedAt,roundId,expected);
+        if(roundChanged!=1)throw new RepairConflictException();
+        OrderState order=order(round.workOrderId(),true);
+        int orderChanged=jdbc.update("""
+            UPDATE app.work_orders SET status='PENDING_ACCEPTANCE',row_version=row_version+1,updated_at=clock_timestamp()
+            WHERE id=? AND status='IN_PROGRESS' AND current_technician_user_id=? AND row_version=?
+            """,round.workOrderId(),actor.id(),order.rowVersion());
+        if(orderChanged!=1)throw new RepairConflictException();
+        audit(actor.id(),"WORK_ORDER_REPAIR_SUBMIT",submissionId,Map.of(
+            "workOrderId",round.workOrderId(),"repairRoundId",roundId,"evidenceCount",evidence));
+        return submissionDetail(submissionId);
+    }
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> records(AppUserPrincipal actor,long roundId) {
+        authorization.assertCurrentActor(actor);
+        RoundState round=round(roundId,false);authorizeRead(actor,new OrderState(
+            round.workOrderId(),round.regionId(),"",round.technicianId(),0));
+        return records(actor,roundId);
+    }
+
+    private List<Map<String,Object>> records(AppUserPrincipal actor,long roundId) {
+        return jdbc.query("""
+            SELECT id,record_type AS "recordType",content,metadata::text AS metadata,
+              corrects_record_id AS "correctsRecordId",correction_reason AS "correctionReason",
+              actor_id AS "actorId",created_at AS "createdAt"
+            FROM app.work_order_repair_records WHERE repair_round_id=?
+            ORDER BY created_at,id
+            """,(rs,row)->{
+                Map<String,Object> item=new LinkedHashMap<>();
+                item.put("id",rs.getLong("id"));item.put("recordType",rs.getString("recordType"));
+                item.put("content",rs.getString("content"));item.put("metadata",parseObject(rs.getString("metadata")));
+                long corrects=rs.getLong("correctsRecordId");item.put("correctsRecordId",rs.wasNull()?null:corrects);
+                item.put("correctionReason",rs.getString("correctionReason"));item.put("actorId",rs.getLong("actorId"));
+                item.put("createdAt",rs.getTimestamp("createdAt").toInstant().toString());return item;
+            },roundId);
+    }
+
+    private Map<String,Object> roundDetail(long roundId) {
+        return jdbc.query("""
+            SELECT id,work_order_id AS "workOrderId",round_no AS "roundNo",assignment_id AS "assignmentId",
+              technician_user_id AS "technicianUserId",status,started_at AS "startedAt",
+              submitted_at AS "submittedAt",row_version AS "rowVersion"
+            FROM app.work_order_repair_rounds WHERE id=?
+            """,rs->{
+                if(!rs.next())throw new RepairNotFoundException();
+                Map<String,Object> item=new LinkedHashMap<>();
+                item.put("id",rs.getLong("id"));item.put("workOrderId",rs.getLong("workOrderId"));
+                item.put("roundNo",rs.getInt("roundNo"));item.put("assignmentId",rs.getLong("assignmentId"));
+                item.put("technicianUserId",rs.getLong("technicianUserId"));item.put("status",rs.getString("status"));
+                item.put("startedAt",rs.getTimestamp("startedAt").toInstant().toString());
+                Timestamp submitted=rs.getTimestamp("submittedAt");
+                item.put("submittedAt",submitted==null?null:submitted.toInstant().toString());
+                item.put("rowVersion",rs.getLong("rowVersion"));
+                item.put("records",records(null,roundId));item.put("submission",submission(roundId));return item;
+            },roundId);
+    }
+
+    private Map<String,Object> recordDetail(long id) {
+        return jdbc.query("""
+            SELECT id,work_order_id AS "workOrderId",repair_round_id AS "repairRoundId",
+              record_type AS "recordType",content,metadata::text AS metadata,
+              corrects_record_id AS "correctsRecordId",correction_reason AS "correctionReason",
+              actor_id AS "actorId",created_at AS "createdAt"
+            FROM app.work_order_repair_records WHERE id=?
+            """,rs->{
+                if(!rs.next())throw new RepairNotFoundException();
+                Map<String,Object> item=new LinkedHashMap<>();
+                item.put("id",rs.getLong("id"));item.put("workOrderId",rs.getLong("workOrderId"));
+                item.put("repairRoundId",rs.getLong("repairRoundId"));item.put("recordType",rs.getString("recordType"));
+                item.put("content",rs.getString("content"));item.put("metadata",parseObject(rs.getString("metadata")));
+                long corrects=rs.getLong("correctsRecordId");item.put("correctsRecordId",rs.wasNull()?null:corrects);
+                item.put("correctionReason",rs.getString("correctionReason"));item.put("actorId",rs.getLong("actorId"));
+                item.put("createdAt",rs.getTimestamp("createdAt").toInstant().toString());return item;
+            },id);
+    }
+
+    private Map<String,Object> submission(long roundId) {
+        return jdbc.query("""
+            SELECT id,diagnosis,action_taken AS "actionTaken",result_summary AS "resultSummary",
+              submitted_at AS "submittedAt"
+            FROM app.work_order_repair_submissions WHERE repair_round_id=?
+            """,rs->{
+                if(!rs.next())return null;
+                Map<String,Object> item=new LinkedHashMap<>();
+                item.put("id",rs.getLong("id"));item.put("diagnosis",rs.getString("diagnosis"));
+                item.put("actionTaken",rs.getString("actionTaken"));item.put("resultSummary",rs.getString("resultSummary"));
+                item.put("submittedAt",rs.getTimestamp("submittedAt").toInstant().toString());return item;
+            },roundId);
+    }
+
+    private Map<String,Object> submissionDetail(long id) {
+        return jdbc.query("""
+            SELECT id,work_order_id AS "workOrderId",repair_round_id AS "repairRoundId",
+              diagnosis,action_taken AS "actionTaken",result_summary AS "resultSummary",submitted_at AS "submittedAt"
+            FROM app.work_order_repair_submissions WHERE id=?
+            """,rs->{
+                if(!rs.next())throw new RepairNotFoundException();
+                Map<String,Object> item=new LinkedHashMap<>();
+                item.put("id",rs.getLong("id"));item.put("workOrderId",rs.getLong("workOrderId"));
+                item.put("repairRoundId",rs.getLong("repairRoundId"));item.put("diagnosis",rs.getString("diagnosis"));
+                item.put("actionTaken",rs.getString("actionTaken"));item.put("resultSummary",rs.getString("resultSummary"));
+                item.put("submittedAt",rs.getTimestamp("submittedAt").toInstant().toString());return item;
+            },id);
+    }
+
+    private OrderState order(long id,boolean lock) {
+        String sql="SELECT id,region_id_snapshot,status,COALESCE(current_technician_user_id,0),row_version FROM app.work_orders WHERE id=?"
+            +(lock?" FOR UPDATE":"");
+        return jdbc.query(sql,rs->{
+            if(!rs.next())throw new RepairNotFoundException();
+            return new OrderState(rs.getLong(1),rs.getLong(2),rs.getString(3),rs.getLong(4),rs.getLong(5));
+        },id);
+    }
+
+    private RoundState round(long id,boolean lock) {
+        String sql="""
+            SELECT r.id,r.work_order_id,w.region_id_snapshot,r.technician_user_id,r.assignment_id,
+              r.round_no,r.status,r.row_version,r.started_at,r.submitted_at
+            FROM app.work_order_repair_rounds r JOIN app.work_orders w ON w.id=r.work_order_id
+            WHERE r.id=?
+            """+(lock?" FOR UPDATE OF w,r":"");
+        return jdbc.query(sql,rs->{
+            if(!rs.next())throw new RepairNotFoundException();
+            Timestamp submitted=rs.getTimestamp("submitted_at");
+            return new RoundState(rs.getLong("id"),rs.getLong("work_order_id"),rs.getLong("region_id_snapshot"),
+                rs.getLong("technician_user_id"),rs.getLong("assignment_id"),rs.getInt("round_no"),
+                rs.getString("status"),rs.getLong("row_version"),rs.getTimestamp("started_at").toInstant(),
+                submitted==null?null:submitted.toInstant());
+        },id);
+    }
+
+    private void assertWritableRound(AppUserPrincipal actor,RoundState round) {
+        if(round.technicianId()!=actor.id()||!"IN_PROGRESS".equals(round.status()))
+            throw new RepairNotFoundException();
+        OrderState order=order(round.workOrderId(),true);
+        if(!"IN_PROGRESS".equals(order.status())||order.technicianId()!=actor.id()
+            ||!coversRegion(actor.id(),order.regionId()))
+            throw new RepairBusinessRuleException("The repair round is no longer assigned to this technician.");
+        Boolean accepted=jdbc.query("""
+            SELECT EXISTS(SELECT 1 FROM app.work_order_assignments
+             WHERE id=? AND work_order_id=? AND assigned_to=? AND status='ACCEPTED')
+            """,rs->rs.next()&&rs.getBoolean(1),round.assignmentId(),round.workOrderId(),actor.id());
+        if(!Boolean.TRUE.equals(accepted))throw new RepairBusinessRuleException("The accepted dispatch is no longer current.");
+    }
+
+    private void authorizeRead(AppUserPrincipal actor,OrderState order) {
+        if(actor.roleCode()==RoleCode.TECHNICIAN){
+            authorizeTechnician(actor);
+            Boolean own=jdbc.query("""
+                SELECT EXISTS(SELECT 1 FROM app.work_order_repair_rounds
+                 WHERE work_order_id=? AND technician_user_id=?)
+                """,rs->rs.next()&&rs.getBoolean(1),order.id(),actor.id());
+            if(!Boolean.TRUE.equals(own))throw new RepairNotFoundException();
+            return;
+        }
+        if(actor.roleCode()!=RoleCode.BUSINESS_ADMIN
+            ||!authorization.canAccessRegion(actor.id(),order.regionId(),"WORK_ORDER_REPAIR_READ")
+            ||!authorization.canAccessRegion(actor.id(),order.regionId(),"WORK_ORDER_READ_SCOPED"))
+            throw new RegionAuthorizationService.RegionScopeDeniedException();
+    }
+
+    private void authorizeTechnician(AppUserPrincipal actor) {
+        authorization.assertCurrentActor(actor);
+        if(actor.roleCode()!=RoleCode.TECHNICIAN||!rolePermission("TECHNICIAN","TECHNICIAN_REPAIR_EXECUTE"))
+            throw new RegionAuthorizationService.RegionAccessDeniedException("Technician repair permission required.");
+    }
+
+    private boolean coversRegion(long userId,long regionId) {
+        return Boolean.TRUE.equals(jdbc.query("""
+            SELECT EXISTS(SELECT 1 FROM app.user_region_memberships m
+              JOIN app.active_region_ancestry a ON a.ancestor_id=m.region_id
+              WHERE m.user_id=? AND m.membership_type='SERVICE_AREA' AND a.region_id=?)
+            """,rs->rs.next()&&rs.getBoolean(1),userId,regionId));
+    }
+
+    private boolean rolePermission(String role,String permission) {
+        return Boolean.TRUE.equals(jdbc.query("""
+            SELECT EXISTS(SELECT 1 FROM app.role_permissions WHERE role_code=? AND permission_code=?)
+            """,rs->rs.next()&&rs.getBoolean(1),role,permission));
+    }
+
+    private void event(long workOrderId,String code,long actorId,Map<String,Object> details) {
+        jdbc.update("""
+            INSERT INTO app.work_order_events(work_order_id,event_code,actor_id,details)
+            VALUES (?,?,?,?::jsonb)
+            """,workOrderId,code,actorId,serialize(details));
+    }
+
+    private void audit(long actorId,String action,long resourceId,Map<String,Object> details) {
+        jdbc.update("""
+            INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
+            VALUES (?,?,'WORK_ORDER_REPAIR',?,'SUCCESS',?::jsonb)
+            """,actorId,action,Long.toString(resourceId),serialize(details));
+    }
+
+    private void lockIdempotency(String scope) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",rs->null,scope);
+    }
+
+    private String clientKey(String value) {
+        if(value==null||!value.matches("[A-Za-z0-9._:-]{8,64}"))
+            throw new IllegalArgumentException("A valid Idempotency-Key is required.");
+        return value;
+    }
+
+    private long version(String value) {
+        if(value==null||value.isBlank())throw new RepairPreconditionException();
+        if(!value.matches("\\\"[0-9]{1,18}\\\""))
+            throw new IllegalArgumentException("A strong numeric If-Match is required.");
+        return Long.parseLong(value.substring(1,value.length()-1));
+    }
+
+    private String upper(String value,Set<String> allowed,String label) {
+        String normalized=value==null?"":value.trim().toUpperCase();
+        if(!allowed.contains(normalized))throw new IllegalArgumentException("Invalid "+label+".");
+        return normalized;
+    }
+
+    private String required(String value,int max) {
+        if(value==null||value.isBlank()||value.trim().length()>max
+            ||value.chars().anyMatch(Character::isISOControl))
+            throw new IllegalArgumentException("Required text is invalid.");
+        return value.trim();
+    }
+
+    private String optional(String value,int max) {
+        return value==null||value.isBlank()?null:required(value,max);
+    }
+
+    private String fingerprint(Object value) {
+        try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(json.writeValueAsBytes(value)));}
+        catch(Exception ex){throw new IllegalStateException("Unable to fingerprint repair request.",ex);}
+    }
+
+    private String sha256(String value) {
+        try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}
+        catch(Exception ex){throw new IllegalStateException(ex);}
+    }
+
+    private String serialize(Object value) {
+        try{return json.writeValueAsString(value);}
+        catch(Exception ex){throw new IllegalArgumentException("Unable to serialize repair history.",ex);}
+    }
+
+    private Map<String,Object> parseObject(String value) {
+        try{return json.readValue(value,new TypeReference<Map<String,Object>>(){});}
+        catch(Exception ex){throw new IllegalStateException("Unable to read repair record metadata.",ex);}
+    }
+
+    public static class RepairNotFoundException extends RuntimeException {}
+    public static class RepairPreconditionException extends RuntimeException {}
+    public static class RepairConflictException extends RuntimeException {}
+    public static class RepairBusinessRuleException extends RuntimeException {
+        public RepairBusinessRuleException(String message){super(message);}
+    }
+}
