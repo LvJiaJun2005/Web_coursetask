@@ -211,6 +211,33 @@ request technician POST "/api/repair-rounds/$round_id/records" 201 "$note_body" 
 [[ "$(uid)" == "$note_id" ]]
 request technician POST "/api/repair-rounds/$round_id/records" 409   '{"recordType":"NOTE","content":"A different payload cannot reuse the same key."}' "" d4-repair-note-001
 
+# Force the database to reject publication after the service has promoted the file.
+# The transaction must roll back the metadata row and its afterCompletion callback must delete both files.
+storage_root="${ATTACHMENT_STORAGE_ROOT:-./var/private-attachments}"
+[[ "$storage_root" == /* ]] || storage_root="$PWD/$storage_root"
+count_storage_files() {
+  if [[ -d "$storage_root" ]]; then find "$storage_root" -type f -print | wc -l | tr -d '[:space:]'; else printf '0'; fi
+}
+storage_before=$(count_storage_files)
+sql_migrator "DROP TRIGGER IF EXISTS zz_d4_test_reject_repair_attachment_publish ON app.work_order_repair_attachments;
+DROP FUNCTION IF EXISTS app.d4_test_reject_repair_evidence_publish();
+CREATE FUNCTION app.d4_test_reject_repair_evidence_publish() RETURNS trigger LANGUAGE plpgsql AS \$d4_test\$
+BEGIN
+ IF NEW.idempotency_key='d4-repair-force-rollback-001' THEN
+   RAISE EXCEPTION 'D4 forced repair evidence publish failure';
+ END IF;
+ RETURN NEW;
+END \$d4_test\$;
+CREATE TRIGGER zz_d4_test_reject_repair_attachment_publish
+BEFORE UPDATE OF status ON app.work_order_repair_attachments
+FOR EACH ROW EXECUTE FUNCTION app.d4_test_reject_repair_evidence_publish();"
+upload_attachment technician "$round_id" "$work/arrival-before.png" REPAIR_RESULT 500 d4-repair-force-rollback-001
+[[ "$(sql "SELECT count(*) FROM app.work_order_repair_attachments WHERE uploader_user_id=$tech_id AND idempotency_key='d4-repair-force-rollback-001'")" == "0" ]]
+storage_after=$(count_storage_files)
+[[ "$storage_after" == "$storage_before" ]]
+sql_migrator "DROP TRIGGER zz_d4_test_reject_repair_attachment_publish ON app.work_order_repair_attachments;
+DROP FUNCTION app.d4_test_reject_repair_evidence_publish();"
+
 # A result without an available post-repair image is rejected and leaves the round in progress.
 request technician POST "/api/repair-rounds/$round_id/submissions" 422   '{"diagnosis":"Loose terminal","actionTaken":"Retightened the terminal","resultSummary":"The equipment works."}' 0 d4-repair-submit-no-evidence
 check '.error.code=="BUSINESS_RULE_VIOLATION"'
