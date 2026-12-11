@@ -360,7 +360,7 @@ jobs:
         run: D1_SECURITY_CI=1 bash scripts/tests/d2-v6-upgrade.sh
       - name: Verify populated V6 to V7 upgrade in separate database
         run: D1_SECURITY_CI=1 bash scripts/tests/d2-v7-upgrade.sh
-      - name: Verify populated V7 to V12 upgrade chain in separate database
+      - name: Verify populated V7 to V14 upgrade chain in separate database
         run: D1_SECURITY_CI=1 bash scripts/tests/d2-v8-upgrade.sh
       - name: Stop PostGIS
         if: always() && hashFiles('.env') != ''
