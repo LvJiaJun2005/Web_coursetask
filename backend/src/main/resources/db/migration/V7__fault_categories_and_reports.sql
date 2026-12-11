@@ -85,36 +85,49 @@ CREATE INDEX ix_region_fault_categories_region ON app.region_fault_categories(re
 -- global mapping of each regional category version to a global level-1/2 version.
 CREATE FUNCTION app.validate_fault_category_version() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
+ category_level SMALLINT;
  parent_level SMALLINT;
- global_level SMALLINT;
- global_status VARCHAR(16);
- parent_region BIGINT;
  parent_category BIGINT;
+ category_region BIGINT;
+ mapped_global_level SMALLINT;
+ mapped_global_status VARCHAR(16);
+ mapped_category_status VARCHAR(16);
 BEGIN
  IF TG_TABLE_NAME='fault_category_versions' THEN
-   SELECT level,parent_id INTO parent_level,parent_category FROM app.fault_categories WHERE id=NEW.category_id;
+   SELECT level,parent_id INTO category_level,parent_category
+     FROM app.fault_categories WHERE id=NEW.category_id;
    IF parent_category IS NULL THEN
-     IF NEW.parent_category_version_id IS NOT NULL THEN RAISE EXCEPTION 'Root category cannot have a parent version'; END IF;
+     IF category_level<>1 OR NEW.parent_category_version_id IS NOT NULL THEN
+       RAISE EXCEPTION 'Invalid global root category version';
+     END IF;
    ELSE
-     IF NEW.parent_category_version_id IS NULL OR NOT EXISTS(
-       SELECT 1 FROM app.fault_category_versions v WHERE v.id=NEW.parent_category_version_id AND v.category_id=parent_category
+     SELECT level INTO parent_level FROM app.fault_categories WHERE id=parent_category;
+     IF category_level<>parent_level+1 OR NEW.parent_category_version_id IS NULL OR NOT EXISTS(
+       SELECT 1 FROM app.fault_category_versions v
+       WHERE v.id=NEW.parent_category_version_id AND v.category_id=parent_category
      ) THEN RAISE EXCEPTION 'Global category parent version mismatch'; END IF;
    END IF;
  ELSE
-   SELECT level,parent_id,region_id INTO parent_level,parent_category,parent_region
+   SELECT level,parent_id,region_id INTO category_level,parent_category,category_region
      FROM app.region_fault_categories WHERE id=NEW.category_id;
-   SELECT c.level,v.status INTO global_level,global_status
+   SELECT c.level,v.status,c.status INTO mapped_global_level,mapped_global_status,mapped_category_status
      FROM app.fault_category_versions v JOIN app.fault_categories c ON c.id=v.category_id
      WHERE v.id=NEW.global_category_version_id;
-   IF global_level IS NULL OR global_level NOT IN (1,2) OR global_status<>'ACTIVE' THEN
+   IF mapped_global_level IS NULL OR mapped_global_level NOT IN (1,2)
+      OR mapped_global_status<>'ACTIVE' OR mapped_category_status<>'ACTIVE' THEN
      RAISE EXCEPTION 'Regional category must map to an active global level 1 or 2 version';
    END IF;
+   IF NEW.region_id<>category_region THEN RAISE EXCEPTION 'Regional category version scope mismatch'; END IF;
    IF parent_category IS NULL THEN
-     IF NEW.parent_category_version_id IS NOT NULL THEN RAISE EXCEPTION 'Root regional category cannot have a parent version'; END IF;
+     IF category_level<>1 OR NEW.parent_category_version_id IS NOT NULL THEN
+       RAISE EXCEPTION 'Invalid regional root category version';
+     END IF;
    ELSE
-     IF NEW.parent_category_version_id IS NULL OR NOT EXISTS(
+     SELECT level INTO parent_level FROM app.region_fault_categories
+       WHERE id=parent_category AND region_id=category_region;
+     IF parent_level IS NULL OR category_level<>parent_level+1 OR NEW.parent_category_version_id IS NULL OR NOT EXISTS(
        SELECT 1 FROM app.region_fault_category_versions v
-       WHERE v.id=NEW.parent_category_version_id AND v.category_id=parent_category AND v.region_id=parent_region
+       WHERE v.id=NEW.parent_category_version_id AND v.category_id=parent_category AND v.region_id=category_region
      ) THEN RAISE EXCEPTION 'Regional category parent version mismatch'; END IF;
    END IF;
  END IF;
@@ -163,6 +176,39 @@ CREATE TABLE app.fault_reports (
 );
 CREATE INDEX ix_fault_reports_reporter ON app.fault_reports(reporter_user_id,submitted_at DESC,id DESC);
 CREATE INDEX ix_fault_reports_region ON app.fault_reports(original_region_id,submitted_at DESC,id DESC);
+
+CREATE FUNCTION app.validate_fault_report_facts() RETURNS trigger LANGUAGE plpgsql AS $
+DECLARE
+ mapped_global_version BIGINT;
+ regional_version_region BIGINT;
+ facility_region BIGINT;
+ facility_category BIGINT;
+ facility_status VARCHAR(16);
+ facility_public BOOLEAN;
+BEGIN
+ IF NEW.original_region_category_version_id IS NOT NULL THEN
+   SELECT global_category_version_id,region_id INTO mapped_global_version,regional_version_region
+     FROM app.region_fault_category_versions WHERE id=NEW.original_region_category_version_id;
+   IF mapped_global_version IS NULL OR mapped_global_version<>NEW.original_global_category_version_id
+      OR regional_version_region<>NEW.original_region_id THEN
+     RAISE EXCEPTION 'Report category mapping does not match the original region';
+   END IF;
+ END IF;
+ IF NEW.original_facility_id IS NOT NULL THEN
+   SELECT region_id,category_id,status,public_visible
+     INTO facility_region,facility_category,facility_status,facility_public
+     FROM app.facilities WHERE id=NEW.original_facility_id;
+   IF facility_region IS NULL OR facility_region<>NEW.original_region_id
+      OR facility_category<>NEW.facility_category_id OR facility_status<>'ACTIVE' OR NOT facility_public THEN
+     RAISE EXCEPTION 'Report facility is not a matching public active facility';
+   END IF;
+ END IF;
+ RETURN NEW;
+END $;
+CREATE TRIGGER fault_report_facts_guard BEFORE INSERT ON app.fault_reports
+ FOR EACH ROW EXECUTE FUNCTION app.validate_fault_report_facts();
+
+
 
 CREATE TABLE app.fault_report_state (
  report_id BIGINT PRIMARY KEY REFERENCES app.fault_reports(id),
