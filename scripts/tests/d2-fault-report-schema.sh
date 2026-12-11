@@ -124,7 +124,9 @@ BEGIN
  END IF;
 
  IF NOT has_table_privilege('app_runtime','app.fault_report_attachments','SELECT')
-    OR NOT has_table_privilege('app_runtime','app.fault_report_attachments','INSERT')
+    OR has_table_privilege('app_runtime','app.fault_report_attachments','INSERT')
+    OR NOT has_column_privilege('app_runtime','app.fault_report_attachments','report_id','INSERT')
+    OR has_column_privilege('app_runtime','app.fault_report_attachments','status','INSERT')
     OR has_table_privilege('app_runtime','app.fault_report_attachments','DELETE')
     OR has_column_privilege('app_runtime','app.fault_report_attachments','original_file_name','UPDATE')
     OR NOT has_column_privilege('app_runtime','app.fault_report_attachments','status','UPDATE') THEN
@@ -132,9 +134,9 @@ BEGIN
  END IF;
 
    INSERT INTO app.fault_report_attachments(report_id,uploader_user_id,storage_key,original_file_name,
-     media_type,byte_size,sha256,width,height,status,idempotency_key,request_digest)
+     media_type,byte_size,sha256,width,height,idempotency_key,request_digest)
    VALUES(report_id,actor,gen_random_uuid(),'schema-evidence.png','image/png',64,repeat('d',64),1,1,
-     'PENDING_STORAGE','d24-schema-attach-01',repeat('e',64))
+     'd24-schema-attach-01',repeat('e',64))
    RETURNING id INTO attachment_id;
    UPDATE app.fault_report_attachments SET status='AVAILABLE' WHERE id=attachment_id;
    BEGIN
