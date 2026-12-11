@@ -50,7 +50,7 @@ facility_category=$(sql "SELECT category_id FROM app.facilities WHERE id=$facili
 [[ -n "$facility_id" && -n "$facility_category" ]]
 
 # Global taxonomy: stable root/child identities and immutable version publication.
-global_root_body='{"code":"D23_FAULT_ROOT","name":"D2-3 global root","parentId":null,"severityReference":"GENERAL","reason":"D2-3 CI global root"}'
+global_root_body='{"code":"D23_FAULT_ROOT","name":"D2-3 global root","severityReference":"GENERAL","reason":"D2-3 CI global root"}'
 request root POST /api/admin/fault-categories/global 201 "$global_root_body" "" d23-global-root
 global_root=$(uid)
 request root POST /api/admin/fault-categories/global 201 "$global_root_body" "" d23-global-root
@@ -69,7 +69,7 @@ global_child=$(uid)
 global_child_version=$(sql "SELECT v.id FROM app.fault_category_versions v JOIN app.fault_categories c ON c.id=v.category_id WHERE c.id=$global_child AND v.version=c.current_version")
 
 # Three regional levels. Multiple regional identities intentionally share the same global mapping.
-regional_root_body=$(jq -nc --argjson g "$global_root_version" '{code:"D23_REGION_ROOT",name:"D2-3 regional root",parentId:null,globalCategoryVersionId:$g,reason:"Regional root"}')
+regional_root_body=$(jq -nc --argjson g "$global_root_version" '{code:"D23_REGION_ROOT",name:"D2-3 regional root",globalCategoryVersionId:$g,reason:"Regional root"}')
 request root POST "/api/admin/regions/$region_a1/fault-categories" 201 "$regional_root_body" "" d23-region-root
 regional_root=$(uid)
 request root POST "/api/admin/regions/$region_a1/fault-categories" 201 "$regional_root_body" "" d23-region-root
@@ -81,7 +81,7 @@ regional_leaf_body=$(jq -nc --argjson p "$regional_child" --argjson g "$global_r
 request root POST "/api/admin/regions/$region_a1/fault-categories" 201 "$regional_leaf_body" "" d23-region-leaf
 regional_leaf=$(uid)
 regional_leaf_version=$(sql "SELECT v.id FROM app.region_fault_category_versions v JOIN app.region_fault_categories c ON c.id=v.category_id WHERE c.id=$regional_leaf AND v.version=c.current_version")
-regional_root_two_body=$(jq -nc --argjson g "$global_root_version" '{code:"D23_REGION_ROOT_TWO",name:"D2-3 second regional root",parentId:null,globalCategoryVersionId:$g,reason:"Second root maps to same global"}')
+regional_root_two_body=$(jq -nc --argjson g "$global_root_version" '{code:"D23_REGION_ROOT_TWO",name:"D2-3 second regional root",globalCategoryVersionId:$g,reason:"Second root maps to same global"}')
 request root POST "/api/admin/regions/$region_a1/fault-categories" 201 "$regional_root_two_body" "" d23-region-root-two
 request root GET "/api/admin/regions/$region_a1/fault-categories" 200
 check --argjson leaf "$regional_leaf" 'any(.data[];.id==$leaf and .level==3)'
