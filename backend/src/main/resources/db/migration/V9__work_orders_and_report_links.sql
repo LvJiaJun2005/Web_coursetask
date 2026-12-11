@@ -125,9 +125,6 @@ BEGIN
    SELECT 1 FROM app.region_fault_category_versions rv
    WHERE rv.id=NEW.region_category_version_id AND rv.region_id=NEW.region_id_snapshot
      AND rv.global_category_version_id=NEW.global_category_version_id
- )) OR (NEW.region_category_version_id IS NULL AND EXISTS(
-   SELECT 1 FROM app.region_fault_categories rc
-   WHERE rc.region_id=NEW.region_id_snapshot AND rc.status='ACTIVE'
  )) THEN
    RAISE EXCEPTION 'Work order facility or immutable fault-category snapshot is inconsistent';
  END IF;
