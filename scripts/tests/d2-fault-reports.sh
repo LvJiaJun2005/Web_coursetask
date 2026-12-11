@@ -188,3 +188,14 @@ request technician POST /api/fault-reports 403 "$report_body" "" d23-technician-
 request technician POST "/api/fault-reports/$report_id/reviews" 403 '{"decision":"REJECT","reason":"not allowed","publicRejectReason":"not allowed"}' 3 d23-technician-review
 
 printf 'D2-3 report integration: %s HTTP status checks passed; category versioning, mapping, idempotency, private reports, scoped admin review and public/internal DTO projection verified.\n' "$count"
+
+# Real browser-to-backend flow against the same ephemeral PostGIS + Spring Boot instance.
+export D2_REPORT_USER=d2-public-CAMPUS_USER
+export D2_REPORT_PASSWORD="$fixture_password"
+export D2_REPORT_REGION_ID="$region_a1"
+export D2_REPORT_FACILITY_ID="$facility_id"
+export D2_REPORT_FACILITY_CATEGORY_ID="$facility_category"
+export D2_REPORT_CATEGORY_VERSION_ID="$regional_leaf_version"
+export D2_REPORT_BROWSER_DESCRIPTION="D2-3 browser report fixture $(date -u +%s)"
+cd frontend
+npx playwright test tests/fault-reports.integration.spec.ts
