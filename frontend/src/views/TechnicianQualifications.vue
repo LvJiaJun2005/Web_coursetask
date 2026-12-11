@@ -4,7 +4,7 @@ import { useAuth } from '../auth'
 import {
   errorMessage,faultReports,technicianQualifications,
   type FaultCategoryOption,type QualificationRequirementSet,
-  type TechnicianQualificationCatalogItem,type TechnicianQualificationRecord,
+  type TechnicianQualificationCatalogItem,type TechnicianQualificationRecord,type TechnicianQualificationReviewRecord,
   type TechnicianServiceRegion
 } from '../api'
 
@@ -12,12 +12,12 @@ const auth=useAuth()
 const isAdmin=computed(()=>auth.session.roleCode==='BUSINESS_ADMIN')
 const busy=ref(false),error=ref(''),notice=ref('')
 const catalog=ref<TechnicianQualificationCatalogItem[]>([])
-const pending=ref<TechnicianQualificationRecord[]>([])
+const pending=ref<TechnicianQualificationReviewRecord[]>([])
 const records=ref<TechnicianQualificationRecord[]>([])
 const serviceRegions=ref<TechnicianServiceRegion[]>([])
 const globalOptions=ref<FaultCategoryOption[]>([])
 const selectedGlobalVersion=ref('')
-const requirementSet=ref<QualificationRequirementSet|null>(null)
+const requirementSets=ref<QualificationRequirementSet[]>([])
 const requirementReason=ref('')
 const requirementLevels=ref<Record<number,''|'REQUIRED'|'PREFERRED'>>({})
 const reviewReasons=ref<Record<number,string>>({})
@@ -81,14 +81,14 @@ async function createCatalog(){
   finally{busy.value=false}
 }
 async function saveRequirements(){
-  if(busy.value||!selectedGlobalVersion.value||!requirementSet.value)return
+  if(busy.value||!selectedGlobalVersion.value)return
   if(!requirementReason.value.trim()){error.value='请填写要求集变更原因。';return}
   busy.value=true;error.value='';notice.value=''
   try{
     const requirements=Object.entries(requirementLevels.value)
       .filter(([,level])=>level==='REQUIRED'||level==='PREFERRED')
       .map(([id,requirementLevel])=>({qualificationId:Number(id),requirementLevel:requirementLevel as 'REQUIRED'|'PREFERRED'}))
-    await technicianQualifications.replaceRequirements(Number(selectedGlobalVersion.value),requirementSet.value.setVersion,
+    await technicianQualifications.replaceRequirements(Number(selectedGlobalVersion.value),currentRequirementSet.value?.versionNo??0,
       {reason:requirementReason.value.trim(),requirements},crypto.randomUUID())
     await loadRequirements();notice.value='已发布新的资质要求版本；已创建工单继续使用原规则快照。'
   }catch(e){error.value=localError(e)}
@@ -160,7 +160,7 @@ onMounted(load)
       </form>
       <div class="table-wrap"><table><thead><tr><th>编码</th><th>名称</th><th>类型</th><th>有效期</th><th>状态</th></tr></thead>
         <tbody><tr v-for="item in catalog" :key="item.id">
-          <td>{{item.code}}</td><td>{{item.name}}</td><td>{{item.type==='SKILL'?'技能':'证书'}}</td>
+          <td>{{item.qualificationCode}}</td><td>{{item.name}}</td><td>{{item.qualificationType==='SKILL'?'技能':'证书'}}</td>
           <td>{{item.requiresExpiry?'必填':'非必填'}}</td><td>{{item.status==='ACTIVE'?'启用':'停用'}}</td>
         </tr><tr v-if="!catalog.length"><td colspan="5">暂无资质字典项。</td></tr></tbody></table></div>
     </section>
@@ -176,20 +176,20 @@ onMounted(load)
           </option>
         </select>
       </label>
-      <p v-if="requirementSet" class="muted">
-        当前要求集：{{requirementSet.setId?'#'+requirementSet.setId:'尚未发布'}} · v{{requirementSet.setVersion}}
+      <p class="muted">
+        当前要求集：{{currentRequirementSet?'#'+currentRequirementSet.id+' · v'+currentRequirementSet.versionNo:'尚未发布（首次发布版本为 v1）'}}
       </p>
-      <div v-if="requirementSet" class="table-wrap"><table><thead><tr><th>资质</th><th>类型</th><th>要求等级</th><th>有效期</th></tr></thead>
+      <div class="table-wrap"><table><thead><tr><th>资质</th><th>类型</th><th>要求等级</th><th>有效期</th></tr></thead>
         <tbody><tr v-for="item in activeCatalog" :key="item.id">
           <td>{{item.name}} <small>{{item.code}}</small></td>
-          <td>{{item.type==='SKILL'?'技能':'证书'}}</td>
+          <td>{{item.qualificationType==='SKILL'?'技能':'证书'}}</td>
           <td><select v-model="requirementLevels[item.id]">
             <option value="">不要求</option><option value="REQUIRED">必需</option><option value="PREFERRED">优先</option>
           </select></td>
           <td>{{item.requiresExpiry?'必须有效':'不限'}}</td>
         </tr><tr v-if="!activeCatalog.length"><td colspan="4">请先新增启用的资质字典项。</td></tr></tbody></table></div>
       <label>变更原因<textarea v-model="requirementReason" required maxlength="1000" placeholder="说明新增、调整或取消资质要求的原因。"></textarea></label>
-      <button class="primary-action" :disabled="busy||!requirementSet" @click="saveRequirements">保存并发布要求</button>
+      <button class="primary-action"  :disabled="busy||!selectedGlobalVersion" @click="saveRequirements">保存并发布要求</button>
     </section>
 
     <section class="subsection">
@@ -197,7 +197,7 @@ onMounted(load)
       <p class="muted">列表仅包含当前账号具有资质审核权和工单读取权的区域。</p>
       <div class="table-wrap"><table><thead><tr><th>维修人员</th><th>资质</th><th>区域</th><th>证书编号</th><th>有效期</th><th>材料说明 / 审核</th></tr></thead>
         <tbody><tr v-for="record in pending" :key="record.id">
-          <td>{{record.technicianName}}<small>{{record.technicianUsername}}</small></td>
+          <td>{{record.technicianName}} · #{{record.technicianUserId}}</td>
           <td>{{record.qualificationName}}<small>{{record.qualificationCode}}</small></td>
           <td>{{record.regionName}}</td><td>{{record.credentialNumber||'—'}}</td>
           <td>{{record.validFrom}} 至 {{record.validUntil||'无截止日期'}}</td>
@@ -238,7 +238,7 @@ onMounted(load)
           <td>{{record.qualificationName}}<small>{{record.qualificationCode}}</small></td><td>{{record.regionName}}</td>
           <td>{{record.credentialNumber||'—'}}</td><td>{{record.validFrom}} 至 {{record.validUntil||'无截止日期'}}</td>
           <td>{{statusNames[record.status]||record.status}}</td>
-          <td>{{record.lastReviewReason||'—'}}</td>
+          <td>最近决定：{{record.lastDecision||'尚未审核'}}</td>
         </tr><tr v-if="!records.length"><td colspan="6">尚未提交技能或证书记录。</td></tr></tbody></table></div>
     </section>
   </template>
