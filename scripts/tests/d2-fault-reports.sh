@@ -93,7 +93,7 @@ check --argjson a1 "$region_a1" 'any(.data[];.id==$a1)'
 
 observed="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # Regional configuration prevents a client from silently falling back to the global taxonomy.
-global_fallback_a=$(jq -nc --argjson g "$global_root_version" --argjson r "$region_a1" --argjson fc "$facility_category" \
+global_fallback_a=$(jq -nc --argjson g "$global_root_version" --argjson r "$region_a1" --argjson fc "$facility_category" --arg observed "$observed" \
   '{facilityId:null,regionId:$r,facilityCategoryId:$fc,globalCategoryVersionId:$g,regionCategoryVersionId:null,observedAt:$observed,locationText:"A1 test site",description:"Global fallback must be rejected when regional taxonomy exists"}')
 login campus d2-public-CAMPUS_USER "$fixture_password"
 request campus POST /api/fault-reports 409 "$global_fallback_a" "" d23-fallback-denied
