@@ -89,6 +89,29 @@ BEGIN
  RETURNING id INTO report_id;
  INSERT INTO app.fault_report_state(report_id,status) VALUES(report_id,'PENDING_FACILITY_VERIFICATION');
 
+ BEGIN
+   UPDATE app.fault_categories SET current_version=current_version+1,row_version=row_version+1 WHERE id=global_root;
+   RAISE EXCEPTION 'A category pointer advanced without a matching new version';
+ EXCEPTION WHEN OTHERS THEN
+   IF SQLERRM='A category pointer advanced without a matching new version' THEN RAISE; END IF;
+ END;
+
+ BEGIN
+   UPDATE app.fault_report_state SET status='UNDER_REVIEW',row_version=row_version+1 WHERE report_id=report_id;
+   RAISE EXCEPTION 'An invalid report state transition was accepted';
+ EXCEPTION WHEN OTHERS THEN
+   IF SQLERRM='An invalid report state transition was accepted' THEN RAISE; END IF;
+ END;
+
+ BEGIN
+   UPDATE app.fault_report_state SET status='REJECTED',row_version=row_version+1 WHERE report_id=report_id;
+   SET CONSTRAINTS fault_report_state_requires_review IMMEDIATE;
+   RAISE EXCEPTION 'A state transition without review history was accepted';
+ EXCEPTION WHEN OTHERS THEN
+   IF SQLERRM='A state transition without review history was accepted' THEN RAISE; END IF;
+ END;
+ SET CONSTRAINTS fault_report_state_requires_review DEFERRED;
+
  IF has_table_privilege('app_runtime','app.fault_reports','UPDATE')
     OR has_table_privilege('app_runtime','app.fault_reports','DELETE')
     OR has_table_privilege('app_runtime','app.fault_category_versions','UPDATE')
