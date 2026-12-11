@@ -261,7 +261,7 @@ export interface WorkOrderAssignmentHistory {
   workOrderId:number;normalFailureCount:number;forceDispatchRecommended:boolean;items:WorkOrderAssignment[]
 }
 export interface TechnicianAssignment {
-  assignmentId:number;workOrderId:number;assignmentNo:number;assignmentMode:'NORMAL'|'FORCED';
+  assignmentId:number;workOrderId:number;workOrderRowVersion:number;assignmentNo:number;assignmentMode:'NORMAL'|'FORCED';
   assignmentStatus:'PENDING_RESPONSE'|'ACCEPTED';assignedAt:string;responseDeadline:string|null;note:string|null;
   workOrderNo:string;workOrderStatus:string;priority:'NORMAL'|'HIGH'|'URGENT';eventDescription:string;
   facilityNo:string;facilityName:string;regionName:string
@@ -291,6 +291,28 @@ export interface QualificationRequirement {
 export interface QualificationRequirementSet {
   id:number;setId:number;globalCategoryVersionId:number;versionNo:number;setVersion:number;
   status:'CURRENT'|'RETIRED';reason:string;createdAt:string;requirements:QualificationRequirement[]
+}
+export interface TechnicianRepairTask {
+  workOrderId:number;workOrderNo:string;workOrderStatus:'IN_PROGRESS'|'PENDING_ACCEPTANCE';workOrderRowVersion:number;
+  priority:'NORMAL'|'HIGH'|'URGENT';eventDescription:string;facilityNo:string;facilityName:string;regionName:string;
+  repairRoundId:number;roundNo:number;roundStatus:'IN_PROGRESS'|'SUBMITTED';roundRowVersion:number;
+  startedAt:string;submittedAt:string|null
+}
+export interface RepairRecord {
+  id:number;workOrderId:number;repairRoundId:number;recordType:string;content:string;
+  metadata:Record<string,unknown>;correctsRecordId:number|null;correctionReason:string|null;actorId:number;createdAt:string
+}
+export interface RepairSubmission {
+  id:number;workOrderId:number;repairRoundId:number;diagnosis:string;actionTaken:string;resultSummary:string;submittedAt:string
+}
+export interface RepairRound {
+  id:number;workOrderId:number;roundNo:number;assignmentId:number;technicianUserId:number;
+  status:'IN_PROGRESS'|'SUBMITTED'|'ACCEPTED'|'REWORK_REQUIRED'|'CANCELLED';
+  startedAt:string;submittedAt:string|null;rowVersion:number;records:RepairRecord[];submission:RepairSubmission|null
+}
+export interface RepairAttachment {
+  id:number;repairRoundId:number;fileName:string;mediaType:'image/jpeg'|'image/png';
+  byteSize:number;width:number;height:number;createdAt:string
 }
 export interface NotificationItem {
   id:number;categoryCode:'WORK_ORDER_PROGRESS'|'SYSTEM';notificationCode:string;title:string;message:string;
@@ -354,6 +376,32 @@ export const technicianQualifications={
     request<DataEnvelope<QualificationRequirementSet>>('/fault-category-versions/'+globalCategoryVersionId+'/qualification-requirements','PUT',body,version,false,key),
 }
 
+export const repairs={
+  rounds:(workOrderId:number)=>request<DataEnvelope<{workOrderId:number;workOrderStatus:string;items:RepairRound[]}>>('/work-orders/'+workOrderId+'/repair-rounds'),
+  start:(workOrderId:number,version:number,key:string)=>
+    request<DataEnvelope<RepairRound>>('/work-orders/'+workOrderId+'/repair-rounds/current/start','POST',{},version,false,key),
+  records:(roundId:number)=>request<DataEnvelope<RepairRecord[]>>('/repair-rounds/'+roundId+'/records'),
+  addRecord:(roundId:number,body:{recordType:string;content:string;arrivalMethod?:'GPS'|'MANUAL';arrivalExplanation?:string;correctsRecordId?:number;correctionReason?:string},key:string)=>
+    request<DataEnvelope<RepairRecord>>('/repair-rounds/'+roundId+'/records','POST',body,undefined,false,key),
+  attachments:(roundId:number)=>request<DataEnvelope<RepairAttachment[]>>('/repair-rounds/'+roundId+'/attachments'),
+  uploadAttachment:(roundId:number,file:File,key:string)=>{
+    const form=new FormData();form.append('file',file)
+    return request<DataEnvelope<RepairAttachment>>('/repair-rounds/'+roundId+'/attachments','POST',form,undefined,false,key)
+  },
+  async downloadAttachment(roundId:number,attachmentId:number):Promise<Blob>{
+    const response=await fetch('/api/repair-rounds/'+roundId+'/attachments/'+attachmentId+'/content',{
+      credentials:'same-origin',cache:'no-store',headers:{Accept:'image/jpeg,image/png'}
+    })
+    if(!response.ok){
+      const data=await response.json().catch(()=>null)
+      if(response.status===401)onUnauthorized()
+      throw new ApiError(response.status,data?.error?.code||'HTTP_ERROR',data?.error?.message)
+    }
+    return response.blob()
+  },
+  submit:(roundId:number,version:number,body:{diagnosis:string;actionTaken:string;resultSummary:string},key:string)=>
+    request<DataEnvelope<RepairSubmission>>('/repair-rounds/'+roundId+'/submissions','POST',body,version,false,key),
+}
 export const workOrders={
   candidates:(reportId:number)=>request<DataEnvelope<WorkOrderCandidate[]>>('/fault-reports/'+reportId+'/duplicate-candidates'),
   acceptors:(regionId:number)=>request<DataEnvelope<AcceptanceAssignee[]>>('/work-order-assignees?regionId='+regionId),
@@ -372,6 +420,7 @@ export const workOrders={
   createAssignment:(id:number,body:{technicianUserId:number;assignmentMode:'NORMAL'|'FORCED';note:string|null;reason:string|null;responseDeadline?:string|null},version:number,key:string)=>
     request<DataEnvelope<DispatchAssignmentResult>>('/work-orders/'+id+'/assignments','POST',body,version,false,key),
   myAssignments:()=>request<DataEnvelope<TechnicianAssignment[]>>('/technician/assignments'),
+  myRepairs:()=>request<DataEnvelope<TechnicianRepairTask[]>>('/technician/repairs'),
   respond:(workOrderId:number,assignmentId:number,body:{decision:'ACCEPT'|'DECLINE';reason?:string|null},key:string)=>
     request<DataEnvelope<DispatchAssignmentResult>>('/work-orders/'+workOrderId+'/assignments/'+assignmentId+'/response','POST',body,undefined,false,key),
 }
