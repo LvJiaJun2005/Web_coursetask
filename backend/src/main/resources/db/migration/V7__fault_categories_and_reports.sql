@@ -105,6 +105,7 @@ BEGIN
      IF category_level<>parent_level+1 OR NEW.parent_category_version_id IS NULL OR NOT EXISTS(
        SELECT 1 FROM app.fault_category_versions v
        WHERE v.id=NEW.parent_category_version_id AND v.category_id=parent_category
+         AND v.version=(SELECT current_version FROM app.fault_categories WHERE id=parent_category)
      ) THEN RAISE EXCEPTION 'Global category parent version mismatch'; END IF;
    END IF;
  ELSE
@@ -112,7 +113,7 @@ BEGIN
      FROM app.region_fault_categories WHERE id=NEW.category_id;
    SELECT c.level,v.status,c.status INTO mapped_global_level,mapped_global_status,mapped_category_status
      FROM app.fault_category_versions v JOIN app.fault_categories c ON c.id=v.category_id
-     WHERE v.id=NEW.global_category_version_id;
+     WHERE v.id=NEW.global_category_version_id AND v.version=c.current_version;
    IF mapped_global_level IS NULL OR mapped_global_level NOT IN (1,2)
       OR mapped_global_status<>'ACTIVE' OR mapped_category_status<>'ACTIVE' THEN
      RAISE EXCEPTION 'Regional category must map to an active global level 1 or 2 version';
@@ -128,6 +129,7 @@ BEGIN
      IF parent_level IS NULL OR category_level<>parent_level+1 OR NEW.parent_category_version_id IS NULL OR NOT EXISTS(
        SELECT 1 FROM app.region_fault_category_versions v
        WHERE v.id=NEW.parent_category_version_id AND v.category_id=parent_category AND v.region_id=category_region
+         AND v.version=(SELECT current_version FROM app.region_fault_categories WHERE id=parent_category)
      ) THEN RAISE EXCEPTION 'Regional category parent version mismatch'; END IF;
    END IF;
  END IF;
