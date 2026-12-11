@@ -152,7 +152,9 @@ public class WorkOrderService {
               w.facility_category_name_snapshot AS "facilityCategoryName",
               w.fault_category_id AS "faultCategoryId",fc.code AS "faultCategoryCode",
               gv.name AS "faultCategoryName",w.global_category_version_id AS "globalCategoryVersionId",
-              w.region_category_version_id AS "regionCategoryVersionId",w.event_description AS "eventDescription",
+              w.region_category_version_id AS "regionCategoryVersionId",
+              w.qualification_requirement_set_id AS "qualificationRequirementSetId",
+              w.event_description AS "eventDescription",
               w.priority,w.status,w.created_by AS "createdBy",creator.display_name AS "createdByName",
               w.current_technician_user_id AS "technicianUserId",technician.display_name AS "technicianName",
               w.current_acceptance_user_id AS "acceptanceUserId",acceptor.display_name AS "acceptanceName",
@@ -169,7 +171,7 @@ public class WorkOrderService {
                 Map<String,Object> row = new LinkedHashMap<>();
                 for (String key : List.of("id","workOrderNo","facilityId","facilityNo","facilityName","regionId",
                     "regionName","facilityCategoryId","facilityCategoryName","faultCategoryId","faultCategoryCode","faultCategoryName",
-                    "globalCategoryVersionId","regionCategoryVersionId","eventDescription","priority","status",
+                    "globalCategoryVersionId","regionCategoryVersionId","qualificationRequirementSetId","eventDescription","priority","status",
                     "createdBy","createdByName","technicianUserId","technicianName","acceptanceUserId","acceptanceName",
                     "createdAt","updatedAt","rowVersion")) row.put(key, rs.getObject(key));
                 return row;
@@ -217,6 +219,17 @@ public class WorkOrderService {
         return result;
     }
 
+    private Long currentQualificationRequirementSet(long globalCategoryVersionId) {
+        // The category-version lock serializes requirement-set publication with work-order creation.
+        jdbc.query("""
+            SELECT id FROM app.fault_category_versions WHERE id=? FOR SHARE
+            """,rs->{if(!rs.next())throw new WorkOrderNotFoundException();return rs.getLong(1);},globalCategoryVersionId);
+        return jdbc.query("""
+            SELECT id FROM app.fault_category_qualification_sets
+            WHERE global_category_version_id=? AND status='CURRENT'
+            """,rs->rs.next()?rs.getLong(1):null,globalCategoryVersionId);
+    }
+
     @Transactional
     public Map<String,Object> create(AppUserPrincipal actor, String ifMatch, String idempotencyKey, CreateWorkOrder body) {
         authorization.lockIdentityWrites();
@@ -261,17 +274,18 @@ public class WorkOrderService {
 
         long faultCategoryId = reportFaultCategory(report.globalVersionId());
         FacilitySnapshot facility = facilitySnapshot(report);
+        Long qualificationSetId = currentQualificationRequirementSet(report.globalVersionId());
         String workOrderNo = nextWorkOrderNo();
         Long workOrderId = jdbc.queryForObject("""
             INSERT INTO app.work_orders(work_order_no,facility_id,facility_no_snapshot,facility_name_snapshot,
               region_id_snapshot,region_name_snapshot,facility_category_id,facility_category_name_snapshot,
-              fault_category_id,global_category_version_id,region_category_version_id,event_description,
-              priority,created_by,current_acceptance_user_id)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id
+              fault_category_id,global_category_version_id,region_category_version_id,
+              qualification_requirement_set_id,event_description,priority,created_by,current_acceptance_user_id)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id
             """, Long.class, workOrderNo, report.facilityId(), facility.facilityNo(), facility.facilityName(),
             report.regionId(), facility.regionName(), report.facilityCategoryId(), facility.facilityCategoryName(),
-            faultCategoryId, report.globalVersionId(), report.regionVersionId(), report.description(),
-            priority, actor.id(), body.acceptanceUserId());
+            faultCategoryId, report.globalVersionId(), report.regionVersionId(), qualificationSetId,
+            report.description(), priority, actor.id(), body.acceptanceUserId());
 
         Long linkId = insertLink(workOrderId, report.id(), "INITIAL", actor.id(), reason, storedKey, digest);
         transitionReportToLinked(actor.id(), report, workOrderId, "CREATE_WORK_ORDER", reason, "D3R:" + key, digest);
