@@ -44,7 +44,7 @@ public class FaultReportService {
     private record FacilitySnapshot(long id, long regionId, long categoryId, String locationText) {}
     private record State(long reportId, long reporterId, long originalRegionId, Long originalFacilityId,
         Long facilityCategoryId, Long globalCategoryVersionId, Long regionCategoryVersionId,
-        String status, long rowVersion, Long verifiedRegionId, Long verifiedFacilityId) {}
+        String status, long rowVersion, Long verifiedRegionId, Long verifiedFacilityId, Long verifiedRegionCategoryVersionId) {}
     private record Idempotent(long id, long reportId, String digest) {}
 
     private static final String SUMMARY_COLUMNS = """
@@ -57,7 +57,8 @@ public class FaultReportService {
         r.original_global_category_version_id AS "globalCategoryVersionId",gv.name AS "globalCategoryName",
         r.original_region_category_version_id AS "regionCategoryVersionId",rv.name AS "regionCategoryName",
         r.location_text AS "locationText",r.component_text AS "componentText",r.description,
-        s.status,s.row_version AS "rowVersion",s.verified_region_id AS "verifiedRegionId"
+        s.status,s.row_version AS "rowVersion",s.verified_region_id AS "verifiedRegionId",
+        s.verified_region_category_version_id AS "verifiedRegionCategoryVersionId"
         """;
     private static final String SUMMARY_FROM = """
         FROM app.fault_reports r
@@ -99,6 +100,7 @@ public class FaultReportService {
                 throw new IllegalArgumentException("Region and facility category are derived from the selected facility.");
             FacilitySnapshot facility = publicFacility(body.facilityId());
             regionId = facility.regionId();
+            requirePublicLeafRegion(regionId);
             facilityId = facility.id();
             facilityCategoryId = facility.categoryId();
             locationText = facility.locationText();
@@ -150,7 +152,8 @@ public class FaultReportService {
             throw new RegionAuthorizationService.RegionAccessDeniedException("Report access is not available for this role.");
         }
         if (regionId != null) {
-            if (!canAdminReadRegion(actor, regionId)) throw new RegionAuthorizationService.RegionScopeDeniedException();
+            if (actor.roleCode() == RoleCode.BUSINESS_ADMIN && !canAdminReadRegion(actor, regionId))
+                throw new RegionAuthorizationService.RegionScopeDeniedException();
             where.append(" AND r.original_region_id=?");
             args.add(regionId);
         }
@@ -281,7 +284,7 @@ public class FaultReportService {
         String nextStatus;
         Long verifiedFacility = current.verifiedFacilityId();
         Long verifiedRegion = current.verifiedRegionId();
-        Long verifiedCategory = null;
+        Long verifiedCategory = current.verifiedRegionCategoryVersionId();
         switch (decision == null ? "" : decision) {
             case "BEGIN_REVIEW" -> {
                 if (!"PENDING_REVIEW".equals(current.status()) || body.verifiedFacilityId() != null || publicReason != null)
@@ -439,7 +442,7 @@ public class FaultReportService {
         String sql = """
             SELECT r.id,r.reporter_user_id,r.original_region_id,r.original_facility_id,r.facility_category_id,
               r.original_global_category_version_id,r.original_region_category_version_id,s.status,s.row_version,
-              s.verified_region_id,s.verified_facility_id
+              s.verified_region_id,s.verified_facility_id,s.verified_region_category_version_id
             FROM app.fault_reports r JOIN app.fault_report_state s ON s.report_id=r.id
             WHERE r.id=?
             """ + (lock ? " FOR UPDATE OF s" : "");
@@ -448,14 +451,16 @@ public class FaultReportService {
             return new State(rs.getLong(1),rs.getLong(2),rs.getLong(3),
                 (Long)rs.getObject(4),(Long)rs.getObject(5),(Long)rs.getObject(6),
                 (Long)rs.getObject(7),rs.getString(8),rs.getLong(9),
-                (Long)rs.getObject(10),(Long)rs.getObject(11));
+                (Long)rs.getObject(10),(Long)rs.getObject(11),(Long)rs.getObject(12));
         }, reportId);
     }
 
     private void verifyFacility(long facilityId, State report) {
         Boolean valid = jdbc.query("""
             SELECT EXISTS(SELECT 1 FROM app.facilities f
-              WHERE f.id=? AND f.region_id=? AND f.category_id=? AND f.status='ACTIVE' AND f.public_visible)
+              WHERE f.id=? AND f.region_id=? AND f.category_id=? AND f.status='ACTIVE' AND f.public_visible
+                AND EXISTS(SELECT 1 FROM app.active_region_ancestry a WHERE a.region_id=f.region_id)
+                AND NOT EXISTS(SELECT 1 FROM app.regions child WHERE child.parent_id=f.region_id AND child.status='ACTIVE'))
             """, rs -> rs.next() && rs.getBoolean(1), facilityId, report.originalRegionId(), report.facilityCategoryId());
         if (!Boolean.TRUE.equals(valid)) throw new CatalogAccess.CatalogNotFoundException();
     }
@@ -465,7 +470,7 @@ public class FaultReportService {
         map.put("status", state.status());
         map.put("verifiedFacilityId", state.verifiedFacilityId());
         map.put("verifiedRegionId", state.verifiedRegionId());
-        map.put("verifiedRegionCategoryVersionId", null);
+        map.put("verifiedRegionCategoryVersionId", state.verifiedRegionCategoryVersionId());
         map.put("rowVersion", state.rowVersion());
         return map;
     }
