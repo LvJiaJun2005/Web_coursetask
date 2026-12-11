@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.webcoursetask.platform.auth.AppUserPrincipal;
 import com.webcoursetask.platform.auth.RegionAuthorizationService;
 import com.webcoursetask.platform.auth.RoleCode;
+import com.webcoursetask.platform.notifications.NotificationService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,10 +25,12 @@ public class RepairService {
     private static final Set<String> RECORD_TYPES=Set.of("ARRIVAL_CONFIRMED","INSPECTION","MEASURE","NOTE","CORRECTION");
     private final JdbcTemplate jdbc;
     private final RegionAuthorizationService authorization;
+    private final NotificationService notifications;
     private final ObjectMapper json;
 
-    public RepairService(JdbcTemplate jdbc,RegionAuthorizationService authorization,ObjectMapper json) {
-        this.jdbc=jdbc;this.authorization=authorization;this.json=json;
+    public RepairService(JdbcTemplate jdbc,RegionAuthorizationService authorization,
+        NotificationService notifications,ObjectMapper json) {
+        this.jdbc=jdbc;this.authorization=authorization;this.notifications=notifications;this.json=json;
     }
 
     public record AddRecordRequest(String recordType,String content,String arrivalMethod,
@@ -269,6 +272,22 @@ public class RepairService {
             WHERE id=? AND status='IN_PROGRESS' AND current_technician_user_id=? AND row_version=?
             """,round.workOrderId(),actor.id(),order.rowVersion());
         if(orderChanged!=1)throw new RepairConflictException();
+        Map<String,Object> acceptance=jdbc.query("""
+            SELECT work_order_no AS "workOrderNo",current_acceptance_user_id AS "acceptanceUserId"
+            FROM app.work_orders WHERE id=?
+            """,rs->{
+                if(!rs.next())throw new RepairNotFoundException();
+                return Map.<String,Object>of("workOrderNo",rs.getString("workOrderNo"),
+                    "acceptanceUserId",rs.getLong("acceptanceUserId"));
+            },round.workOrderId());
+        long acceptanceUserId=((Number)acceptance.get("acceptanceUserId")).longValue();
+        String workOrderNo=(String)acceptance.get("workOrderNo");
+        String message="工单 "+workOrderNo+" 第 "+round.roundNo()+" 轮维修已提交结果，请进入待验收流程。";
+        notifications.notifyUser(acceptanceUserId,"REPAIR_SUBMITTED","维修结果已提交，等待验收",
+            message,"WORK_ORDER",round.workOrderId(),"repair-round:"+roundId+":submitted:acceptor");
+        notifications.notifyDispatchAdmins(round.regionId(),"REPAIR_SUBMITTED",
+            "工单维修结果已提交",message,"WORK_ORDER",round.workOrderId(),
+            "repair-round:"+roundId+":submitted");
         audit(actor.id(),"WORK_ORDER_REPAIR_SUBMIT",submissionId,Map.of(
             "workOrderId",round.workOrderId(),"repairRoundId",roundId,"evidenceCount",evidence));
         return submissionDetail(submissionId);
