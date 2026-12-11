@@ -59,7 +59,11 @@ SELECT to_regclass('app.work_order_repair_rounds') IS NOT NULL
      AND tgname='work_order_repair_submission_insert_guard')
  AND EXISTS(SELECT 1 FROM pg_trigger
    WHERE tgrelid='app.work_orders'::regclass
-     AND tgname='work_order_update_guard');
+     AND tgname='work_order_update_guard')
+ AND position('Arrival must be confirmed before the safety assessment'
+   IN pg_get_functiondef('app.validate_work_order_repair_safety_assessment_insert()'::regprocedure))>0
+ AND position('ARRIVAL_CONFIRMED'
+   IN pg_get_functiondef('app.validate_work_order_repair_submission_insert()'::regprocedure))>0;
 SQL
 
 query <<'SQL' | grep -qx t

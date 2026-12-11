@@ -254,7 +254,7 @@ BEGIN
       WHERE s.repair_round_id=NEW.repair_round_id AND s.assessment_status='CLEARED'
         AND s.assessment_no=(SELECT max(latest.assessment_no)
           FROM app.work_order_repair_safety_assessments latest WHERE latest.repair_round_id=NEW.repair_round_id)) THEN
-   RAISE EXCEPTION 'Repair submission requires a cleared safety assessment and available post-repair image evidence';
+   RAISE EXCEPTION 'Repair submission requires arrival confirmation, a cleared safety assessment and available post-repair image evidence';
  END IF;
  RETURN NEW;
 END $repair_submission_insert$;
