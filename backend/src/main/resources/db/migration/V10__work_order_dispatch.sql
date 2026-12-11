@@ -169,6 +169,13 @@ BEGIN
  ) THEN
    RAISE EXCEPTION 'A work order can have only one active primary technician assignment';
  END IF;
+
+ IF NEW.assignment_no<>(
+   SELECT COALESCE(max(a.assignment_no),0)+1
+   FROM app.work_order_assignments a WHERE a.work_order_id=NEW.work_order_id
+ ) THEN
+   RAISE EXCEPTION 'Dispatch attempt numbers must be sequential within the locked work order';
+ END IF;
  RETURN NEW;
 END $assignment_insert$;
 CREATE TRIGGER work_order_assignment_insert_guard
