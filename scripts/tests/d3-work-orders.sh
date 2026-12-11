@@ -160,6 +160,22 @@ request regional GET "/api/work-orders/$order_one" 200
 request regional GET "/api/fault-reports/$global_report_id/duplicate-candidates" 404
 request campus GET /api/work-orders 403
 
+# A permission held in another region must not authorize creation in A1.
+# This deliberately separates global hasPermission() from the required per-region grant.
+split_admin_body=$(jq -nc --arg p "$fixture_password" --argjson r "$region_a1" \
+  '{username:"d3-split-scope-admin",displayName:"D3 Split Scope Admin",password:$p,roleCode:"BUSINESS_ADMIN",regionIds:[$r],permissionCodes:["FAULT_REPORT_REVIEW","WORK_ORDER_READ_SCOPED"],email:"d3-split-scope-admin@example.invalid"}')
+request root POST /api/users 201 "$split_admin_body"
+split_admin_id=$(uid)
+split_grant=$(jq -nc --argjson u "$split_admin_id" --argjson r "$region_b1" \
+  '{businessAdminUserId:$u,regionId:$r,validFrom:"2026-01-01T00:00:00Z",validTo:null,permissionCodes:["WORK_ORDER_CREATE"],reason:"D3 test: isolate work-order create permission to B1"}')
+request root POST /api/admin/region-grants 201 "$split_grant"
+split_report=$(create_report "D3 split-scope regional authorization guard" d3-report-split-scope)
+login split d3-split-scope-admin "$fixture_password"
+split_create=$(jq -nc --argjson r "$split_report" --argjson a "$acceptor_id" \
+  '{reportId:$r,priority:"NORMAL",acceptanceUserId:$a,reason:"This must be denied because WORK_ORDER_CREATE is only granted in B1.",reviewedCandidateIds:[]}') 
+request split POST /api/work-orders 404 "$split_create" 1 d3-split-scope
+login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
+
 # Invalid acceptance scope cannot be used to create an A1 work order.
 acceptor_b1_body=$(jq -nc --arg p "$fixture_password" --argjson r "$region_b1" \
   '{username:"d3-acceptor-b1",displayName:"D3 Acceptance B1",password:$p,roleCode:"ACCEPTOR",regionIds:[$r],permissionCodes:[],email:"d3-acceptor-b1@example.invalid"}')
