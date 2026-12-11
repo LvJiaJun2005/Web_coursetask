@@ -330,6 +330,120 @@ public class RepairService {
     }
 
     @Transactional(readOnly=true)
+    public Map<String,Object> safetyChecklist(AppUserPrincipal actor,long roundId) {
+        RoundState round=round(roundId,false);authorizeRoundRead(actor,round);
+        List<Map<String,Object>> items=jdbc.query("""
+            SELECT item_code AS "itemCode",label,is_critical AS critical,sort_order AS "sortOrder"
+            FROM app.work_order_repair_safety_items WHERE active ORDER BY sort_order
+            """,(rs,row)->{
+                Map<String,Object> item=new LinkedHashMap<>();
+                item.put("itemCode",rs.getString("itemCode"));item.put("label",rs.getString("label"));
+                item.put("critical",rs.getBoolean("critical"));item.put("sortOrder",rs.getInt("sortOrder"));
+                return item;
+            });
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("items",items);result.put("latestAssessment",latestSafetyAssessment(roundId));
+        return result;
+    }
+
+    @Transactional
+    public Map<String,Object> submitSafetyAssessment(AppUserPrincipal actor,long roundId,String idempotencyKey,
+        SafetyAssessmentRequest body) {
+        authorization.lockIdentityWrites();authorizeTechnician(actor);
+        if(body==null||body.checks()==null)throw new IllegalArgumentException("A complete safety checklist is required.");
+        String key=clientKey(idempotencyKey);
+        List<Map<String,Object>> items=jdbc.query("""
+            SELECT item_code AS "itemCode",label,is_critical AS critical
+            FROM app.work_order_repair_safety_items WHERE active ORDER BY sort_order
+            """,(rs,row)->{
+                Map<String,Object> item=new LinkedHashMap<>();
+                item.put("itemCode",rs.getString("itemCode"));item.put("label",rs.getString("label"));
+                item.put("critical",rs.getBoolean("critical"));return item;
+            });
+        if(body.checks().size()!=items.size())throw new IllegalArgumentException("Every safety checklist item must be answered exactly once.");
+        Map<String,SafetyCheckAnswer> supplied=new LinkedHashMap<>();
+        for(SafetyCheckAnswer answer:body.checks()){
+            if(answer==null||answer.itemCode()==null||answer.itemCode().isBlank()
+                ||supplied.putIfAbsent(answer.itemCode().trim(),answer)!=null)
+                throw new IllegalArgumentException("Safety checklist item codes must be unique and valid.");
+        }
+        List<Map<String,Object>> normalized=new ArrayList<>();
+        boolean blocked=false;
+        for(Map<String,Object> item:items){
+            String code=(String)item.get("itemCode");
+            SafetyCheckAnswer answer=supplied.remove(code);
+            if(answer==null)throw new IllegalArgumentException("A safety checklist item is missing: "+code);
+            String outcome=upper(answer.outcome(),Set.of("PASS","FAIL","NOT_APPLICABLE"),"safety outcome");
+            boolean critical=Boolean.TRUE.equals(item.get("critical"));
+            String explanation=optional(answer.explanation(),1000);
+            if(critical&&"NOT_APPLICABLE".equals(outcome))
+                throw new IllegalArgumentException("Critical safety items cannot be marked not applicable.");
+            if(("NOT_APPLICABLE".equals(outcome)||"FAIL".equals(outcome)))
+                explanation=required(explanation,1000);
+            Map<String,Object> check=new LinkedHashMap<>();
+            check.put("itemCode",code);check.put("label",item.get("label"));check.put("critical",critical);
+            check.put("outcome",outcome);check.put("explanation",explanation);
+            normalized.add(check);
+            blocked|="FAIL".equals(outcome);
+        }
+        if(!supplied.isEmpty())throw new IllegalArgumentException("The safety checklist contains an unknown item.");
+        String digest=fingerprint(List.of(roundId,normalized));
+        lockIdempotency("repair-safety:"+actor.id()+":"+key);
+        Map<String,Object> previous=jdbc.query("""
+            SELECT id,repair_round_id,request_digest FROM app.work_order_repair_safety_assessments
+            WHERE technician_user_id=? AND idempotency_key=?
+            """,rs->rs.next()?Map.of("id",rs.getLong(1),"roundId",rs.getLong(2),"digest",rs.getString(3)):null,
+            actor.id(),key);
+        if(previous!=null){
+            if(((Number)previous.get("roundId")).longValue()!=roundId||!digest.equals(previous.get("digest")))
+                throw new RepairConflictException();
+            return safetyAssessmentDetail(((Number)previous.get("id")).longValue());
+        }
+        RoundState round=round(roundId,true);assertWritableRound(actor,round);
+        Integer next=jdbc.queryForObject("""
+            SELECT COALESCE(max(assessment_no),0)+1 FROM app.work_order_repair_safety_assessments
+            WHERE repair_round_id=?
+            """,Integer.class,roundId);
+        Long id=jdbc.queryForObject("""
+            INSERT INTO app.work_order_repair_safety_assessments(
+              work_order_id,repair_round_id,technician_user_id,assessment_no,checks,idempotency_key,request_digest
+            ) VALUES (?,?,?,?,?::jsonb,?,?) RETURNING id
+            """,Long.class,round.workOrderId(),roundId,actor.id(),next,serialize(normalized),key,digest);
+        audit(actor.id(),"WORK_ORDER_REPAIR_SAFETY_ASSESS",id,Map.of(
+            "workOrderId",round.workOrderId(),"repairRoundId",roundId,
+            "assessmentStatus",blocked?"BLOCKED":"CLEARED","assessmentNo",next));
+        return safetyAssessmentDetail(id);
+    }
+
+    private Map<String,Object> latestSafetyAssessment(long roundId) {
+        Long id=jdbc.query("""
+            SELECT id FROM app.work_order_repair_safety_assessments
+            WHERE repair_round_id=? ORDER BY assessment_no DESC LIMIT 1
+            """,rs->rs.next()?rs.getLong(1):null,roundId);
+        return id==null?null:safetyAssessmentDetail(id);
+    }
+
+    private Map<String,Object> safetyAssessmentDetail(long id) {
+        return jdbc.query("""
+            SELECT id,work_order_id AS "workOrderId",repair_round_id AS "repairRoundId",
+              technician_user_id AS "technicianUserId",assessment_no AS "assessmentNo",
+              assessment_status AS "assessmentStatus",checks::text AS checks,checked_at AS "checkedAt"
+            FROM app.work_order_repair_safety_assessments WHERE id=?
+            """,rs->{
+                if(!rs.next())throw new RepairNotFoundException();
+                Map<String,Object> item=new LinkedHashMap<>();
+                item.put("id",rs.getLong("id"));item.put("workOrderId",rs.getLong("workOrderId"));
+                item.put("repairRoundId",rs.getLong("repairRoundId"));item.put("technicianUserId",rs.getLong("technicianUserId"));
+                item.put("assessmentNo",rs.getInt("assessmentNo"));item.put("assessmentStatus",rs.getString("assessmentStatus"));
+                try{
+                    item.put("checks",json.readValue(rs.getString("checks"),new TypeReference<List<Map<String,Object>>>(){}));
+                }catch(Exception ex){throw new IllegalStateException("Unable to read safety assessment checks.",ex);}
+                item.put("checkedAt",rs.getTimestamp("checkedAt").toInstant().toString());
+                return item;
+            },id);
+    }
+
+    @Transactional(readOnly=true)
     public List<Map<String,Object>> records(AppUserPrincipal actor,long roundId) {
         authorization.assertCurrentActor(actor);
         RoundState round=round(roundId,false);
