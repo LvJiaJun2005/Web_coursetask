@@ -23,9 +23,9 @@ public class FaultCategoryService {
     }
 
     public record GlobalCreate(String code, String name, Long parentId, String severityReference, String reason) {}
-    public record GlobalVersion(String name, String severityReference, String status, String reason) {}
+    public record GlobalVersion(String name, String severityReference, String status, String reason, boolean confirmed) {}
     public record RegionalCreate(String code, String name, Long parentId, long globalCategoryVersionId, String reason) {}
-    public record RegionalVersion(String name, long globalCategoryVersionId, String status, String reason) {}
+    public record RegionalVersion(String name, long globalCategoryVersionId, String status, String reason, boolean confirmed) {}
 
     private record GlobalIdentity(long id, int level, Long parentId, long currentVersion, String status, long rowVersion) {}
     private record RegionalIdentity(long id, long regionId, int level, Long parentId, long currentVersion, String status, long rowVersion) {}
@@ -103,6 +103,7 @@ public class FaultCategoryService {
         CatalogAccess.compare(current.rowVersion(),ifMatch);
         String status=body.status();
         if (status==null || !List.of("ACTIVE","DISABLED").contains(status)) throw new IllegalArgumentException("Invalid category status.");
+        if ("DISABLED".equals(status) && !body.confirmed()) throw new IllegalArgumentException("Disabling a category requires explicit confirmation.");
         if ("DISABLED".equals(status) && jdbc.queryForObject("""
             SELECT EXISTS(SELECT 1 FROM app.fault_categories c WHERE c.parent_id=? AND c.status='ACTIVE')
             """,Boolean.class,id)) throw new CatalogConflictException();
@@ -162,6 +163,7 @@ public class FaultCategoryService {
         CatalogAccess.compare(current.rowVersion(),ifMatch);
         String status=body.status();
         if (status==null || !List.of("ACTIVE","DISABLED").contains(status)) throw new IllegalArgumentException("Invalid category status.");
+        if ("DISABLED".equals(status) && !body.confirmed()) throw new IllegalArgumentException("Disabling a category requires explicit confirmation.");
         if ("DISABLED".equals(status) && jdbc.queryForObject("""
             SELECT EXISTS(SELECT 1 FROM app.region_fault_categories c
               WHERE c.parent_id=? AND c.status='ACTIVE')
