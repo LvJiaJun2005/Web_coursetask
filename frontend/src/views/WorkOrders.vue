@@ -117,13 +117,13 @@ onMounted(async()=>{
     <label>工单编号 / 设施编号 / 描述<input v-model="query" maxlength="120"></label>
     <button :disabled="busy">查询</button>
   </form>
-  <div class="table-wrap"><table><thead><tr><th>工单编号</th><th>设施</th><th>区域</th><th>故障类别</th><th>优先级</th><th>状态</th><th>报告数</th><th>创建时间</th><th>操作</th></tr></thead>
+  <div class="table-wrap"><table><thead><tr><th>工单编号</th><th>设施</th><th>区域</th><th>设施类型</th><th>故障类别</th><th>优先级</th><th>状态</th><th>报告数</th><th>创建时间</th><th>操作</th></tr></thead>
     <tbody><tr v-for="row in items" :key="row.id">
       <td><strong>{{row.workOrderNo}}</strong></td><td>{{row.facilityNo}} · {{row.facilityName}}</td>
-      <td>{{row.regionName}}</td><td>{{row.faultCategoryCode}}</td><td>{{priorityName(row.priority)}}</td>
+      <td>{{row.regionName}}</td><td>{{row.facilityCategoryName}}</td><td>{{row.faultCategoryName}} · {{row.faultCategoryCode}}</td><td>{{priorityName(row.priority)}}</td>
       <td>{{statusNames[row.status]||row.status}}</td><td>{{row.linkedReportCount}}</td><td>{{date(row.createdAt)}}</td>
       <td><button class="secondary" @click="openDetail(row.id)">查看详情</button></td>
-    </tr><tr v-if="!items.length"><td colspan="9">{{busy?'正在加载…':'暂无工单记录'}}</td></tr></tbody></table></div>
+    </tr><tr v-if="!items.length"><td colspan="10">{{busy?'正在加载…':'暂无工单记录'}}</td></tr></tbody></table></div>
   <div class="pagination">
     <button class="secondary" :disabled="busy||page<=1" @click="loadList(page-1)">上一页</button>
     <span>第 {{page}} 页 · 共 {{total}} 条</span>
@@ -137,6 +137,7 @@ onMounted(async()=>{
     <dl class="report-facts">
       <dt>设施</dt><dd>{{detail.facilityNo}} · {{detail.facilityName}}</dd>
       <dt>区域</dt><dd>{{detail.regionName}}</dd>
+      <dt>设施类型</dt><dd>{{detail.facilityCategoryName}}</dd>
       <dt>故障类别</dt><dd>{{detail.faultCategoryName}} · {{detail.faultCategoryCode}}</dd>
       <dt>故障事件描述</dt><dd>{{detail.eventDescription}}</dd>
       <dt>优先级</dt><dd>{{priorityName(detail.priority)}}</dd>
