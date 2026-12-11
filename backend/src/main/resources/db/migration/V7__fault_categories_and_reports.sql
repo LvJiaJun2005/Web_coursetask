@@ -211,7 +211,7 @@ CREATE TABLE app.fault_reports (
  observed_at TIMESTAMPTZ NOT NULL,
  original_region_id BIGINT NOT NULL REFERENCES app.regions(id),
  original_facility_id BIGINT REFERENCES app.facilities(id),
- facility_category_id BIGINT REFERENCES app.facility_categories(id),
+ facility_category_id BIGINT NOT NULL REFERENCES app.facility_categories(id),
  original_global_category_version_id BIGINT NOT NULL REFERENCES app.fault_category_versions(id),
  original_region_category_version_id BIGINT REFERENCES app.region_fault_category_versions(id),
  location_text VARCHAR(300),
@@ -247,7 +247,6 @@ DECLARE
  facility_category BIGINT;
  facility_status VARCHAR(16);
  facility_public BOOLEAN;
- facility_category_status VARCHAR(16);
  global_version_valid BOOLEAN;
  regional_category_valid BOOLEAN;
 BEGIN
@@ -282,23 +281,27 @@ BEGIN
    END IF;
  END IF;
 
- IF NOT EXISTS(SELECT 1 FROM app.active_region_ancestry WHERE region_id=NEW.original_region_id) THEN
-   RAISE EXCEPTION 'Report region is inactive';
- END IF;
- IF NEW.original_facility_id IS NULL AND NOT EXISTS(
-   SELECT 1 FROM app.regions r WHERE r.id=NEW.original_region_id AND r.parent_id IS NOT NULL
-    AND NOT EXISTS(SELECT 1 FROM app.regions child WHERE child.parent_id=r.id AND child.status='ACTIVE')
+ IF NEW.facility_category_id IS NULL OR NOT EXISTS(
+   SELECT 1 FROM app.facility_categories WHERE id=NEW.facility_category_id AND status='ACTIVE'
  ) THEN
-   RAISE EXCEPTION 'A report without a facility must target an active leaf region';
+   RAISE EXCEPTION 'Report must reference an active facility category';
+ END IF;
+ IF NOT EXISTS(
+   SELECT 1 FROM app.regions r
+   JOIN app.active_region_ancestry a ON a.region_id=r.id
+   WHERE r.id=NEW.original_region_id AND r.parent_id IS NOT NULL
+     AND NOT EXISTS(SELECT 1 FROM app.regions child WHERE child.parent_id=r.id AND child.status='ACTIVE')
+ ) THEN
+   RAISE EXCEPTION 'Report must target an active leaf region';
  END IF;
  IF NEW.original_facility_id IS NOT NULL THEN
-   SELECT f.region_id,f.category_id,f.status,f.public_visible,fc.status
-     INTO facility_region,facility_category,facility_status,facility_public,facility_category_status
-     FROM app.facilities f JOIN app.facility_categories fc ON fc.id=f.category_id
+   SELECT f.region_id,f.category_id,f.status,f.public_visible
+     INTO facility_region,facility_category,facility_status,facility_public
+     FROM app.facilities f JOIN app.facility_categories fc ON fc.id=f.category_id AND fc.status='ACTIVE'
      WHERE f.id=NEW.original_facility_id;
    IF facility_region IS NULL OR facility_region<>NEW.original_region_id
       OR facility_category IS DISTINCT FROM NEW.facility_category_id
-      OR facility_status<>'ACTIVE' OR NOT facility_public OR facility_category_status<>'ACTIVE' THEN
+      OR facility_status<>'ACTIVE' OR NOT facility_public THEN
      RAISE EXCEPTION 'Report facility is not a matching public active facility';
    END IF;
  END IF;
