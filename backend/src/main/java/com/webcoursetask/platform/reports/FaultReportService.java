@@ -438,6 +438,8 @@ public class FaultReportService {
             JOIN app.fault_categories c ON c.id=v.category_id
             WHERE v.id=? AND v.version=c.current_version AND v.status='ACTIVE'
               AND c.status='ACTIVE' AND c.level IN (1,2)
+              AND NOT EXISTS(SELECT 1 FROM app.fault_categories child
+                WHERE child.parent_id=c.id AND child.status='ACTIVE')
             """, rs -> rs.next() ? rs.getLong(1) : null, globalVersionId);
         if (activeGlobal == null) throw new CatalogAccess.CatalogConflictException();
         return new CategorySelection(activeGlobal, null);
