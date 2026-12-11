@@ -14,6 +14,7 @@ SELECT to_regclass('app.work_order_repair_rounds') IS NOT NULL
  AND to_regclass('app.work_order_repair_safety_items') IS NOT NULL
  AND to_regclass('app.work_order_repair_safety_assessments') IS NOT NULL
  AND to_regclass('app.work_order_repair_submissions') IS NOT NULL
+ AND (SELECT count(*) FROM app.work_order_repair_safety_items WHERE active)=4
  AND EXISTS(SELECT 1 FROM app.permissions WHERE permission_code='TECHNICIAN_REPAIR_EXECUTE')
  AND EXISTS(SELECT 1 FROM app.role_permissions
    WHERE role_code='TECHNICIAN' AND permission_code='TECHNICIAN_REPAIR_EXECUTE')
