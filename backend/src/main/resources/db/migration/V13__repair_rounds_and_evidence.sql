@@ -193,7 +193,7 @@ CREATE TRIGGER work_order_repair_round_update_guard
  FOR EACH ROW EXECUTE FUNCTION app.protect_work_order_repair_round();
 
 CREATE FUNCTION app.validate_work_order_repair_record_insert() RETURNS trigger LANGUAGE plpgsql AS $repair_record_insert$
-DECLARE round_work_order BIGINT; round_technician BIGINT; round_status VARCHAR(24);
+DECLARE round_work_order BIGINT; round_technician BIGINT; round_status VARCHAR(24); accepted_at TIMESTAMPTZ;
 BEGIN
  SELECT work_order_id,technician_user_id,status
  INTO round_work_order,round_technician,round_status
@@ -205,7 +205,15 @@ BEGIN
    RAISE EXCEPTION 'Repair records require the current technician and an active repair round';
  END IF;
  IF NEW.record_type='TASK_ACCEPTED' THEN
-   RAISE EXCEPTION 'Task acceptance is represented by the dispatch history';
+   SELECT a.responded_at INTO accepted_at
+   FROM app.work_order_repair_rounds r
+   JOIN app.work_order_assignments a ON a.id=r.assignment_id
+   WHERE r.id=NEW.repair_round_id AND a.status='ACCEPTED'
+     AND a.responded_by=NEW.actor_id AND a.assigned_to=NEW.actor_id;
+   IF accepted_at IS NULL THEN
+     RAISE EXCEPTION 'Task acceptance timeline records require the accepted current assignment';
+   END IF;
+   NEW.created_at:=accepted_at;
  END IF;
  IF NEW.record_type='STARTED' AND NOT EXISTS(
    SELECT 1 FROM app.work_order_events e
