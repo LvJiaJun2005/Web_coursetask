@@ -1,11 +1,15 @@
 -- D4-3 follow-up: enforce the safety checklist and distinguish arrival from post-repair evidence.
 -- V1-V13 remain immutable. Existing V13 attachments are classified as repair-result evidence.
+-- V13's append-only trigger allows only PENDING_STORAGE -> AVAILABLE. Temporarily disable
+-- that trigger so this schema-only backfill can classify already-published legacy evidence.
+ALTER TABLE app.work_order_repair_attachments DISABLE TRIGGER work_order_repair_attachment_update_guard;
 ALTER TABLE app.work_order_repair_attachments ADD COLUMN evidence_type VARCHAR(24);
 UPDATE app.work_order_repair_attachments SET evidence_type='REPAIR_RESULT' WHERE evidence_type IS NULL;
 ALTER TABLE app.work_order_repair_attachments ALTER COLUMN evidence_type SET NOT NULL;
 ALTER TABLE app.work_order_repair_attachments
  ADD CONSTRAINT ck_work_order_repair_attachment_evidence_type
  CHECK(evidence_type IN ('ARRIVAL','REPAIR_RESULT'));
+ALTER TABLE app.work_order_repair_attachments ENABLE TRIGGER work_order_repair_attachment_update_guard;
 
 CREATE TABLE app.work_order_repair_safety_items (
  item_code VARCHAR(40) PRIMARY KEY,label VARCHAR(160) NOT NULL CHECK(length(btrim(label))>0),is_critical BOOLEAN NOT NULL,
