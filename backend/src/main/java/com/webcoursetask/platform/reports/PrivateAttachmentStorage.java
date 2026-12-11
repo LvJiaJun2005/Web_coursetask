@@ -175,11 +175,16 @@ public class PrivateAttachmentStorage {
     }
 
     private void verifyPrivateDirectory(Path path) throws IOException {
+        if (Files.isSymbolicLink(path) || !Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+            throw new StorageException("Private attachment storage path must be a real directory.");
+        }
         try {
             Set<PosixFilePermission> permissions = Files.getPosixFilePermissions(path, LinkOption.NOFOLLOW_LINKS);
-            if (permissions.stream().anyMatch(permission ->
+            Set<PosixFilePermission> ownerOnly = Set.of(PosixFilePermission.OWNER_READ,
+                PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE);
+            if (!permissions.containsAll(ownerOnly) || permissions.stream().anyMatch(permission ->
                 permission.name().startsWith("GROUP_") || permission.name().startsWith("OTHERS_"))) {
-                throw new StorageException("Private attachment directories must not grant group or other access.");
+                throw new StorageException("Private attachment directories must be owner-only and writable.");
             }
         } catch (UnsupportedOperationException ignored) {
             // Windows and non-POSIX file systems must be secured with operating-system ACLs.
