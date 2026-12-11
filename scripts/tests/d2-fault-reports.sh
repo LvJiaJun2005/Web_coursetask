@@ -93,7 +93,7 @@ check --argjson a1 "$region_a1" 'any(.data[];.id==$a1)'
 
 observed="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # Regional configuration prevents a client from silently falling back to the global taxonomy.
-global_fallback_a=$(jq -nc --argjson g "$global_root_version" --argjson r "$region_a1" --argjson fc "$facility_category" --arg observed "$observed" \
+global_fallback_a=$(jq -nc --argjson g "$global_child_version" --argjson r "$region_a1" --argjson fc "$facility_category" --arg observed "$observed" \
   '{facilityId:null,regionId:$r,facilityCategoryId:$fc,globalCategoryVersionId:$g,regionCategoryVersionId:null,observedAt:$observed,locationText:"A1 test site",description:"Global fallback must be rejected when regional taxonomy exists"}')
 login campus d2-public-CAMPUS_USER "$fixture_password"
 request campus POST /api/fault-reports 409 "$global_fallback_a" "" d23-fallback-denied
@@ -130,7 +130,7 @@ request campus POST /api/fault-reports 404 \
   "" d23-private-facility
 
 # A region without regional taxonomy can use a current global category version.
-global_report_body=$(jq -nc --argjson r "$region_b1" --argjson fc "$facility_category" --argjson gv "$global_root_version" --arg observed "$observed" \
+global_report_body=$(jq -nc --argjson r "$region_b1" --argjson fc "$facility_category" --argjson gv "$global_child_version" --arg observed "$observed" \
   '{facilityId:null,regionId:$r,facilityCategoryId:$fc,globalCategoryVersionId:$gv,regionCategoryVersionId:null,observedAt:$observed,locationText:"B1 west gate",description:"Global fallback is allowed when no regional taxonomy exists"}')
 request campus POST /api/fault-reports 201 "$global_report_body" "" d23-report-global-001
 global_report_id=$(uid)
