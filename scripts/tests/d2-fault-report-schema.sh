@@ -25,6 +25,7 @@ DECLARE
  regional_root_two BIGINT;
  regional_root_two_version BIGINT;
  report_id BIGINT;
+ attachment_id BIGINT;
 BEGIN
  SELECT id INTO actor FROM app.users WHERE username='ci-admin';
  IF actor IS NULL THEN
