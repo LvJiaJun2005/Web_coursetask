@@ -147,6 +147,8 @@ upload_file other.png "$work/images/other.png" 409 d24-attachment-001
 upload_file fake.png "$work/images/fake.png" 422 d24-fake-image-001
 upload_file mismatch.jpg "$work/images/mismatch.jpg" 422 d24-extension-mismatch
 upload_file svg.png "$work/images/svg.png" 422 d24-svg-rejected
+truncate -s $((10*1024*1024+1)) "$work/images/oversized.png"
+upload_file oversized.png "$work/images/oversized.png" 413 d24-oversized-001
 upload_file polyglot.png "$work/images/polyglot.png" 201 d24-polyglot-001
 upload_file other.png "$work/images/other.png" 201 d24-quota-003
 upload_file other.png "$work/images/other.png" 201 d24-quota-004
