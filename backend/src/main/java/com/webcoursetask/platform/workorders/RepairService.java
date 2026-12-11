@@ -184,15 +184,27 @@ public class RepairService {
         String type=upper(body.recordType(),RECORD_TYPES,"record type");
         String content=required(body.content(),4000);
         Long corrects=body.correctsRecordId();
+        Long arrivalEvidenceId=body.arrivalEvidenceAttachmentId();
         String correctionReason=optional(body.correctionReason(),1000);
         Map<String,Object> metadata=new LinkedHashMap<>();
         if("ARRIVAL_CONFIRMED".equals(type)){
             String method=upper(body.arrivalMethod(),Set.of("GPS","MANUAL"),"arrival method");
             metadata.put("arrivalMethod",method);
-            if("MANUAL".equals(method))metadata.put("arrivalExplanation",required(body.arrivalExplanation(),1000));
-            else if(body.arrivalExplanation()!=null&&!body.arrivalExplanation().isBlank())
+            if("MANUAL".equals(method)){
+                metadata.put("arrivalExplanation",required(body.arrivalExplanation(),1000));
+                if(arrivalEvidenceId==null)throw new IllegalArgumentException("Manual arrival confirmation requires a现场照片证据。");
+                Boolean evidence=jdbc.query("""
+                    SELECT EXISTS(SELECT 1 FROM app.work_order_repair_attachments
+                     WHERE id=? AND repair_round_id=? AND uploader_user_id=?
+                       AND evidence_type='ARRIVAL' AND status='AVAILABLE')
+                    """,rs->rs.next()&&rs.getBoolean(1),arrivalEvidenceId,roundId,actor.id());
+                if(!Boolean.TRUE.equals(evidence))throw new RepairBusinessRuleException("Upload an available arrival photo before confirming arrival.");
+                metadata.put("arrivalEvidenceAttachmentId",arrivalEvidenceId);
+            }else if(body.arrivalExplanation()!=null&&!body.arrivalExplanation().isBlank()){
                 metadata.put("arrivalExplanation",optional(body.arrivalExplanation(),1000));
-        }else if(body.arrivalMethod()!=null||body.arrivalExplanation()!=null){
+                if(arrivalEvidenceId!=null)metadata.put("arrivalEvidenceAttachmentId",arrivalEvidenceId);
+            }
+        }else if(body.arrivalMethod()!=null||body.arrivalExplanation()!=null||arrivalEvidenceId!=null){
             throw new IllegalArgumentException("Arrival details are only valid for arrival confirmation records.");
         }
         if("CORRECTION".equals(type)){
@@ -216,6 +228,8 @@ public class RepairService {
         }
         RoundState round=round(roundId,true);
         assertWritableRound(actor,round);
+        if(!"ARRIVAL_CONFIRMED".equals(type)&&!hasClearedSafetyAssessment(roundId))
+            throw new RepairBusinessRuleException("Complete and pass the safety checklist before adding repair work records.");
         if("ARRIVAL_CONFIRMED".equals(type)){
             Boolean alreadyArrived=jdbc.query("""
                 SELECT EXISTS(SELECT 1 FROM app.work_order_repair_records
@@ -226,7 +240,8 @@ public class RepairService {
         if("CORRECTION".equals(type)){
             Boolean originalExists=jdbc.query("""
                 SELECT EXISTS(SELECT 1 FROM app.work_order_repair_records
-                  WHERE id=? AND repair_round_id=? AND record_type<>'CORRECTION')
+                  WHERE id=? AND repair_round_id=?
+                    AND record_type NOT IN ('CORRECTION','TASK_ACCEPTED','STARTED'))
                 """,rs->rs.next()&&rs.getBoolean(1),corrects,roundId);
             if(!Boolean.TRUE.equals(originalExists))
                 throw new RepairBusinessRuleException("The corrected record must be an original entry in this repair round.");
