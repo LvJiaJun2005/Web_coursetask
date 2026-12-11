@@ -5,8 +5,9 @@ CREATE TABLE app.fault_report_attachments (
  report_id BIGINT NOT NULL REFERENCES app.fault_reports(id),
  uploader_user_id BIGINT NOT NULL REFERENCES app.users(id),
  storage_key UUID NOT NULL UNIQUE,
- original_file_name VARCHAR(140) NOT NULL,
+ original_file_name VARCHAR(140) NOT NULL CHECK(original_file_name !~ '[[:cntrl:]]' AND position('/' in original_file_name)=0 AND position(chr(92) in original_file_name)=0),
  media_type VARCHAR(32) NOT NULL CHECK(media_type IN ('image/jpeg','image/png')),
+
  byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 1 AND 10485760),
  sha256 CHAR(64) NOT NULL CHECK(sha256 ~ '^[0-9a-f]{64}$'),
  width INTEGER NOT NULL CHECK(width BETWEEN 1 AND 8000),
@@ -18,7 +19,9 @@ CREATE TABLE app.fault_report_attachments (
  request_digest CHAR(64) NOT NULL CHECK(request_digest ~ '^[0-9a-f]{64}$'),
  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
  UNIQUE(uploader_user_id,idempotency_key),
- CHECK(width::BIGINT*height::BIGINT<=20000000)
+ CHECK(width::BIGINT*height::BIGINT<=20000000),
+ CHECK((media_type='image/png' AND right(lower(original_file_name),4)='.png') OR
+       (media_type='image/jpeg' AND (right(lower(original_file_name),4)='.jpg' OR right(lower(original_file_name),5)='.jpeg')))
 );
 CREATE INDEX ix_fault_report_attachments_history
  ON app.fault_report_attachments(report_id,created_at,id);
@@ -29,7 +32,7 @@ CREATE INDEX ix_fault_report_attachments_uploader
 -- validation is bypassed. Locking the report state serializes concurrent uploads.
 CREATE FUNCTION app.validate_fault_report_attachment_insert() RETURNS trigger
 LANGUAGE plpgsql AS $attachment_insert$
-DECLARE report_owner BIGINT; report_status VARCHAR(32); existing_count INTEGER; existing_bytes BIGINT;
+DECLARE report_owner BIGINT; report_status VARCHAR(32); existing_count INTEGER; existing_bytes BIGINT; recent_count INTEGER;
 BEGIN
  SELECT r.reporter_user_id,s.status INTO report_owner,report_status
  FROM app.fault_reports r JOIN app.fault_report_state s ON s.report_id=r.id
@@ -41,6 +44,13 @@ BEGIN
  FROM app.fault_report_attachments WHERE report_id=NEW.report_id;
  IF existing_count>=5 OR existing_bytes+NEW.byte_size>26214400 THEN
    RAISE EXCEPTION 'Fault report attachment quota exceeded';
+ END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('fault-report-attachment-rate:'||NEW.uploader_user_id::text,0));
+ SELECT count(*) INTO recent_count FROM app.fault_report_attachments
+ WHERE uploader_user_id=NEW.uploader_user_id
+   AND created_at>=CURRENT_TIMESTAMP-interval '1 hour';
+ IF recent_count>=20 THEN
+   RAISE EXCEPTION 'Fault report attachment rate limit exceeded';
  END IF;
  RETURN NEW;
 END $attachment_insert$;
