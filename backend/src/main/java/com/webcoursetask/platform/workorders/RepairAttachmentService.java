@@ -115,6 +115,8 @@ public class RepairAttachmentService {
             ||!"IN_PROGRESS".equals(owner.roundStatus())||!"IN_PROGRESS".equals(owner.workOrderStatus()))
             throw new RepairAttachmentNotFoundException();
         if(!coversRegion(actor.id(),owner.regionId()))throw new RegionAuthorizationService.RegionScopeDeniedException();
+        if("REPAIR_RESULT".equals(attachment.evidenceType())&&!hasClearedSafetyAssessment(roundId))
+            throw new RepairBusinessRuleException("A cleared safety assessment is required before publishing repair-result evidence.");
         String extension=extension(attachment.mediaType());
         boolean created=storage.promote(attachment.storageKey(),extension,attachment.sha256());
         registerAfterCompletion(()->storage.deleteStage(attachment.storageKey()),
@@ -241,6 +243,14 @@ public class RepairAttachmentService {
     private String validKey(String key) {
         if(key==null||!key.matches("[A-Za-z0-9._:-]{8,64}"))throw new IllegalArgumentException("A valid Idempotency-Key is required.");
         return key;
+    }
+    private boolean hasClearedSafetyAssessment(long roundId) {
+        return Boolean.TRUE.equals(jdbc.query("""
+            SELECT EXISTS(SELECT 1 FROM app.work_order_repair_safety_assessments s
+              WHERE s.repair_round_id=? AND s.assessment_status='CLEARED'
+                AND s.assessment_no=(SELECT max(latest.assessment_no)
+                  FROM app.work_order_repair_safety_assessments latest WHERE latest.repair_round_id=?))
+            """,rs->rs.next()&&rs.getBoolean(1),roundId,roundId));
     }
     private String upper(String value) {
         if(value==null)throw new IllegalArgumentException("Evidence type is required.");
