@@ -56,7 +56,7 @@ test('real backend: administrator dispatches a work order and technician refuses
   await expect(technicianPage.getByText('当前没有分配给你的有效派单。')).toBeVisible()
   await technicianPage.getByRole('link',{name:'消息中心',exact:true}).click()
   await expect(technicianPage.getByRole('heading',{name:'消息中心'})).toBeVisible()
-  const technicianNotification=technicianPage.locator('.notification-card').filter({
+  const technicianNotification=technicianPage.locator('.notification-card').filter({hasText:workOrderNo}).filter({
     has:technicianPage.getByRole('heading',{name:'收到新的维修派单'})
   })
   await expect(technicianNotification).toBeVisible()
@@ -65,7 +65,7 @@ test('real backend: administrator dispatches a work order and technician refuses
 
   await adminPage.goto('/admin/notifications')
   await expect(adminPage.getByRole('heading',{name:'消息中心'})).toBeVisible()
-  const adminNotification=adminPage.locator('.notification-card').filter({
+  const adminNotification=adminPage.locator('.notification-card').filter({hasText:workOrderNo}).filter({
     has:adminPage.getByRole('heading',{name:'维修人员拒绝了派单'})
   })
   await expect(adminNotification).toBeVisible()
