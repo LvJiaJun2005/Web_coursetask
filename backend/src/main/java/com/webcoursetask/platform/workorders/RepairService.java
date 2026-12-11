@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,7 +35,9 @@ public class RepairService {
     }
 
     public record AddRecordRequest(String recordType,String content,String arrivalMethod,
-        String arrivalExplanation,Long correctsRecordId,String correctionReason) {}
+        String arrivalExplanation,Long arrivalEvidenceAttachmentId,Long correctsRecordId,String correctionReason) {}
+    public record SafetyCheckAnswer(String itemCode,String outcome,String explanation) {}
+    public record SafetyAssessmentRequest(List<SafetyCheckAnswer> checks) {}
     public record SubmitRequest(String diagnosis,String actionTaken,String resultSummary) {}
     private record OrderState(long id,long regionId,String status,long technicianId,long rowVersion) {}
     private record RoundState(long id,long workOrderId,long regionId,long technicianId,long assignmentId,
