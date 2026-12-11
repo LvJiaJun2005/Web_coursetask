@@ -11,6 +11,8 @@ query <<'SQL' | grep -qx t
 SELECT to_regclass('app.work_order_repair_rounds') IS NOT NULL
  AND to_regclass('app.work_order_repair_records') IS NOT NULL
  AND to_regclass('app.work_order_repair_attachments') IS NOT NULL
+ AND to_regclass('app.work_order_repair_safety_items') IS NOT NULL
+ AND to_regclass('app.work_order_repair_safety_assessments') IS NOT NULL
  AND to_regclass('app.work_order_repair_submissions') IS NOT NULL
  AND EXISTS(SELECT 1 FROM app.permissions WHERE permission_code='TECHNICIAN_REPAIR_EXECUTE')
  AND EXISTS(SELECT 1 FROM app.role_permissions
@@ -40,6 +42,12 @@ SELECT to_regclass('app.work_order_repair_rounds') IS NOT NULL
    WHERE tgrelid='app.work_order_repair_attachments'::regclass
      AND tgname='work_order_repair_attachment_update_guard')
  AND EXISTS(SELECT 1 FROM pg_trigger
+   WHERE tgrelid='app.work_order_repair_safety_assessments'::regclass
+     AND tgname='work_order_repair_safety_assessment_insert_guard')
+ AND EXISTS(SELECT 1 FROM pg_trigger
+   WHERE tgrelid='app.work_order_repair_safety_assessments'::regclass
+     AND tgname='work_order_repair_safety_assessment_update_guard')
+ AND EXISTS(SELECT 1 FROM pg_trigger
    WHERE tgrelid='app.work_order_repair_submissions'::regclass
      AND tgname='work_order_repair_submission_insert_guard')
  AND EXISTS(SELECT 1 FROM pg_trigger
@@ -59,9 +67,16 @@ SELECT has_table_privilege('app_runtime','app.work_order_repair_rounds','SELECT'
  AND NOT has_column_privilege('app_runtime','app.work_order_repair_records','created_at','INSERT')
  AND NOT has_table_privilege('app_runtime','app.work_order_repair_records','UPDATE')
  AND has_table_privilege('app_runtime','app.work_order_repair_attachments','SELECT')
+ AND has_column_privilege('app_runtime','app.work_order_repair_attachments','evidence_type','INSERT')
  AND has_column_privilege('app_runtime','app.work_order_repair_attachments','storage_key','INSERT')
  AND has_column_privilege('app_runtime','app.work_order_repair_attachments','status','UPDATE')
  AND NOT has_column_privilege('app_runtime','app.work_order_repair_attachments','status','INSERT')
+ AND has_table_privilege('app_runtime','app.work_order_repair_safety_items','SELECT')
+ AND has_table_privilege('app_runtime','app.work_order_repair_safety_assessments','SELECT')
+ AND has_column_privilege('app_runtime','app.work_order_repair_safety_assessments','checks','INSERT')
+ AND NOT has_column_privilege('app_runtime','app.work_order_repair_safety_assessments','assessment_status','INSERT')
+ AND NOT has_table_privilege('app_runtime','app.work_order_repair_safety_assessments','UPDATE')
+ AND NOT has_table_privilege('app_runtime','app.work_order_repair_safety_assessments','DELETE')
  AND has_table_privilege('app_runtime','app.work_order_repair_submissions','SELECT')
  AND has_column_privilege('app_runtime','app.work_order_repair_submissions','diagnosis','INSERT')
  AND NOT has_table_privilege('app_runtime','app.work_order_repair_submissions','UPDATE')
