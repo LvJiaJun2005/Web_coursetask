@@ -59,8 +59,8 @@ async function loadRegionContext(region:string){
   if(!leafCategories.value.some(x=>String(x.categoryVersionId)===form.value.categoryVersionId))
     form.value.categoryVersionId=''
 }
-async function loadList(next=page.value){
-  if(busy.value)return
+async function loadList(next=page.value,force=false){
+  if(busy.value&&!force)return
   busy.value=true;error.value='';items.value=[];total.value=0
   try{
     const params=new URLSearchParams({page:String(next),size:'20'})
@@ -116,7 +116,7 @@ async function createReport(){
     createKey='';createSignature=''
     notice.value='故障报告已提交：'+result.data.reportNo
     f.description='';f.componentText='';f.locationText=''
-    await loadList(1);await openDetail(result.data.id)
+    await loadList(1,true);await openDetail(result.data.id)
   }catch(e){error.value=localError(e)}
   finally{busy.value=false}
 }
@@ -167,12 +167,12 @@ async function submitReview(){
   busy.value=true;error.value=''
   try{
     await faultReports.review(d.id,d.rowVersion,body,reviewKey)
-    reviewKey='';reviewSignature='';await openDetail(d.id);await loadList(page.value)
+    reviewKey='';reviewSignature='';await openDetail(d.id);await loadList(page.value,true)
     notice.value='审核状态已更新，历史记录已追加。'
   }catch(e){error.value=localError(e);if(e instanceof ApiError&&[409,428].includes(e.status))await openDetail(d.id)}
   finally{busy.value=false}
 }
-watch(()=>form.value.regionId,(value)=>{if(!isAdmin.value&&value)void loadRegionContext(value)})
+watch(()=>form.value.regionId,(value)=>{if(!isAdmin.value){form.value.facilityId='';if(value)void loadRegionContext(value)}})
 watch(reviewDecision,()=>{if(isAdmin.value&&detail.value)void loadReviewFacilities()})
 onMounted(init)
 </script>
