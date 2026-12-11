@@ -24,16 +24,29 @@ test('real backend: technician records arrival, repair timeline, evidence and su
   await expect(page.locator('.task-card h2')).toBeVisible()
   await expect(page.getByText('第 1 轮维修')).toBeVisible()
 
+  await page.getByLabel('到场现场照片').setInputFiles({
+    name:'arrival-before.png',mimeType:'image/png',buffer:Buffer.from(imageBase64,'base64')
+  })
+  await expect(page.getByRole('status')).toContainText('到场现场照片已安全上传')
   await page.getByLabel('现场说明').fill('真实浏览器联调：维修人员已到达设施现场，完成现场位置和设备外观核对。')
   await page.getByRole('button',{name:'手动确认到场'}).click()
   await expect(page.getByRole('status')).toContainText('已记录手动到场确认')
   await expect(page.locator('.timeline-item').filter({hasText:'到场方式：手动确认'})).toBeVisible()
 
+  await page.getByLabel('作业区域已隔离并设置警示').selectOption('PASS')
+  await page.getByLabel('已按作业要求穿戴个人防护用品').selectOption('PASS')
+  await page.getByLabel('已识别并控制现场主要危险源').selectOption('PASS')
+  const permitCheck=page.locator('.safety-item').filter({hasText:'已核实是否需要特殊作业许可'})
+  await permitCheck.locator('select').selectOption('NOT_APPLICABLE')
+  await permitCheck.locator('textarea').fill('本次维修不涉及特殊作业，无需办理专项许可。')
+  await page.getByRole('button',{name:'提交安全检查'}).click()
+  await expect(page.getByRole('status')).toContainText('安全检查已通过')
+
   await page.getByLabel('记录内容').fill('真实浏览器联调：检查线路连接和设备运行状态，确认故障位置。')
   await page.getByRole('button',{name:'追加记录'}).click()
   await expect(page.getByRole('status')).toContainText('维修过程记录已追加')
 
-  await page.locator('input[type="file"]').setInputFiles({
+  await page.getByLabel('维修后图片').setInputFiles({
     name:'repair-after.png',mimeType:'image/png',buffer:Buffer.from(imageBase64,'base64')
   })
   await expect(page.getByRole('status')).toContainText('维修图片证据已安全上传')
@@ -61,6 +74,8 @@ test('real backend: technician records arrival, repair timeline, evidence and su
   await row.getByRole('button',{name:'查看详情'}).click()
   await expect(adminPage.getByRole('heading',{name:'维修过程与结果'})).toBeVisible()
   await expect(adminPage.getByText('设备恢复正常运行，连续测试通过，现场已清理。')).toBeVisible()
-  await expect(adminPage.getByText('repair-after.png')).toBeVisible()
+  await expect(adminPage.getByText('到场现场照片：arrival-before.png')).toBeVisible()
+  await expect(adminPage.getByText('维修后照片：repair-after.png')).toBeVisible()
+  await expect(adminPage.getByText('作业安全检查：已通过')).toBeVisible()
   await adminContext.close()
 })
