@@ -76,6 +76,7 @@ public class FaultCategoryService {
         String name=CatalogAccess.required(body.name(),120);
         String reason=CatalogAccess.required(body.reason(),1000);
         Long parent=body.parentId();
+        if(parent!=null && parent==0L) parent=null; // Treat the empty-select sentinel as a root category.
         long parentVersion=globalParentVersion(parent);
         Long id;
         if(parent==null){
@@ -144,11 +145,13 @@ public class FaultCategoryService {
         String code=CatalogAccess.code(body.code());
         String name=CatalogAccess.required(body.name(),120);
         String reason=CatalogAccess.required(body.reason(),1000);
-        long parentVersion=regionalParentVersion(regionId,body.parentId());
-        int level=body.parentId()==null?1:regional(regionId,body.parentId()).level()+1;
+        Long parent=body.parentId();
+        if(parent!=null && parent==0L) parent=null; // Treat the empty-select sentinel as a regional root.
+        long parentVersion=regionalParentVersion(regionId,parent);
+        int level=parent==null?1:regional(regionId,parent).level()+1;
         if (level>3) throw new CatalogConflictException();
         Long id;
-        if(body.parentId()==null){
+        if(parent==null){
             id=jdbc.queryForObject("""
                 INSERT INTO app.region_fault_categories(region_id,code,level) VALUES(?,?,1) RETURNING id
                 """,Long.class,regionId,code);
@@ -160,7 +163,7 @@ public class FaultCategoryService {
         }else{
             id=jdbc.queryForObject("""
                 INSERT INTO app.region_fault_categories(region_id,code,level,parent_id) VALUES(?,?,?,?) RETURNING id
-                """,Long.class,regionId,code,level,body.parentId());
+                """,Long.class,regionId,code,level,parent);
             jdbc.update("""
                 INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
                   global_category_version_id,name,status,reason,actor_id)
