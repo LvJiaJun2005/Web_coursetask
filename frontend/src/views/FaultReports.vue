@@ -3,7 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useAuth } from '../auth'
 import { catalog, faultReports, errorMessage, ApiError, type Facility, type RegionEntry, type ReportRegion,
   type FaultCategoryOption, type FaultReportCreate, type FaultReportDetail, type FaultReportStatus, type FaultReportSummary,
-  type FaultReportReview, type FaultReportAttachment } from '../api'
+  type FaultReportReview, type FaultReportAttachment, workOrders,
+  type WorkOrderCandidate, type AcceptanceAssignee } from '../api'
 
 const auth=useAuth()
 const isAdmin=computed(()=>auth.session.roleCode==='BUSINESS_ADMIN')
