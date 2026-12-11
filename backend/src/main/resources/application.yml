@@ -10,9 +10,10 @@ spring:
     enabled: false
   servlet:
     multipart:
-      max-file-size: 2MB
-      max-request-size: 3MB
-      file-size-threshold: 2MB
+      max-file-size: 10MB
+      max-request-size: 11MB
+      file-size-threshold: 0B
+      location: ${MULTIPART_TEMP_DIR:${java.io.tmpdir}}
 server:
   port: ${SERVER_PORT:8080}
   servlet:
@@ -29,3 +30,6 @@ bootstrap:
     username: ${BOOTSTRAP_ADMIN_USERNAME:}
     password: ${BOOTSTRAP_ADMIN_PASSWORD:}
     display-name: ${BOOTSTRAP_ADMIN_DISPLAY_NAME:}
+
+attachments:
+  storage-root: ${ATTACHMENT_STORAGE_ROOT:./var/private-attachments}
