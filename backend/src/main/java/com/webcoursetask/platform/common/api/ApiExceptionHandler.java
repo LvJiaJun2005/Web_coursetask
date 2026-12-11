@@ -88,6 +88,11 @@ public class ApiExceptionHandler {
     public ResponseEntity<Map<String,Object>> workOrderBusinessRule() {
         return response(HttpStatus.UNPROCESSABLE_ENTITY,"BUSINESS_RULE_VIOLATION","The requested report or work order does not satisfy the linking rules.");
     }
+    @ExceptionHandler(com.webcoursetask.platform.notifications.NotificationService.NotificationNotFoundException.class)
+    public ResponseEntity<Map<String,Object>> notificationNotFound() {
+        return response(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND","The requested notification is unavailable.");
+    }
+
     @ExceptionHandler(com.webcoursetask.platform.workorders.DispatchService.DispatchNotFoundException.class)
     public ResponseEntity<Map<String,Object>> dispatchNotFound() {
         return response(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND","The requested dispatch assignment is unavailable.");
