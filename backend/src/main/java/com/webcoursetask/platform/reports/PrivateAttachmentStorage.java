@@ -52,7 +52,7 @@ public class PrivateAttachmentStorage {
             privateFile(target);
         } catch (IOException e) {
             if (target != null) {
-                try { Files.deleteIfExists(target); } catch (IOException ignored) { }
+                try { Files.deleteIfExists(target); } catch (IOException | RuntimeException ignored) { }
             }
             throw new StorageException("The attachment could not be written to private staging storage.", e);
         }
