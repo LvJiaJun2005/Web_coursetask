@@ -56,7 +56,7 @@ snapshot() {
 }
 [[ "$(query -c 'SELECT count(*) FROM app.fault_reports') " == "1 " ]]
 before="$(snapshot)"
-mvn -B -pl backend flyway:migrate
+mvn -B -pl backend flyway:migrate -Dflyway.target=8
 [[ "$(snapshot)" == "$before" ]]
 
 query <<'SQL' | grep -qx t
@@ -97,3 +97,4 @@ ROLLBACK;
 SQL
 
 echo 'D2-4 V7-to-V8 populated upgrade passed: users, grants, regions, facilities, import history, taxonomy and existing report snapshots preserved; private attachment table and append-only runtime privileges verified.'
+D1_SECURITY_CI=1 bash scripts/tests/d3-v9-upgrade.sh

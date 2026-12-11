@@ -166,7 +166,7 @@ export const facilityImports={
 }
 
 
-export type FaultReportStatus = 'PENDING_FACILITY_VERIFICATION'|'PENDING_REVIEW'|'UNDER_REVIEW'|'REJECTED'
+export type FaultReportStatus = 'PENDING_FACILITY_VERIFICATION'|'PENDING_REVIEW'|'UNDER_REVIEW'|'LINKED_TO_WORK_ORDER'|'REJECTED'
 export interface FaultCategoryOption {
   id:number;code:string;level:number;parentId:number|null;categoryVersionId:number;version:number;name:string;
   globalCategoryVersionId?:number;globalCategoryId?:number;globalCategoryCode?:string;globalCategoryName?:string;
@@ -197,6 +197,7 @@ export interface FaultReportDetail extends FaultReportSummary {
   reviews:{id:number;decision:string;oldStatus?:string;newStatus:string;reason?:string;internalNote?:string;
     publicRejectReason?:string|null;beforeValues?:Record<string,unknown>;afterValues?:Record<string,unknown>;
     createdAt:string;actorDisplayName?:string}[];
+  workOrder?:{id:number;workOrderNo:string;status:string;priority:string;createdAt:string}|null;
 }
 export interface FaultReportCreate {
   facilityId:number|null;regionId:number|null;facilityCategoryId:number|null;globalCategoryVersionId:number|null;
@@ -207,6 +208,39 @@ export interface FaultReportReview {
   publicRejectReason?:string|null;verifiedFacilityId?:number|null
 }
 type DataEnvelope<T>={data:T}
+export interface WorkOrderCandidate {
+  workOrderId:number;workOrderNo:string;status:string;priority:'NORMAL'|'HIGH'|'URGENT';
+  createdAt:string;eventDescription:string;facilityNo:string;facilityName:string;linkedReportCount:number;
+  timeDistanceSeconds:number
+}
+export interface WorkOrderPage {
+  items:{id:number;workOrderNo:string;facilityId:number;facilityNo:string;facilityName:string;
+    regionId:number;regionName:string;facilityCategoryId:number;facilityCategoryName:string;
+    faultCategoryId:number;faultCategoryCode:string;faultCategoryName:string;
+    priority:'NORMAL'|'HIGH'|'URGENT';status:string;acceptanceUserId:number;
+    linkedReportCount:number;createdAt:string;updatedAt:string;rowVersion:number}[];
+  total:number;page:number;size:number
+}
+export interface WorkOrderLinkView {
+  linkId:number;reportId:number;reportNo:string;reporterUserId:number;reporterName:string;
+  submittedAt:string;observedAt:string;description:string;reportStatus:FaultReportStatus;
+  reportRowVersion:number;linkType:string;linkStatus:'ACTIVE'|'REVOKED';linkReason:string;
+  linkedAt:string;linkedByName:string;revokedAt:string|null;revokeReason:string|null
+}
+export interface WorkOrderDetail {
+  id:number;workOrderNo:string;facilityId:number;facilityNo:string;facilityName:string;
+  regionId:number;regionName:string;facilityCategoryId:number;facilityCategoryName:string;faultCategoryId:number;
+  faultCategoryCode:string;faultCategoryName:string;globalCategoryVersionId:number;
+  regionCategoryVersionId:number|null;eventDescription:string;priority:'NORMAL'|'HIGH'|'URGENT';
+  status:string;createdBy:number;createdByName:string;technicianUserId:number|null;technicianName:string|null;
+  acceptanceUserId:number;acceptanceName:string;createdAt:string;updatedAt:string;rowVersion:number;
+  reportLinks:WorkOrderLinkView[];
+  priorityHistory:{id:number;oldPriority:string;newPriority:string;reason:string;createdAt:string;actorName:string}[];
+  linkCorrections:{id:number;reportId:number;reportNo:string;sourceWorkOrderId:number;sourceWorkOrderNo:string;
+    targetWorkOrderId:number;targetWorkOrderNo:string;reason:string;createdAt:string;actorName:string}[];
+  events:{id:number;eventCode:string;details:Record<string,unknown>;createdAt:string;actorName:string}[]
+}
+export interface AcceptanceAssignee {id:number;displayName:string}
 export const faultReports={
   regions:()=>request<DataEnvelope<ReportRegion[]>>('/report-options/regions'),
   options:(regionId?:number)=>request<DataEnvelope<FaultCategoryOption[]>>('/fault-categories'+(regionId===undefined?'':'?regionId='+regionId)),
@@ -237,4 +271,18 @@ export const faultReports={
   publishGlobal:(id:number,version:number,body:unknown,key:string)=>request<DataEnvelope<{id:number}>>('/admin/fault-categories/global/'+id+'/versions','POST',body,version,false,key),
   createRegional:(regionId:number,body:unknown,key:string)=>request<DataEnvelope<{id:number}>>('/admin/regions/'+regionId+'/fault-categories','POST',body,undefined,false,key),
   publishRegional:(regionId:number,id:number,version:number,body:unknown,key:string)=>request<DataEnvelope<{id:number}>>('/admin/regions/'+regionId+'/fault-categories/'+id+'/versions','POST',body,version,false,key),
+}
+export const workOrders={
+  candidates:(reportId:number)=>request<DataEnvelope<WorkOrderCandidate[]>>('/fault-reports/'+reportId+'/duplicate-candidates'),
+  acceptors:(regionId:number)=>request<DataEnvelope<AcceptanceAssignee[]>>('/work-order-assignees?regionId='+regionId),
+  list:(params:URLSearchParams)=>request<DataEnvelope<WorkOrderPage>>('/work-orders?'+params.toString()),
+  detail:(id:number)=>request<DataEnvelope<WorkOrderDetail>>('/work-orders/'+id),
+  create:(body:{reportId:number;priority:string;acceptanceUserId:number;reason:string;reviewedCandidateIds:number[]},version:number,key:string)=>
+    request<DataEnvelope<WorkOrderDetail>>('/work-orders','POST',body,version,false,key),
+  linkExisting:(workOrderId:number,body:{reportId:number;reason:string},version:number,key:string)=>
+    request<DataEnvelope<{id:number;workOrderId:number;reportId:number}>>('/work-orders/'+workOrderId+'/report-links','POST',body,version,false,key),
+  correctLink:(linkId:number,body:{targetWorkOrderId:number;reason:string},version:number,key:string)=>
+    request<DataEnvelope<{id:number;reportId:number;sourceWorkOrderId:number;targetWorkOrderId:number}>>('/work-order-report-links/'+linkId+'/corrections','POST',body,version,false,key),
+  changePriority:(id:number,body:{newPriority:string;reason:string},version:number,key:string)=>
+    request<DataEnvelope<{id:number;workOrderId:number;oldPriority:string;newPriority:string;rowVersion:number}>>('/work-orders/'+id+'/priority-changes','POST',body,version,false,key),
 }

@@ -33,6 +33,7 @@ async function signOut() {
         <RouterLink to="/admin/facilities/imports">批量导入</RouterLink>
         <RouterLink to="/admin/fault-categories">故障分类</RouterLink>
         <RouterLink to="/admin/fault-reports">故障报告</RouterLink>
+        <RouterLink to="/admin/work-orders">工单管理</RouterLink>
       </template>
       <RouterLink :to="auth.session.roleCode==='CAMPUS_USER'?'/user/facilities':homes[auth.session.roleCode]+'/public-facilities'">公开设施</RouterLink>
       <RouterLink v-if="auth.session.roleCode==='CAMPUS_USER'" to="/user/reports">故障上报</RouterLink>

@@ -266,3 +266,4 @@ export D2_REPORT_CATEGORY_VERSION_ID="$regional_leaf_version"
 export D2_REPORT_BROWSER_DESCRIPTION="D2-3 browser report fixture $(date -u +%s)"
 cd frontend
 npx playwright test tests/fault-reports.integration.spec.ts
+D3_WORK_ORDERS_CI=1 bash ../scripts/tests/d3-work-orders.sh

@@ -3,7 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useAuth } from '../auth'
 import { catalog, faultReports, errorMessage, ApiError, type Facility, type RegionEntry, type ReportRegion,
   type FaultCategoryOption, type FaultReportCreate, type FaultReportDetail, type FaultReportStatus, type FaultReportSummary,
-  type FaultReportReview, type FaultReportAttachment } from '../api'
+  type FaultReportReview, type FaultReportAttachment, workOrders,
+  type WorkOrderCandidate, type AcceptanceAssignee } from '../api'
 
 const auth=useAuth()
 const isAdmin=computed(()=>auth.session.roleCode==='BUSINESS_ADMIN')
@@ -23,11 +24,21 @@ const reviewReason=ref(''),internalNote=ref(''),publicRejectReason=ref(''),verif
 const reviewFacilities=ref<Facility[]>([])
 const attachments=ref<FaultReportAttachment[]>([])
 const attachmentFile=ref<File|null>(null)
+const duplicateCandidates=ref<WorkOrderCandidate[]>([])
+const acceptanceUsers=ref<AcceptanceAssignee[]>([])
+const selectedExistingWorkOrder=ref('')
+const linkReason=ref('')
+const createOrderPriority=ref('NORMAL')
+const createAcceptanceUserId=ref('')
+const createOrderReason=ref('')
+const candidateLoading=ref(false)
+let createOrderKey='',createOrderSignature='',linkOrderKey='',linkOrderSignature=''
 let attachmentKey='',attachmentSignature=''
 let createKey='',createSignature='',supplementKey='',supplementSignature='',reviewKey='',reviewSignature='',contextToken=0
 
 const statusText:Record<FaultReportStatus,string>={
-  PENDING_FACILITY_VERIFICATION:'待核实设施',PENDING_REVIEW:'待审核',UNDER_REVIEW:'审核中',REJECTED:'已驳回'
+  PENDING_FACILITY_VERIFICATION:'待核实设施',PENDING_REVIEW:'待审核',UNDER_REVIEW:'审核中',
+  LINKED_TO_WORK_ORDER:'已关联工单',REJECTED:'已驳回'
 }
 const isRegionalTaxonomy=computed(()=>categoryOptions.value.some(x=>x.globalCategoryVersionId!==undefined))
 const leafCategories=computed(()=>{
@@ -39,7 +50,8 @@ const reviewChoices=computed(()=>{
   if(!detail.value||detail.value.status==='REJECTED')return []
   if(detail.value.status==='PENDING_FACILITY_VERIFICATION')return ['VERIFY_FACILITY','REJECT'] as const
   if(detail.value.status==='PENDING_REVIEW')return ['BEGIN_REVIEW','REJECT'] as const
-  return ['REJECT'] as const
+  if(detail.value.status==='UNDER_REVIEW')return ['REJECT'] as const
+  return []
 })
 function localError(e:unknown){return e instanceof Error&&!(e instanceof ApiError)&&!(e instanceof TypeError)?e.message:errorMessage(e)}
 function date(value:string|null|undefined){return value?new Date(value).toLocaleString():'—'}
@@ -125,13 +137,26 @@ async function createReport(){
 }
 async function openDetail(id:number){
   error.value='';detail.value=null;attachments.value=[];attachmentFile.value=null
+  duplicateCandidates.value=[];acceptanceUsers.value=[];selectedExistingWorkOrder.value=''
+  linkReason.value='';createOrderReason.value='';createOrderPriority.value='NORMAL';createAcceptanceUserId.value=''
   try{
     const [result,files]=await Promise.all([faultReports.detail(id),faultReports.attachments(id)])
     detail.value=result.data;attachments.value=files.data
     reviewDecision.value=detail.value.status==='PENDING_FACILITY_VERIFICATION'?'VERIFY_FACILITY':detail.value.status==='UNDER_REVIEW'?'REJECT':'BEGIN_REVIEW'
     reviewReason.value='';internalNote.value='';publicRejectReason.value='';verifiedFacilityId.value=''
     reviewFacilities.value=[];reviewKey='';reviewSignature=''
-  }catch(e){error.value=localError(e)}
+    if(isAdmin.value&&detail.value.status==='UNDER_REVIEW'){
+      candidateLoading.value=true
+      const regionId=detail.value.verifiedRegionId||detail.value.originalRegionId
+      const [candidateResult,assigneeResult]=await Promise.all([
+        workOrders.candidates(id),workOrders.acceptors(regionId)
+      ])
+      duplicateCandidates.value=candidateResult.data
+      acceptanceUsers.value=assigneeResult.data
+      if(acceptanceUsers.value.length)createAcceptanceUserId.value=String(acceptanceUsers.value[0].id)
+      candidateLoading.value=false
+    }
+  }catch(e){candidateLoading.value=false;error.value=localError(e)}
 }
 async function addSupplement(){
   if(!detail.value||busy.value)return
@@ -192,6 +217,42 @@ async function downloadAttachment(file:FaultReportAttachment){
     window.setTimeout(()=>URL.revokeObjectURL(url),1000)
   }catch(e){error.value=localError(e)}
 }
+async function createWorkOrderFromReport(){
+  if(!detail.value||busy.value||!isAdmin.value)return
+  if(!createAcceptanceUserId.value){error.value='请选择当前验收责任人。';return}
+  if(!createOrderReason.value.trim()){error.value='请填写创建工单的判断依据。';return}
+  const body={
+    reportId:detail.value.id,priority:createOrderPriority.value,
+    acceptanceUserId:Number(createAcceptanceUserId.value),reason:createOrderReason.value.trim(),
+    reviewedCandidateIds:duplicateCandidates.value.map(x=>x.workOrderId).sort((a,b)=>a-b)
+  }
+  const signature=JSON.stringify({version:detail.value.rowVersion,body})
+  if(signature!==createOrderSignature){createOrderSignature=signature;createOrderKey=crypto.randomUUID()}
+  busy.value=true;error.value='';notice.value=''
+  try{
+    const result=await workOrders.create(body,detail.value.rowVersion,createOrderKey)
+    createOrderKey='';createOrderSignature=''
+    notice.value='已创建工单：'+result.data.workOrderNo+'，原始报告已在同一事务中关联。'
+    await openDetail(detail.value.id);await loadList(page.value,true)
+  }catch(e){error.value=localError(e);if(e instanceof ApiError&&[409,428].includes(e.status))await openDetail(detail.value.id)}
+  finally{busy.value=false}
+}
+async function linkReportToExisting(){
+  if(!detail.value||busy.value||!selectedExistingWorkOrder.value)return
+  if(!linkReason.value.trim()){error.value='请填写关联已有工单的原因。';return}
+  const body={reportId:detail.value.id,reason:linkReason.value.trim()}
+  const signature=JSON.stringify({workOrderId:selectedExistingWorkOrder.value,version:detail.value.rowVersion,body})
+  if(signature!==linkOrderSignature){linkOrderSignature=signature;linkOrderKey=crypto.randomUUID()}
+  busy.value=true;error.value='';notice.value=''
+  try{
+    await workOrders.linkExisting(Number(selectedExistingWorkOrder.value),body,detail.value.rowVersion,linkOrderKey)
+    linkOrderKey='';linkOrderSignature=''
+    notice.value='报告已关联至现有工单，关联记录已追加。'
+    await openDetail(detail.value.id);await loadList(page.value,true)
+  }catch(e){error.value=localError(e);if(e instanceof ApiError&&[409,428].includes(e.status))await openDetail(detail.value.id)}
+  finally{busy.value=false}
+}
+
 async function submitReview(){
   if(!detail.value||busy.value)return
   const d=detail.value
@@ -301,7 +362,7 @@ onMounted(init)
         <button :disabled="busy||!attachmentFile||attachments.length>=5">上传图片</button>
       </form>
     </section>
-    <section v-if="!isAdmin&&detail.status!=='REJECTED'" class="editor-inner">
+    <section v-if="!isAdmin&&['PENDING_FACILITY_VERIFICATION','PENDING_REVIEW','UNDER_REVIEW'].includes(detail.status)" class="editor-inner">
       <h3>追加补充说明</h3><form @submit.prevent="addSupplement"><label>补充内容<textarea v-model="supplementText" maxlength="2000" required></textarea></label>
         <button :disabled="busy||!supplementText.trim()">追加说明</button></form>
     </section>
@@ -315,6 +376,44 @@ onMounted(init)
         <label v-if="reviewDecision==='REJECT'">面向上报人的驳回原因<textarea v-model="publicRejectReason" required maxlength="1000"></textarea></label>
         <p class="muted">提交时使用报告版本 {{detail.rowVersion}}。若其他管理员已更新，服务器将拒绝旧版本并要求刷新。</p>
         <button :disabled="busy">提交审核操作</button>
+      </form>
+    </section>
+    <section v-if="detail.workOrder" class="editor-inner">
+      <h3>关联工单进度</h3>
+      <p><strong>{{detail.workOrder.workOrderNo}}</strong> · {{detail.workOrder.status}} · 优先级：{{detail.workOrder.priority==='NORMAL'?'普通':detail.workOrder.priority==='HIGH'?'较高':'紧急'}}</p>
+      <p class="muted">工单创建时间：{{date(detail.workOrder.createdAt)}}。原始报告及附件继续保留。</p>
+      <RouterLink to="/admin/work-orders" v-if="isAdmin">打开工单管理</RouterLink>
+    </section>
+    <section v-if="isAdmin&&detail.status==='UNDER_REVIEW'" class="editor-inner">
+      <h3>重复故障候选与工单决策</h3>
+      <p class="muted">仅按同一设施、同一上报区域快照、同一设施类型快照、同一稳定故障类别和活动工单状态筛选。候选仅供人工判断，不会自动合并；同一设施的不同部件故障仍可创建独立工单。</p>
+      <p v-if="candidateLoading" role="status">正在核对活动工单与验收人员…</p>
+      <div class="table-wrap"><table><thead><tr><th>候选工单</th><th>当前状态</th><th>优先级</th><th>创建时间</th><th>关联报告数</th><th>事件描述</th></tr></thead>
+        <tbody><tr v-for="candidate in duplicateCandidates" :key="candidate.workOrderId">
+          <td><strong>{{candidate.workOrderNo}}</strong><br><small>{{candidate.facilityNo}} · {{candidate.facilityName}}</small></td>
+          <td>{{candidate.status}}</td><td>{{candidate.priority==='NORMAL'?'普通':candidate.priority==='HIGH'?'较高':'紧急'}}</td>
+          <td>{{date(candidate.createdAt)}}</td><td>{{candidate.linkedReportCount}}</td><td>{{candidate.eventDescription}}</td>
+        </tr><tr v-if="!candidateLoading&&!duplicateCandidates.length"><td colspan="6">没有符合核心条件的活动候选工单。</td></tr></tbody></table></div>
+      <form @submit.prevent="linkReportToExisting">
+        <h4>关联至已有工单</h4>
+        <label>目标活动工单<select v-model="selectedExistingWorkOrder" required>
+          <option value="">请选择经人工判断的同一故障事件</option>
+          <option v-for="candidate in duplicateCandidates" :key="candidate.workOrderId" :value="String(candidate.workOrderId)">{{candidate.workOrderNo}} · {{candidate.eventDescription}}</option>
+        </select></label>
+        <label>关联原因<textarea v-model="linkReason" required maxlength="1000" placeholder="说明为什么确认属于同一现实故障事件。"></textarea></label>
+        <button :disabled="busy||candidateLoading||!selectedExistingWorkOrder">确认关联已有工单</button>
+      </form>
+      <hr>
+      <form @submit.prevent="createWorkOrderFromReport">
+        <h4>确认属于独立故障并创建新工单</h4>
+        <label>工单优先级<select v-model="createOrderPriority"><option value="NORMAL">普通</option><option value="HIGH">较高</option><option value="URGENT">紧急</option></select></label>
+        <label>当前验收责任人<select v-model="createAcceptanceUserId" required>
+          <option value="">请选择当前区域内有效验收人员</option>
+          <option v-for="assignee in acceptanceUsers" :key="assignee.id" :value="String(assignee.id)">{{assignee.displayName}} · #{{assignee.id}}</option>
+        </select></label>
+        <label>创建依据<textarea v-model="createOrderReason" required maxlength="1000" placeholder="如存在候选，请说明为什么属于独立故障而不是同一事件。"></textarea></label>
+        <p class="muted">提交时将把当前看到的候选工单编号一并交给服务器复核。若候选在提交期间发生变化，服务器会拒绝旧决策并要求刷新。</p>
+        <button :disabled="busy||candidateLoading||!acceptanceUsers.length">确认并创建工单</button>
       </form>
     </section>
     <h3>补充记录</h3><ul class="report-timeline"><li v-for="s in detail.supplements" :key="s.id"><time>{{date(s.createdAt)}}</time><p>{{s.content}}</p><small v-if="isAdmin">{{s.actorDisplayName}}</small></li><li v-if="!detail.supplements.length">暂无补充记录</li></ul>

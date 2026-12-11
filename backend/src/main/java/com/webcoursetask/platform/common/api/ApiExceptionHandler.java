@@ -75,6 +75,19 @@ public class ApiExceptionHandler {
     public ResponseEntity<Map<String,Object>> catalogPrecondition() {
         return response(HttpStatus.PRECONDITION_REQUIRED,"PRECONDITION_REQUIRED","If-Match is required.");
     }
+
+    @ExceptionHandler(com.webcoursetask.platform.workorders.WorkOrderService.WorkOrderNotFoundException.class)
+    public ResponseEntity<Map<String,Object>> workOrderNotFound() {
+        return response(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND","The requested work order or report is unavailable.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.workorders.WorkOrderService.WorkOrderPreconditionException.class)
+    public ResponseEntity<Map<String,Object>> workOrderPrecondition() {
+        return response(HttpStatus.PRECONDITION_REQUIRED,"PRECONDITION_REQUIRED","If-Match is required.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.workorders.WorkOrderService.WorkOrderBusinessRuleException.class)
+    public ResponseEntity<Map<String,Object>> workOrderBusinessRule() {
+        return response(HttpStatus.UNPROCESSABLE_ENTITY,"BUSINESS_RULE_VIOLATION","The requested report or work order does not satisfy the linking rules.");
+    }
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String,Object>> invalidJson() {
         return response(HttpStatus.BAD_REQUEST,"VALIDATION_FAILED","Invalid request body.");
