@@ -19,18 +19,21 @@ const error=ref(''),notice=ref('')
 const recordForm=ref({recordType:'INSPECTION',content:'',correctsRecordId:'',correctionReason:''})
 const arrivalExplanation=ref('')
 const submission=ref({diagnosis:'',actionTaken:'',resultSummary:''})
-const pendingIdempotency=ref<Record<string,{fingerprint:string;key:string}>>({})
+const pendingIdempotency=ref<Record<string,string>>({})
+function commandSlot(scope:string,payload:unknown){
+  return `${scope}:${JSON.stringify(payload)}`
+}
 function commandKey(scope:string,payload:unknown){
-  const fingerprint=JSON.stringify(payload)
-  const previous=pendingIdempotency.value[scope]
-  if(previous?.fingerprint===fingerprint)return previous.key
+  const slot=commandSlot(scope,payload)
+  const previous=pendingIdempotency.value[slot]
+  if(previous)return previous
   const key=crypto.randomUUID()
-  pendingIdempotency.value={...pendingIdempotency.value,[scope]:{fingerprint,key}}
+  pendingIdempotency.value={...pendingIdempotency.value,[slot]:key}
   return key
 }
-function clearCommandKey(scope:string){
+function clearCommandKey(scope:string,payload:unknown){
   const next={...pendingIdempotency.value}
-  delete next[scope]
+  delete next[commandSlot(scope,payload)]
   pendingIdempotency.value=next
 }
 const currentTask=computed<TechnicianRepairTask|TechnicianAssignment|undefined>(()=>
@@ -95,11 +98,12 @@ async function loadSelected(){
 async function startRepair(){
   if(saving.value||!currentTask.value||!('assignmentId' in currentTask.value))return
   const scope=`repair-start:${currentTask.value.workOrderId}`
-  const key=commandKey(scope,[currentTask.value.workOrderId,currentTask.value.workOrderRowVersion])
+  const payload=[currentTask.value.workOrderId,currentTask.value.workOrderRowVersion]
+  const key=commandKey(scope,payload)
   saving.value=true;error.value='';notice.value=''
   try{
     await repairs.start(currentTask.value.workOrderId,currentTask.value.workOrderRowVersion,key)
-    clearCommandKey(scope)
+    clearCommandKey(scope,payload)
     notice.value='已开始维修，系统已建立维修轮次。'
     await load()
   }catch(e){error.value=localError(e)}
@@ -117,11 +121,12 @@ async function confirmArrival(){
     arrivalEvidenceAttachmentId:arrivalAttachments.value[0].id
   }
   const scope=`repair-record:${currentRound.value.id}`
-  const key=commandKey(scope,[currentRound.value.id,body])
+  const payload=[currentRound.value.id,body]
+  const key=commandKey(scope,payload)
   saving.value=true;error.value='';notice.value=''
   try{
     await repairs.addRecord(currentRound.value.id,body,key)
-    clearCommandKey(scope)
+    clearCommandKey(scope,payload)
     arrivalExplanation.value=''
     await loadSelected();notice.value='已记录手动到场确认及现场照片。'
   }catch(e){error.value=localError(e)}
@@ -142,11 +147,12 @@ async function submitSafetyAssessment(){
     checks.push({itemCode:item.itemCode,outcome:answer.outcome,explanation:answer.explanation.trim()||undefined})
   }
   const scope=`repair-safety:${currentRound.value.id}`
-  const key=commandKey(scope,[currentRound.value.id,checks])
+  const payload=[currentRound.value.id,checks]
+  const key=commandKey(scope,payload)
   saving.value=true;error.value='';notice.value=''
   try{
     const result=await repairs.submitSafety(currentRound.value.id,checks,key)
-    clearCommandKey(scope)
+    clearCommandKey(scope,payload)
     latestSafetyAssessment.value=result.data
     notice.value=result.data.assessmentStatus==='CLEARED'
       ?'安全检查已通过，可以继续维修。'
@@ -174,7 +180,7 @@ async function addTimelineRecord(){
   saving.value=true;error.value='';notice.value=''
   try{
     await repairs.addRecord(currentRound.value.id,body,key)
-    clearCommandKey(scope)
+    clearCommandKey(scope,payload)
     recordForm.value={...recordForm.value,content:'',correctionReason:''}
     await loadSelected();notice.value='维修过程记录已追加，原有记录不会被覆盖。'
   }catch(e){error.value=localError(e)}
@@ -210,11 +216,12 @@ async function submitRepair(){
     resultSummary:submission.value.resultSummary.trim()
   }
   const scope=`repair-submit:${currentRound.value.id}`
-  const key=commandKey(scope,[currentRound.value.id,currentRound.value.rowVersion,body])
+  const payload=[currentRound.value.id,currentRound.value.rowVersion,body]
+  const key=commandKey(scope,payload)
   saving.value=true;error.value='';notice.value=''
   try{
     await repairs.submit(currentRound.value.id,currentRound.value.rowVersion,body,key)
-    clearCommandKey(scope)
+    clearCommandKey(scope,payload)
     notice.value='维修结果已提交，工单已进入待验收状态。'
     await load()
   }catch(e){error.value=localError(e)}
