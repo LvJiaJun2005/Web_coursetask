@@ -23,6 +23,10 @@ public class NotificationService {
 
     public void notifyUser(long recipientId, String code, String title, String message,
         String resourceType, long resourceId, String deduplicationKey) {
+        Boolean active = jdbc.query("""
+            SELECT EXISTS(SELECT 1 FROM app.users WHERE id=? AND status='ACTIVE')
+            """, rs -> rs.next() && rs.getBoolean(1), recipientId);
+        if (!Boolean.TRUE.equals(active)) return;
         jdbc.update("""
             INSERT INTO app.user_notifications(
               recipient_user_id,category_code,notification_code,title,message,
@@ -77,12 +81,12 @@ public class NotificationService {
     @Transactional(readOnly = true)
     public Map<String, Object> list(AppUserPrincipal actor, boolean unreadOnly, int page, int size) {
         authorizeReader(actor);
-        if (page < 1 || size < 1 || size > 100) throw new IllegalArgumentException("Invalid notification page.");
+        if (page < 1 || page > 1000000 || size < 1 || size > 100) throw new IllegalArgumentException("Invalid notification page.");
         int offset = (page - 1) * size;
         List<Map<String, Object>> items = jdbc.query("""
             SELECT id,category_code,notification_code,title,message,resource_type,resource_id,created_at,read_at
             FROM app.user_notifications
-            WHERE recipient_user_id=? AND (?=false OR read_at IS NULL)
+            WHERE recipient_user_id=? AND (?::boolean=false OR read_at IS NULL)
             ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?
             """, (rs, row) -> {
                 Map<String, Object> item = new LinkedHashMap<>();
