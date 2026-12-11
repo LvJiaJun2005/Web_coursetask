@@ -122,6 +122,29 @@ BEGIN
    RAISE EXCEPTION 'D2-3 append-only runtime privileges are not enforced';
  END IF;
 
+ IF NOT has_table_privilege('app_runtime','app.fault_report_attachments','SELECT')
+    OR NOT has_table_privilege('app_runtime','app.fault_report_attachments','INSERT')
+    OR has_table_privilege('app_runtime','app.fault_report_attachments','DELETE')
+    OR has_column_privilege('app_runtime','app.fault_report_attachments','original_file_name','UPDATE')
+    OR NOT has_column_privilege('app_runtime','app.fault_report_attachments','status','UPDATE') THEN
+   RAISE EXCEPTION 'D2-4 attachment metadata privileges are not restricted to one-way publication';
+ END IF;
+
+ DECLARE_attachment_test: BEGIN
+   INSERT INTO app.fault_report_attachments(report_id,uploader_user_id,storage_key,original_file_name,
+     media_type,byte_size,sha256,width,height,status,idempotency_key,request_digest)
+   VALUES(report_id,actor,gen_random_uuid(),'schema-evidence.png','image/png',64,repeat('d',64),1,1,
+     'PENDING_STORAGE','d24-schema-attach-01',repeat('e',64))
+   RETURNING id INTO attachment_id;
+   UPDATE app.fault_report_attachments SET status='AVAILABLE' WHERE id=attachment_id;
+   BEGIN
+     UPDATE app.fault_report_attachments SET original_file_name='rewritten.png' WHERE id=attachment_id;
+     RAISE EXCEPTION 'Attachment metadata rewrite was accepted';
+   EXCEPTION WHEN OTHERS THEN
+     IF SQLERRM='Attachment metadata rewrite was accepted' THEN RAISE; END IF;
+   END;
+ END DECLARE_attachment_test;
+
  BEGIN
    INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
      global_category_version_id,name,status,reason,actor_id)
@@ -142,4 +165,4 @@ BEGIN
 END $$;
 ROLLBACK;
 SQL
-echo "D2-3 schema assertions passed: global and regional version chains, shared global mappings, report snapshots and append-only privileges."
+echo "D2-3/D2-4 schema assertions passed: taxonomy/report invariants, private attachment metadata, one-way publication and append-only privileges."
