@@ -248,7 +248,7 @@ public class WorkOrderService {
         if (report.rowVersion() != expected) throw new CatalogAccess.CatalogConflictException();
         requireAcceptor(body.acceptanceUserId(), report.regionId());
 
-        lockCandidateScope(report.facilityId(), reportFaultCategory(report.globalVersionId()));
+        lockCandidateScope(report.facilityId(), report.regionId(), reportFaultCategory(report.globalVersionId()));
         List<Long> currentCandidates = candidateIds(report);
         if (!currentCandidates.equals(canonicalIds(body.reviewedCandidateIds())))
             throw new CatalogAccess.CatalogConflictException();
@@ -476,10 +476,10 @@ public class WorkOrderService {
               (SELECT count(*) FROM app.work_order_report_links l WHERE l.work_order_id=w.id AND l.status='ACTIVE') AS "linkedReportCount",
               ABS(EXTRACT(EPOCH FROM (w.created_at-?))) AS "timeDistanceSeconds"
             FROM app.work_orders w JOIN app.facilities f ON f.id=w.facility_id
-            WHERE w.facility_id=? AND w.fault_category_id=?
+            WHERE w.facility_id=? AND w.region_id_snapshot=? AND w.fault_category_id=?
               AND w.status IN ('PENDING_DISPATCH','DISPATCHED','IN_PROGRESS','PENDING_ACCEPTANCE','REWORKING')
             ORDER BY ABS(EXTRACT(EPOCH FROM (w.created_at-?))),w.created_at DESC,w.id DESC
-            """, Timestamp.from(report.observedAt()), report.facilityId(), categoryId,
+            """, Timestamp.from(report.observedAt()), report.facilityId(), report.regionId(), categoryId,
             Timestamp.from(report.observedAt()));
     }
 
@@ -494,9 +494,9 @@ public class WorkOrderService {
         }, scope);
     }
 
-    private void lockCandidateScope(long facilityId, long faultCategoryId) {
+    private void lockCandidateScope(long facilityId, long regionId, long faultCategoryId) {
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", rs -> null,
-            "work-order-candidate:" + facilityId + ":" + faultCategoryId);
+            "work-order-candidate:" + facilityId + ":" + regionId + ":" + faultCategoryId);
     }
 
     private long reportFaultCategory(long globalVersionId) {
