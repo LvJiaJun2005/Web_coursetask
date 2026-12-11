@@ -328,7 +328,8 @@ public class RepairService {
             ORDER BY created_at,id
             """,(rs,row)->{
                 Map<String,Object> item=new LinkedHashMap<>();
-                item.put("id",rs.getLong("id"));item.put("recordType",rs.getString("recordType"));
+                item.put("id",rs.getLong("id"));item.put("workOrderId",rs.getLong("workOrderId"));
+                item.put("repairRoundId",rs.getLong("repairRoundId"));item.put("recordType",rs.getString("recordType"));
                 item.put("content",rs.getString("content"));item.put("metadata",parseObject(rs.getString("metadata")));
                 long corrects=rs.getLong("correctsRecordId");item.put("correctsRecordId",rs.wasNull()?null:corrects);
                 item.put("correctionReason",rs.getString("correctionReason"));item.put("actorId",rs.getLong("actorId"));
