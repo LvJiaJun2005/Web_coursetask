@@ -145,6 +145,13 @@ jobs:
           source .env
           set +a
           D4_QUALIFICATIONS_CI=1 bash scripts/tests/d4-qualification-schema.sh
+      - name: Verify D4-3 repair schema invariants
+        shell: bash
+        run: |
+          set -a
+          source .env
+          set +a
+          D4_REPAIR_CI=1 bash scripts/tests/d4-repair-schema.sh
       - name: Verify Spring Boot authentication and session lifecycle
         shell: bash
         run: |
