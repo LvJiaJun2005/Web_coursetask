@@ -240,7 +240,7 @@ technician_download=$(curl -sS --max-time 30 -b "$work/technician.cookies" -o "$
 request technician POST /api/fault-reports 403 "$report_body" "" d23-technician-create
 request technician POST "/api/fault-reports/$report_id/reviews" 403 '{"decision":"REJECT","reason":"not allowed","publicRejectReason":"not allowed"}' 3 d23-technician-review
 
-printf 'D2-3 report integration: %s HTTP status checks passed; category versioning, mapping, idempotency, private reports, scoped admin review and public/internal DTO projection verified.\n' "$count"
+printf 'D2-3/D2-4 integration: %s HTTP status checks passed; category versioning, mapping, idempotency, private reports, scoped admin review and public/internal DTO projection verified.\n' "$count"
 
 # Real browser-to-backend flow against the same ephemeral PostGIS + Spring Boot instance.
 export D2_REPORT_USER=d2-public-CAMPUS_USER
