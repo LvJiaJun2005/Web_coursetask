@@ -7,13 +7,15 @@ async function login(page: import('@playwright/test').Page, username: string, pa
   await page.getByRole('button', { name: '登录', exact: true }).click()
 }
 
-test('real backend: technician records arrival, repair timeline, evidence and submits result in browser', async ({ page }) => {
+test('real backend: technician records arrival, repair timeline, evidence and submits result in browser', async ({ page,browser }) => {
+  const adminUsername=process.env.BOOTSTRAP_ADMIN_USERNAME
+  const adminPassword=process.env.BOOTSTRAP_ADMIN_PASSWORD
   const username=process.env.D4_REPAIR_TECHNICIAN_USERNAME
   const password=process.env.D4_REPAIR_TECHNICIAN_PASSWORD
   const workOrderId=process.env.D4_REPAIR_BROWSER_WORK_ORDER_ID
   const imageBase64=process.env.D4_REPAIR_EVIDENCE_BASE64
-  if(!username||!password||!workOrderId||!imageBase64)
-    throw new Error('D4 repair browser test requires a technician, work order and image fixture.')
+  if(!adminUsername||!adminPassword||!username||!password||!workOrderId||!imageBase64)
+    throw new Error('D4 repair browser test requires administrator, technician, work order and image fixtures.')
 
   await login(page,username,password)
   await expect(page).toHaveURL(/\\/technician$/)
@@ -44,4 +46,21 @@ test('real backend: technician records arrival, repair timeline, evidence and su
   await expect(page.getByRole('status')).toContainText('维修结果已提交')
   await expect(page.getByText('待验收',{exact:true})).toBeVisible()
   await expect(page.getByText('设备恢复正常运行，连续测试通过，现场已清理。')).toBeVisible()
+
+  const workOrderNo=(await page.locator('.task-card h2').textContent())?.trim()
+  if(!workOrderNo)throw new Error('The repair work order number is missing from the technician workspace.')
+  const adminContext=await browser.newContext()
+  const adminPage=await adminContext.newPage()
+  await login(adminPage,adminUsername,adminPassword)
+  await expect(adminPage).toHaveURL(/\\/admin$/)
+  await adminPage.goto('/admin/work-orders')
+  await adminPage.getByLabel('工单编号 / 设施编号 / 描述').fill(workOrderNo)
+  await adminPage.getByRole('button',{name:'查询'}).click()
+  const row=adminPage.getByRole('row').filter({hasText:workOrderNo})
+  await expect(row).toBeVisible()
+  await row.getByRole('button',{name:'查看详情'}).click()
+  await expect(adminPage.getByRole('heading',{name:'维修过程与结果'})).toBeVisible()
+  await expect(adminPage.getByText('设备恢复正常运行，连续测试通过，现场已清理。')).toBeVisible()
+  await expect(adminPage.getByText('repair-after.png')).toBeVisible()
+  await adminContext.close()
 })
