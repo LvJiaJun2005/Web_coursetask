@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify a populated V12 database upgrades through V14 without changing D0-D4-2 business history.
+# Verify a populated V12 database upgrades to V13 without rewriting business or qualification history.
 set -Eeuo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${D1_SECURITY_CI:-}" == 1 ]]
 cd "$(dirname "$0")/../.."
@@ -31,7 +31,7 @@ snapshot() {
   query -c "SELECT md5(string_agg(row_to_json(e)::text,'|' ORDER BY id)) FROM app.work_order_events e"
 }
 before="$(snapshot)"
-mvn -B -pl backend flyway:migrate -Dflyway.target=14
+mvn -B -pl backend flyway:migrate -Dflyway.target=13
 [[ "$(snapshot)" == "$before" ]]
 
 query <<'SQL' | grep -qx t
@@ -39,16 +39,9 @@ SELECT to_regclass('app.work_order_repair_rounds') IS NOT NULL
  AND to_regclass('app.work_order_repair_records') IS NOT NULL
  AND to_regclass('app.work_order_repair_attachments') IS NOT NULL
  AND to_regclass('app.work_order_repair_submissions') IS NOT NULL
- AND to_regclass('app.work_order_repair_safety_items') IS NOT NULL
- AND to_regclass('app.work_order_repair_safety_assessments') IS NOT NULL
- AND EXISTS(SELECT 1 FROM information_schema.columns
-   WHERE table_schema='app' AND table_name='work_order_repair_attachments'
-     AND column_name='evidence_type')
  AND (SELECT count(*) FROM app.work_order_repair_rounds)=0
  AND (SELECT count(*) FROM app.work_order_repair_records)=0
  AND (SELECT count(*) FROM app.work_order_repair_attachments)=0
- AND (SELECT count(*) FROM app.work_order_repair_safety_assessments)=0
- AND (SELECT count(*) FROM app.work_order_repair_safety_items WHERE active)=4
  AND (SELECT count(*) FROM app.work_order_repair_submissions)=0
  AND EXISTS(SELECT 1 FROM app.permissions WHERE permission_code='TECHNICIAN_REPAIR_EXECUTE')
  AND EXISTS(SELECT 1 FROM app.role_permissions
@@ -61,23 +54,12 @@ SELECT to_regclass('app.work_order_repair_rounds') IS NOT NULL
  AND NOT has_table_privilege('app_runtime','app.work_order_repair_records','UPDATE')
  AND NOT has_table_privilege('app_runtime','app.work_order_repair_records','DELETE')
  AND has_column_privilege('app_runtime','app.work_order_repair_attachments','storage_key','INSERT')
- AND has_column_privilege('app_runtime','app.work_order_repair_attachments','evidence_type','INSERT')
- AND NOT has_column_privilege('app_runtime','app.work_order_repair_attachments','evidence_type','UPDATE')
  AND has_column_privilege('app_runtime','app.work_order_repair_attachments','status','UPDATE')
- AND NOT has_column_privilege('app_runtime','app.work_order_repair_attachments','status','INSERT')
  AND NOT has_table_privilege('app_runtime','app.work_order_repair_attachments','DELETE')
- AND has_table_privilege('app_runtime','app.work_order_repair_safety_items','SELECT')
- AND has_table_privilege('app_runtime','app.work_order_repair_safety_assessments','SELECT')
- AND has_column_privilege('app_runtime','app.work_order_repair_safety_assessments','checks','INSERT')
- AND NOT has_column_privilege('app_runtime','app.work_order_repair_safety_assessments','assessment_status','INSERT')
- AND NOT has_table_privilege('app_runtime','app.work_order_repair_safety_assessments','UPDATE')
- AND NOT has_table_privilege('app_runtime','app.work_order_repair_safety_assessments','DELETE')
  AND has_column_privilege('app_runtime','app.work_order_repair_submissions','diagnosis','INSERT')
  AND NOT has_table_privilege('app_runtime','app.work_order_repair_submissions','UPDATE')
- AND NOT has_table_privilege('app_runtime','app.work_order_repair_submissions','DELETE')
- AND has_column_privilege('app_runtime','app.work_orders','status','UPDATE')
- AND EXISTS(SELECT 1 FROM pg_trigger
-   WHERE tgrelid='app.work_orders'::regclass AND tgname='work_order_update_guard');
+ AND NOT has_table_privilege('app_runtime','app.work_order_repair_submissions','DELETE');
 SQL
 
-echo 'D4 V12-to-V14 populated upgrade passed: users, facilities, reports, work orders, dispatch, notifications and qualification snapshots remain unchanged; repair rounds, timeline, safety checklist, purpose-bound evidence and least-privilege grants verified.'
+echo 'D4 V12-to-V13 populated upgrade passed: existing users, reports, work orders, dispatch, notifications and qualification snapshots remain unchanged; repair-round schema and least-privilege grants verified.'
+D1_SECURITY_CI=1 bash scripts/tests/d4-v14-upgrade.sh
