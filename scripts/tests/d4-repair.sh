@@ -57,6 +57,10 @@ login() {
   request "$actor" POST /api/auth/login 200 "$(jq -nc --arg u "$username" --arg p "$password" '{username:$u,password:$p}')"
   check '.authenticated==true'
 }
+
+# Execute the same idempotent command concurrently using distinct authenticated browser sessions.
+# Each invocation writes to its own response file; the shared request helper is intentionally not used.
+
 sql() {
   PGPASSWORD="$DB_PASSWORD" psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" -c "$1"
 }
@@ -114,11 +118,36 @@ login technician d4-qualification-tech "$fixture_password"
 request technician POST "/api/work-orders/$order_id/assignments/$assignment_id/response" 200 '{"decision":"ACCEPT","reason":null}' "" d4-repair-response-001
 check '.data.status=="ACCEPTED"'
 
-# Start creates round 1 only after the accepted assignment; replaying the same key returns the same round.
-request technician POST "/api/work-orders/$order_id/repair-rounds/current/start" 201 "" "$start_version" d4-repair-start-001
-round_id=$(jq -er '.data.id' "$work/response.json")
-check '.data.roundNo==1 and .data.status=="IN_PROGRESS" and any(.data.records[];.recordType=="TASK_ACCEPTED") and any(.data.records[];.recordType=="STARTED")'
-request technician POST "/api/work-orders/$order_id/repair-rounds/current/start" 201 "" "$start_version" d4-repair-start-001
+# Two independent authenticated sessions race the same start command and idempotency key.
+login technician-race-a d4-qualification-tech "$fixture_password"
+login technician-race-b d4-qualification-tech "$fixture_password"
+parallel_start() {
+  local actor="$1" output="$2" jar="$work/$actor.cookies" token status
+  token=$(awk '$6=="XSRF-TOKEN"{print $7}' "$jar" | tail -1)
+  status=$(curl -sS --max-time 40 -X POST -b "$jar" -c "$jar" \
+    -H "X-XSRF-TOKEN: $token" -H "If-Match: \"$start_version\"" \
+    -H "Idempotency-Key: d4-repair-start-race-001" \
+    -o "$output" -w '%{http_code}' "$base/api/work-orders/$order_id/repair-rounds/current/start")
+  printf '%s\n' "$status" > "$output.status"
+  if [[ "$status" != "201" ]]; then
+    printf 'FAIL concurrent start %s: expected 201, received %s; response=%s\n' "$actor" "$status" "$(cat "$output")" >&2
+    return 1
+  fi
+}
+parallel_start technician-race-a "$work/start-race-a.json" & race_a_pid=$!
+parallel_start technician-race-b "$work/start-race-b.json" & race_b_pid=$!
+race_status=0
+wait "$race_a_pid" || race_status=1
+wait "$race_b_pid" || race_status=1
+[[ "$race_status" == 0 ]]
+[[ "$(cat "$work/start-race-a.json.status")" == "201" && "$(cat "$work/start-race-b.json.status")" == "201" ]]
+round_id=$(jq -er '.data.id' "$work/start-race-a.json")
+[[ "$(jq -er '.data.id' "$work/start-race-b.json")" == "$round_id" ]]
+jq -e '.data.roundNo==1 and .data.status=="IN_PROGRESS" and any(.data.records[];.recordType=="TASK_ACCEPTED") and any(.data.records[];.recordType=="STARTED")' "$work/start-race-a.json" >/dev/null
+[[ "$(sql "SELECT count(*) FROM app.work_order_repair_rounds WHERE work_order_id=$order_id AND technician_user_id=$tech_id AND idempotency_key='d4-repair-start-race-001'")" == "1" ]]
+
+# A third replay from the original session must return the same round without creating another one.
+request technician POST "/api/work-orders/$order_id/repair-rounds/current/start" 201 "" "$start_version" d4-repair-start-race-001
 [[ "$(jq -er '.data.id' "$work/response.json")" == "$round_id" ]]
 
 # An unrelated technician cannot inspect this round; malformed manual arrival is rejected.
