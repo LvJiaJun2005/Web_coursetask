@@ -76,3 +76,54 @@ Vue /user/reports/new、/user/reports、/user/reports/:id、/admin/reports、/ad
 - Supplement：content；仅本人及未结状态追加，采用幂等键，禁止用补充修改原始事实或改变状态。
 - 公共读取响应不含内部意见、审核人账号、授权范围、设施内部备注等；管理员响应仅在当前授权范围内提供业务所需历史。公开分类选项不得返回内部审计字段。
 - 正常报告的设施有效性在提交事务中检查；故障报告所引用设施以后停用、退役或移动不影响原始历史。后续工单创建时须再次检查有效设施及区域（D3 验收）。
+
+
+## 11. D2-3 实现对齐记录（2026-12-11）
+
+本节将已落地代码与本设计基线对齐；CI 全部通过前，不代表 D2-3 已完成或允许合并。
+
+### 11.1 已实现的 API 路由
+
+| 用途 | 方法 | 路由 |
+|---|---|---|
+| 获取分类选项（区域优先，无区域分类时使用全局分类） | GET | `/api/fault-categories?regionId={id}` |
+| 获取可上报末级区域 | GET | `/api/report-options/regions` |
+| 全局分类列表 | GET | `/api/admin/fault-categories/global` |
+| 新建全局分类 | POST | `/api/admin/fault-categories/global` |
+| 发布全局分类新版本 | POST | `/api/admin/fault-categories/global/{id}/versions` |
+| 区域分类列表 | GET | `/api/admin/regions/{regionId}/fault-categories` |
+| 新建区域分类 | POST | `/api/admin/regions/{regionId}/fault-categories` |
+| 发布区域分类新版本 | POST | `/api/admin/regions/{regionId}/fault-categories/{id}/versions` |
+| 提交故障报告 | POST | `/api/fault-reports` |
+| 查询本人报告 / 授权区域报告 | GET | `/api/fault-reports` |
+| 查询报告详情 | GET | `/api/fault-reports/{id}` |
+| 追加报告补充 | POST | `/api/fault-reports/{id}/supplements` |
+| 执行审核状态迁移 | POST | `/api/fault-reports/{id}/reviews` |
+
+创建分类与报告、追加补充、执行审核均使用 `Idempotency-Key`；发布分类版本和审核状态迁移使用 `If-Match`。版本不匹配返回冲突，缺少必要版本前置条件返回预条件错误。
+
+### 11.2 DTO 与数据库快照字段
+
+- 全局分类创建显式传入 `root`；子分类传入 `parentId`。
+- 区域分类创建显式传入 `root`，并传入唯一的 `globalCategoryVersionId`；多个区域分类允许映射同一个全局版本。
+- 故障报告使用 `globalCategoryVersionId` 或 `regionCategoryVersionId` 二选一；服务端根据所选设施或区域核验映射关系。
+- 数据库保存 `original_global_category_version_id` 与 `original_region_category_version_id`，提交后不随分类目录更新而改写。
+- `fault_report_idempotency`、`fault_report_supplements` 与 `fault_report_reviews` 保存幂等摘要和追加式记录。
+
+### 11.3 状态机与数据库防护
+
+报告状态迁移为：
+
+`PENDING_FACILITY_VERIFICATION → PENDING_REVIEW → UNDER_REVIEW → REJECTED`
+
+允许在待核实、待审核或审核中阶段按规则驳回；不允许从终态恢复。数据库触发器校验初始状态、状态迁移、版本递增、设施核实范围，并要求每次状态变化在同一事务中写入审核历史。分类当前版本指针只能递增到已存在且状态一致的新版本；父分类存在有效子分类时不能直接停用。
+
+### 11.4 页面入口
+
+- 普通用户：`/user/reports`，支持选择公开设施或填写区域、设施类型和文字位置，提交报告及追加补充。
+- 业务管理员：`/admin/fault-categories`，维护全局与授权区域分类。
+- 业务管理员：`/admin/fault-reports`，核实设施、开始审核、驳回报告并查看内部审核记录。
+
+### 11.5 当前验收边界
+
+本阶段不包含附件上传、维修工单、派单、维修过程、公众验收或积分。自动化数据库与真实浏览器测试通过后，仍需人工检查普通用户、区域业务管理员和核心管理员的页面展示与实际权限边界。
