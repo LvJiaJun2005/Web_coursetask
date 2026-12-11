@@ -18,6 +18,11 @@ SELECT to_regclass('app.work_order_repair_rounds') IS NOT NULL
  AND EXISTS(SELECT 1 FROM app.permissions WHERE permission_code='TECHNICIAN_REPAIR_EXECUTE')
  AND EXISTS(SELECT 1 FROM app.role_permissions
    WHERE role_code='TECHNICIAN' AND permission_code='TECHNICIAN_REPAIR_EXECUTE')
+ AND EXISTS(SELECT 1 FROM app.role_permissions
+   WHERE role_code='BUSINESS_ADMIN' AND permission_code='WORK_ORDER_REPAIR_READ')
+ AND EXISTS(SELECT 1 FROM information_schema.columns
+   WHERE table_schema='app' AND table_name='work_order_repair_attachments'
+     AND column_name='evidence_type')
  AND EXISTS(SELECT 1 FROM pg_indexes
    WHERE schemaname='app' AND indexname='uq_work_order_repair_round_active')
  AND EXISTS(SELECT 1 FROM pg_indexes
@@ -69,6 +74,7 @@ SELECT has_table_privilege('app_runtime','app.work_order_repair_rounds','SELECT'
  AND NOT has_table_privilege('app_runtime','app.work_order_repair_records','UPDATE')
  AND has_table_privilege('app_runtime','app.work_order_repair_attachments','SELECT')
  AND has_column_privilege('app_runtime','app.work_order_repair_attachments','evidence_type','INSERT')
+ AND NOT has_column_privilege('app_runtime','app.work_order_repair_attachments','evidence_type','UPDATE')
  AND has_column_privilege('app_runtime','app.work_order_repair_attachments','storage_key','INSERT')
  AND has_column_privilege('app_runtime','app.work_order_repair_attachments','status','UPDATE')
  AND NOT has_column_privilege('app_runtime','app.work_order_repair_attachments','status','INSERT')
