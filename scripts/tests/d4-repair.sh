@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${D4_REPAIR_CI:-}" == 1 ]]
 [[ "${DB_NAME:-}" == campus_ops_db && "${DB_HOST:-localhost}" == localhost ]]
-: "${BOOTSTRAP_ADMIN_USERNAME:?}" "${BOOTSTRAP_ADMIN_PASSWORD:?}" "${DB_PASSWORD:?}"
+: "${BOOTSTRAP_ADMIN_USERNAME:?}" "${BOOTSTRAP_ADMIN_PASSWORD:?}" "${DB_PASSWORD:?}" "${MIGRATOR_USERNAME:?}" "${MIGRATOR_PASSWORD:?}"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 base=http://localhost:8080
@@ -60,6 +60,25 @@ login() {
 sql() {
   PGPASSWORD="$DB_PASSWORD" psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" -c "$1"
 }
+# Use the migration owner for trigger-behavior tests. app_runtime intentionally
+# lacks INSERT on safety assessments, so using it would only test GRANTs.
+sql_migrator() {
+  PGPASSWORD="$MIGRATOR_PASSWORD" psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -p "$DB_PORT" -U "$MIGRATOR_USERNAME" -d "$DB_NAME" -c "$1"
+}
+expect_migrator_rejection() {
+  local expected_message="$1" statement="$2" output="$work/sql-trigger-rejection.log"
+  if sql_migrator "$statement" >"$output" 2>&1; then
+    printf 'FAIL: database accepted a statement that should be rejected by a trigger: %s\\n' "$expected_message" >&2
+    exit 1
+  fi
+  if ! grep -Fq "$expected_message" "$output"; then
+    printf 'FAIL: expected trigger message "%s"; actual database output:\\n' "$expected_message" >&2
+    cat "$output" >&2
+    exit 1
+  fi
+}
+[[ "$(sql_migrator "SELECT current_user")" == "$MIGRATOR_USERNAME" ]]
+[[ "$(sql_migrator "SELECT has_table_privilege(current_user,'app.work_order_repair_records','INSERT') AND has_table_privilege(current_user,'app.work_order_repair_safety_assessments','INSERT')")" == "t" ]]
 uid() { jq -er '.data.id' "$work/response.json"; }
 
 login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
@@ -98,17 +117,15 @@ check '.error.code=="VALIDATION_FAILED"'
 request technician POST "/api/repair-rounds/$round_id/records" 400 '{"recordType":"ARRIVAL_CONFIRMED","content":"GPS arrival without captured coordinates","arrivalMethod":"GPS"}' "" d4-repair-arrival-gps-unverified
 check '.error.code=="VALIDATION_FAILED"'
 # The database trigger independently rejects a direct, unverified GPS arrival claim.
-if sql "INSERT INTO app.work_order_repair_records(work_order_id,repair_round_id,record_type,content,metadata,actor_id,idempotency_key,request_digest) VALUES ($order_id,$round_id,'ARRIVAL_CONFIRMED','Unverified GPS arrival','{\"arrivalMethod\":\"GPS\"}'::jsonb,$tech_id,'d4-repair-gps-db-guard',repeat('a',64))" >/dev/null 2>&1; then
-  echo "FAIL: database accepted an unverified GPS arrival claim." >&2; exit 1
-fi
+expect_migrator_rejection "Manual arrival confirmation requires an available arrival photo and explanation" \
+  "INSERT INTO app.work_order_repair_records(work_order_id,repair_round_id,record_type,content,metadata,actor_id,idempotency_key,request_digest) VALUES ($order_id,$round_id,'ARRIVAL_CONFIRMED','Unverified GPS arrival','{\"arrivalMethod\":\"GPS\"}'::jsonb,$tech_id,'d4-repair-gps-db-guard',repeat('a',64))"
 
 # Safety assessment is forbidden until the technician has confirmed arrival.
 valid_safety='{"checks":[{"itemCode":"AREA_CONTROL","outcome":"PASS"},{"itemCode":"PPE_CONFIRMED","outcome":"PASS"},{"itemCode":"HAZARD_CONTROL","outcome":"PASS"},{"itemCode":"SPECIAL_PERMIT","outcome":"NOT_APPLICABLE","explanation":"This routine repair does not involve special work requiring a permit."}]}'
 request technician POST "/api/repair-rounds/$round_id/safety-assessments" 422 "$valid_safety" "" d4-repair-safety-before-arrival
 check '.error.code=="BUSINESS_RULE_VIOLATION"'
-if sql "INSERT INTO app.work_order_repair_safety_assessments(work_order_id,repair_round_id,technician_user_id,assessment_no,checks,idempotency_key,request_digest) VALUES ($order_id,$round_id,$tech_id,1,'[{\"itemCode\":\"AREA_CONTROL\",\"outcome\":\"PASS\"},{\"itemCode\":\"PPE_CONFIRMED\",\"outcome\":\"PASS\"},{\"itemCode\":\"HAZARD_CONTROL\",\"outcome\":\"PASS\"},{\"itemCode\":\"SPECIAL_PERMIT\",\"outcome\":\"NOT_APPLICABLE\",\"explanation\":\"No special work.\"}]'::jsonb,'d4-repair-safety-db-no-arrival',repeat('b',64))" >/dev/null 2>&1; then
-  echo "FAIL: database accepted a safety assessment before arrival confirmation." >&2; exit 1
-fi
+expect_migrator_rejection "Arrival must be confirmed before the safety assessment" \
+  "INSERT INTO app.work_order_repair_safety_assessments(work_order_id,repair_round_id,technician_user_id,assessment_no,checks,idempotency_key,request_digest) VALUES ($order_id,$round_id,$tech_id,1,'[{\"itemCode\":\"AREA_CONTROL\",\"outcome\":\"PASS\"},{\"itemCode\":\"PPE_CONFIRMED\",\"outcome\":\"PASS\"},{\"itemCode\":\"HAZARD_CONTROL\",\"outcome\":\"PASS\"},{\"itemCode\":\"SPECIAL_PERMIT\",\"outcome\":\"NOT_APPLICABLE\",\"explanation\":\"No special work.\"}]'::jsonb,'d4-repair-safety-db-no-arrival',repeat('b',64))"
 png='iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGOs2HKHgYGBiYGBgYGBAQAYJgIMiYqd0gAAAABJRU5ErkJggg=='
 printf '%s' "$png" | base64 -d > "$work/arrival-before.png"
 upload_attachment technician "$round_id" "$work/arrival-before.png" ARRIVAL 201 d4-repair-arrival-photo-001
