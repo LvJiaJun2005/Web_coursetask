@@ -21,7 +21,7 @@ const currentTask=computed<TechnicianRepairTask|TechnicianAssignment|undefined>(
 const currentRound=computed(()=>rounds.value.find(x=>x.status==='IN_PROGRESS')
   ||rounds.value.find(x=>x.status==='SUBMITTED')||null)
 const isInProgress=computed(()=>currentTask.value?.workOrderStatus==='IN_PROGRESS'&&currentRound.value?.status==='IN_PROGRESS')
-const recordNames:Record<string,string>={STARTED:'开始维修',ARRIVAL_CONFIRMED:'到场确认',INSPECTION:'现场检查',MEASURE:'测量记录',NOTE:'维修备注',CORRECTION:'记录更正'}
+const recordNames:Record<string,string>={TASK_ACCEPTED:'确认接收派单',STARTED:'开始维修',ARRIVAL_CONFIRMED:'到场确认',INSPECTION:'现场检查',MEASURE:'测量记录',NOTE:'维修备注',CORRECTION:'记录更正'}
 function date(value:string|null|undefined){return value?new Date(value).toLocaleString():'—'}
 function localError(e:unknown){return e instanceof ApiError&&e.detail?e.detail:errorMessage(e)}
 
