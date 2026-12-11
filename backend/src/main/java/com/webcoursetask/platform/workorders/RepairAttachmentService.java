@@ -78,6 +78,8 @@ public class RepairAttachmentService {
             Long.class,roundId);
         if((count!=null&&count>=5)||(bytes!=null&&bytes+image.bytes().length>26214400))
             throw new RepairAttachmentQuotaException();
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",rs->null,
+            "repair-attachment-rate:"+actor.id());
         Long recent=jdbc.queryForObject("""
             SELECT count(*) FROM app.work_order_repair_attachments
             WHERE uploader_user_id=? AND created_at>=CURRENT_TIMESTAMP-interval '1 hour'
