@@ -146,6 +146,7 @@ check '.data.status=="EXPIRED" and .data.workOrderStatus=="PENDING_DISPATCH"'
 [[ "$(sql "SELECT status||':'||COALESCE(current_technician_user_id::text,'null') FROM app.work_orders WHERE id=$order_id")" == "PENDING_DISPATCH:null" ]]
 request root GET "/api/work-orders/$order_id/assignments" 200
 check '.data.normalFailureCount==3 and .data.forceDispatchRecommended==true and (.data.items|length)==6'
+[[ "$(sql "SELECT string_agg(assignment_no::text,',' ORDER BY assignment_no) FROM app.work_order_assignments WHERE work_order_id=$order_id")" == "1,2,3,4,5,6" ]]
 
 # Runtime cannot rewrite the assignee, forge a response status or delete dispatch history.
 if sql "UPDATE app.work_order_assignments SET assigned_to=$tech_one WHERE id=$a6" >/dev/null 2>&1; then
