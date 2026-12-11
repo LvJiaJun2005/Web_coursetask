@@ -33,6 +33,15 @@ const recordNames:Record<string,string>={TASK_ACCEPTED:'确认接收派单',STAR
 function date(value:string|null|undefined){return value?new Date(value).toLocaleString():'—'}
 function localError(e:unknown){return e instanceof ApiError&&e.detail?e.detail:errorMessage(e)}
 
+async function evidenceIdempotencyKey(roundId:number,file:File,evidenceType:'ARRIVAL'|'REPAIR_RESULT'){
+  const raw=await crypto.subtle.digest('SHA-256',await file.arrayBuffer())
+  const rawHex=Array.from(new Uint8Array(raw),value=>value.toString(16).padStart(2,'0')).join('')
+  const payload=new TextEncoder().encode(JSON.stringify([roundId,evidenceType,file.name,rawHex]))
+  const digest=await crypto.subtle.digest('SHA-256',payload)
+  const hex=Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,'0')).join('')
+  return `ev-${roundId}-${evidenceType==='ARRIVAL'?'arr':'res'}-${hex.slice(0,32)}`
+}
+
 async function load(){
   if(busy.value)return
   busy.value=true;error.value=''
@@ -153,7 +162,8 @@ async function uploadEvidence(event:Event,evidenceType:'ARRIVAL'|'REPAIR_RESULT'
   }
   uploading.value=true;error.value='';notice.value=''
   try{
-    await repairs.uploadAttachment(currentRound.value.id,file,evidenceType,crypto.randomUUID())
+    const idempotencyKey=await evidenceIdempotencyKey(currentRound.value.id,file,evidenceType)
+    await repairs.uploadAttachment(currentRound.value.id,file,evidenceType,idempotencyKey)
     attachments.value=(await repairs.attachments(currentRound.value.id)).data
     notice.value=evidenceType==='ARRIVAL'?'到场现场照片已安全上传。':'维修后图片证据已安全上传。'
   }catch(e){error.value=localError(e)}

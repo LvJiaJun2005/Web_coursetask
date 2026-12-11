@@ -58,8 +58,7 @@ public class RepairAttachmentService {
         String fileName,String mediaType,int byteSize,String sha256,int width,int height,String status,Instant createdAt) {}
     private record RoundOwner(long workOrderId,long regionId,long technicianId,String roundStatus,String workOrderStatus,long currentTechnicianId) {}
 
-    @Transactional
-    public long upload(AppUserPrincipal actor,long roundId,String evidenceType,String idempotencyKey,MultipartFile file) {
+    private long upload(AppUserPrincipal actor,long roundId,String evidenceType,String idempotencyKey,MultipartFile file) {
         authorization.assertCurrentActor(actor);requireTechnician(actor);
         String purpose=upper(evidenceType);
         String key=validKey(idempotencyKey);
@@ -114,8 +113,7 @@ public class RepairAttachmentService {
         return id;
     }
 
-    @Transactional
-    public AttachmentView publish(AppUserPrincipal actor,long roundId,long attachmentId) {
+    private AttachmentView publish(AppUserPrincipal actor,long roundId,long attachmentId) {
         authorization.lockIdentityWrites();authorization.assertCurrentActor(actor);requireTechnician(actor);
         Stored attachment=stored(roundId,attachmentId,actor.id(),true);
         if("AVAILABLE".equals(attachment.status())){

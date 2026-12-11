@@ -46,11 +46,14 @@ test('real backend: technician records arrival, repair timeline, evidence and su
   await page.getByRole('button',{name:'追加记录'}).click()
   await expect(page.getByRole('status')).toContainText('维修过程记录已追加')
 
-  await page.getByLabel('维修后图片').setInputFiles({
-    name:'repair-after.png',mimeType:'image/png',buffer:Buffer.from(imageBase64,'base64')
-  })
-  await expect(page.getByRole('status')).toContainText('维修图片证据已安全上传')
+  const repairAfter={name:'repair-after.png',mimeType:'image/png',buffer:Buffer.from(imageBase64,'base64')}
+  await page.getByLabel('维修后图片').setInputFiles(repairAfter)
+  await expect(page.getByRole('status')).toContainText('维修后图片证据已安全上传')
   await expect(page.getByText('repair-after.png')).toBeVisible()
+  // Re-uploading the same file uses the same content-derived idempotency key.
+  await page.getByLabel('维修后图片').setInputFiles(repairAfter)
+  await expect(page.getByRole('status')).toContainText('维修后图片证据已安全上传')
+  await expect(page.locator('.attachment-list li').filter({hasText:'repair-after.png'})).toHaveCount(1)
 
   await page.getByLabel('故障诊断').fill('电源接线端子松动，导致设备供电间歇中断。')
   await page.getByLabel('处理措施').fill('重新紧固接线端子，检查绝缘状态并完成通电测试。')
