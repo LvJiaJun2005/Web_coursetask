@@ -169,4 +169,9 @@ request root GET "/api/work-orders/$order_two/dispatch-candidates" 200
 check --argjson id "$tech_id" 'any(.data.candidates[];.id==$id and .qualificationAssessment=="NOT_REQUIRED" and .requiredQualificationCount==0)'
 check '.data.qualificationAssessmentConfigured==true'
 
+# Exercise qualification catalog creation and retirement through the actual administrator UI.
+cd frontend
+npx playwright test tests/qualifications.integration.spec.ts
+cd ..
+
 printf 'D4-2 qualification integration passed: %s HTTP checks plus evidence submission/review, scope isolation, dispatch gating, immutable rule snapshots and catalog retirement.\n' "$count"
