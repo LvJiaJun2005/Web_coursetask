@@ -42,6 +42,27 @@ class PrivateAttachmentStorageTest {
         assertFalse(storage.promote(key, ".jpg", digest));
     }
 
+    @Test void rollbackCleanupRemovesStagedAndNewlyPublishedObjects() throws Exception {
+        PrivateAttachmentStorage storage = new PrivateAttachmentStorage(temporary.resolve("private").toString());
+        UUID key = UUID.randomUUID();
+        byte[] bytes = "rollback cleanup image bytes".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String digest = java.util.HexFormat.of().formatHex(
+            java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        Path stagingFile = temporary.resolve("private/.staging").resolve(key + ".part");
+        Path publishedFile = temporary.resolve("private").resolve(key + ".png");
+
+        storage.stage(key, bytes);
+        assertTrue(Files.exists(stagingFile));
+        assertTrue(storage.promote(key, ".png", digest));
+        assertTrue(Files.exists(publishedFile));
+
+        // These are the same compensating actions registered for a rolled-back DB transaction.
+        storage.deleteStage(key);
+        storage.deletePublished(key, ".png");
+        assertFalse(Files.exists(stagingFile));
+        assertFalse(Files.exists(publishedFile));
+    }
+
     @Test void rejectsStorageRootsInsideWebServedDirectories() {
         Path webRoot = Path.of("frontend", "public", "uploads").toAbsolutePath().normalize();
         assertThrows(IllegalStateException.class, () -> new PrivateAttachmentStorage(webRoot.toString()));
