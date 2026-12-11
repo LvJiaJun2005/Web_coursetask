@@ -170,6 +170,8 @@ cd ..
 acceptance_user_id=$(sql "SELECT current_acceptance_user_id FROM app.work_orders WHERE id=$order_id")
 [[ "$(sql "SELECT count(*) FROM app.user_notifications WHERE recipient_user_id=$acceptance_user_id AND notification_code='REPAIR_SUBMITTED' AND resource_id=$order_id")" == "1" ]]
 [[ "$(sql "SELECT count(*) FROM app.user_notifications WHERE notification_code='REPAIR_SUBMITTED' AND resource_type='WORK_ORDER' AND resource_id=$order_id")" -ge 2 ]]
+# A completed round cannot replay an earlier successful upload key to retrieve an attachment receipt.
+upload_attachment technician "$round_id" "$work/arrival-before.png" ARRIVAL 404 d4-repair-arrival-photo-001
 attachment_id=$(sql "SELECT id FROM app.work_order_repair_attachments WHERE repair_round_id=$round_id AND status='AVAILABLE' ORDER BY id LIMIT 1")
 login other d4-technician-one "$fixture_password"
 request other GET "/api/repair-rounds/$round_id/attachments/$attachment_id/content" 404

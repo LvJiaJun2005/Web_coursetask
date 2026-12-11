@@ -70,6 +70,15 @@ public class RepairAttachmentService {
         authorization.lockIdentityWrites();authorization.assertCurrentActor(actor);requireTechnician(actor);
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",rs->null,
             "repair-attachment:"+actor.id()+":"+key);
+        // Revalidate current ownership and workflow state before idempotent replay:
+        // an old uploader must not use a completed/reassigned round to retrieve a prior receipt.
+        RoundOwner owner=roundOwner(roundId,true);
+        if(owner.technicianId()!=actor.id()||owner.currentTechnicianId()!=actor.id()
+            ||!"IN_PROGRESS".equals(owner.roundStatus())||!"IN_PROGRESS".equals(owner.workOrderStatus()))
+            throw new RepairAttachmentNotFoundException();
+        if(!coversRegion(actor.id(),owner.regionId()))throw new RegionAuthorizationService.RegionScopeDeniedException();
+        if("REPAIR_RESULT".equals(purpose)&&!hasClearedSafetyAssessment(roundId))
+            throw new RepairBusinessRuleException("A cleared safety assessment is required before uploading repair-result evidence.");
         Existing previous=jdbc.query("""
             SELECT id,repair_round_id,request_digest FROM app.work_order_repair_attachments
             WHERE uploader_user_id=? AND idempotency_key=? FOR UPDATE
@@ -78,13 +87,6 @@ public class RepairAttachmentService {
             if(previous.roundId()!=roundId||!previous.digest().equals(digest))throw new RepairAttachmentConflictException();
             return previous.id();
         }
-        RoundOwner owner=roundOwner(roundId,true);
-        if(owner.technicianId()!=actor.id()||owner.currentTechnicianId()!=actor.id()
-            ||!"IN_PROGRESS".equals(owner.roundStatus())||!"IN_PROGRESS".equals(owner.workOrderStatus()))
-            throw new RepairAttachmentNotFoundException();
-        if(!coversRegion(actor.id(),owner.regionId()))throw new RegionAuthorizationService.RegionScopeDeniedException();
-        if("REPAIR_RESULT".equals(purpose)&&!hasClearedSafetyAssessment(roundId))
-            throw new RepairBusinessRuleException("A cleared safety assessment is required before uploading repair-result evidence.");
         Long count=jdbc.queryForObject("SELECT count(*) FROM app.work_order_repair_attachments WHERE repair_round_id=?",
             Long.class,roundId);
         Long bytes=jdbc.queryForObject("SELECT COALESCE(sum(byte_size),0) FROM app.work_order_repair_attachments WHERE repair_round_id=?",
