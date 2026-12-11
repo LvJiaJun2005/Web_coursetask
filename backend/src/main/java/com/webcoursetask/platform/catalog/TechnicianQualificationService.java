@@ -168,6 +168,21 @@ public class TechnicianQualificationService {
         return recordQuery(predicate + " ORDER BY r.submitted_at,r.id",args);
     }
 
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> serviceRegions(AppUserPrincipal actor,long technicianId) {
+        authorization.assertCurrentActor(actor);
+        if(actor.roleCode()!=RoleCode.TECHNICIAN || actor.id()!=technicianId
+            || !hasRolePermission("TECHNICIAN","TECHNICIAN_QUALIFICATION_SUBMIT"))
+            throw new RegionAuthorizationService.RegionScopeDeniedException();
+        return jdbc.queryForList("""
+            SELECT r.id,r.region_code AS "code",r.region_name AS "name"
+            FROM app.user_region_memberships m
+            JOIN app.regions r ON r.id=m.region_id AND r.status='ACTIVE'
+            WHERE m.user_id=? AND m.membership_type='SERVICE_AREA'
+            ORDER BY r.region_name,r.id
+            """,technicianId);
+    }
+
     @Transactional
     public Map<String,Object> submit(AppUserPrincipal actor, String idempotencyKey, SubmitQualification body) {
         authorization.lockIdentityWrites();
