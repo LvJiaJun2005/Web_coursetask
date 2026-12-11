@@ -8,7 +8,7 @@ ALTER TABLE app.work_order_repair_attachments
  CHECK(evidence_type IN ('ARRIVAL','REPAIR_RESULT'));
 
 CREATE TABLE app.work_order_repair_safety_items (
- item_code VARCHAR(40) PRIMARY KEY,label VARCHAR(160) NOT NULL,is_critical BOOLEAN NOT NULL,
+ item_code VARCHAR(40) PRIMARY KEY,label VARCHAR(160) NOT NULL CHECK(length(btrim(label))>0),is_critical BOOLEAN NOT NULL,
  sort_order INTEGER NOT NULL UNIQUE CHECK(sort_order>0),active BOOLEAN NOT NULL DEFAULT TRUE
 );
 INSERT INTO app.work_order_repair_safety_items(item_code,label,is_critical,sort_order) VALUES
@@ -56,7 +56,7 @@ BEGIN
    RAISE EXCEPTION 'Safety assessment requires the current technician and active repair round';
  END IF;
  SELECT count(*) INTO item_count FROM app.work_order_repair_safety_items WHERE active;
- IF NEW.checks IS NULL OR jsonb_typeof(NEW.checks)<>'array'
+ IF item_count=0 OR NEW.checks IS NULL OR jsonb_typeof(NEW.checks)<>'array'
     OR jsonb_array_length(NEW.checks)<>item_count THEN
    RAISE EXCEPTION 'Every active safety checklist item must be answered exactly once';
  END IF;
