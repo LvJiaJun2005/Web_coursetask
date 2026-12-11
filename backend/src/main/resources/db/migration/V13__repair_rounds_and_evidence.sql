@@ -985,20 +985,20 @@ BEGIN
  IF jsonb_typeof(NEW.checks)<>'array' OR jsonb_array_length(NEW.checks)<>item_count THEN
    RAISE EXCEPTION 'Every active safety checklist item must be answered exactly once';
  END IF;
- SELECT count(DISTINCT value->>'itemCode') INTO distinct_count
- FROM jsonb_array_elements(NEW.checks);
+ SELECT count(DISTINCT submitted.value->>'itemCode') INTO distinct_count
+ FROM jsonb_array_elements(NEW.checks) AS submitted(value);
  IF distinct_count<>item_count OR EXISTS(
    SELECT 1
-   FROM jsonb_array_elements(NEW.checks) submitted
+   FROM jsonb_array_elements(NEW.checks) AS submitted(value)
    LEFT JOIN app.work_order_repair_safety_items item
-     ON item.item_code=submitted->>'itemCode' AND item.active
+     ON item.item_code=submitted.value->>'itemCode' AND item.active
    WHERE item.item_code IS NULL
-      OR COALESCE(submitted->>'outcome','') NOT IN ('PASS','FAIL','NOT_APPLICABLE')
-      OR (item.is_critical AND submitted->>'outcome'='NOT_APPLICABLE')
-      OR (submitted->>'outcome'='NOT_APPLICABLE'
-          AND length(btrim(COALESCE(submitted->>'explanation','')))=0)
-      OR (submitted->>'outcome'='FAIL'
-          AND length(btrim(COALESCE(submitted->>'explanation','')))=0)
+      OR COALESCE(submitted.value->>'outcome','') NOT IN ('PASS','FAIL','NOT_APPLICABLE')
+      OR (item.is_critical AND submitted.value->>'outcome'='NOT_APPLICABLE')
+      OR (submitted.value->>'outcome'='NOT_APPLICABLE'
+          AND length(btrim(COALESCE(submitted.value->>'explanation','')))=0)
+      OR (submitted.value->>'outcome'='FAIL'
+          AND length(btrim(COALESCE(submitted.value->>'explanation','')))=0)
  ) THEN
    RAISE EXCEPTION 'Safety checklist outcomes are invalid or a required explanation is missing';
  END IF;
@@ -1008,8 +1008,8 @@ BEGIN
    RAISE EXCEPTION 'Safety assessment sequence is invalid';
  END IF;
  NEW.assessment_status:=CASE WHEN EXISTS(
-   SELECT 1 FROM jsonb_array_elements(NEW.checks) item
-   WHERE item->>'outcome'='FAIL'
+   SELECT 1 FROM jsonb_array_elements(NEW.checks) AS item(value)
+   WHERE item.value->>'outcome'='FAIL'
  ) THEN 'BLOCKED' ELSE 'CLEARED' END;
  RETURN NEW;
 END $repair_safety_insert$;
