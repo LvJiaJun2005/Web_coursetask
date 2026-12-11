@@ -50,3 +50,4 @@ SELECT to_regclass('app.technician_qualifications') IS NOT NULL
 SQL
 
 echo 'D4 V11-to-V12 populated upgrade passed: existing users, regions, facilities, reports, work orders, dispatch history and notifications are unchanged; pre-existing work orders retain a null qualification-rule snapshot.'
+D1_SECURITY_CI=1 bash scripts/tests/d4-v13-upgrade.sh
