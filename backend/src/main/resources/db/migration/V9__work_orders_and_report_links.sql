@@ -120,7 +120,7 @@ BEGIN
     OR NEW.current_acceptance_user_id IS DISTINCT FROM OLD.current_acceptance_user_id
     OR NEW.created_at IS DISTINCT FROM OLD.created_at
     OR NEW.row_version<>OLD.row_version+1
-    OR NEW.updated_at<=OLD.updated_at
+    OR NEW.updated_at<OLD.updated_at
     OR NEW.priority=OLD.priority
     OR NOT EXISTS(
       SELECT 1 FROM app.work_order_priority_changes h
@@ -171,6 +171,11 @@ BEGIN
  IF NEW.status<>'ACTIVE' OR NEW.revoked_by IS NOT NULL OR NEW.revoked_at IS NOT NULL OR NEW.revoke_reason IS NOT NULL THEN
    RAISE EXCEPTION 'New work-order report links must be active';
  END IF;
+ IF NEW.link_type='INITIAL' AND EXISTS(
+   SELECT 1 FROM app.work_order_report_links l WHERE l.work_order_id=NEW.work_order_id
+ ) THEN
+   RAISE EXCEPTION 'Only the first report may use the INITIAL link type';
+ END IF;
  RETURN NEW;
 END $work_order_link_insert$;
 CREATE TRIGGER work_order_report_link_insert_guard BEFORE INSERT ON app.work_order_report_links
@@ -211,7 +216,9 @@ BEGIN
    WHERE old_link.id=NEW.source_link_id AND old_link.report_id=NEW.report_id
      AND old_link.work_order_id=NEW.source_work_order_id AND old_link.status='REVOKED'
      AND new_link.report_id=NEW.report_id AND new_link.work_order_id=NEW.target_work_order_id
+     AND old_link.revoked_by=NEW.actor_id AND old_link.revoke_reason=NEW.reason
      AND new_link.status='ACTIVE' AND new_link.link_type='CORRECTION'
+     AND new_link.linked_by=NEW.actor_id AND new_link.link_reason=NEW.reason
  ) THEN
    RAISE EXCEPTION 'A link correction must reference the revoked source and active target links';
  END IF;
@@ -243,7 +250,7 @@ CREATE CONSTRAINT TRIGGER work_order_requires_initial_report
  AFTER INSERT ON app.work_orders DEFERRABLE INITIALLY DEFERRED
  FOR EACH ROW EXECUTE FUNCTION app.require_initial_work_order_link();
 
-CREATE FUNCTION app.validate_fault_report_state_update() RETURNS trigger LANGUAGE plpgsql AS $fault_state_update$
+CREATE OR REPLACE FUNCTION app.validate_fault_report_state_update() RETURNS trigger LANGUAGE plpgsql AS $fault_state_update$
 DECLARE
  original_region BIGINT;
  original_category BIGINT;
