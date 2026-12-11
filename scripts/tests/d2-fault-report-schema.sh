@@ -14,6 +14,7 @@ DECLARE
  global_child BIGINT;
  global_root_version BIGINT;
  global_child_version BIGINT;
+ disabled_global_version BIGINT;
  regional_root BIGINT;
  regional_child BIGINT;
  regional_leaf BIGINT;
@@ -83,7 +84,7 @@ BEGIN
  BEGIN
    INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
      global_category_version_id,name,status,reason,actor_id)
-   VALUES(regional_root_two,campus,2,NULL,global_child_version,'invalid mapping','ACTIVE','must fail',actor);
+   VALUES(regional_root_two,campus,2,NULL,disabled_global_version,'invalid mapping','ACTIVE','must fail',actor);
    RAISE EXCEPTION 'A regional root with a non-level-1/2 mapping was accepted';
  EXCEPTION WHEN OTHERS THEN
    IF SQLERRM='A regional root with a non-level-1/2 mapping was accepted' THEN RAISE; END IF;
