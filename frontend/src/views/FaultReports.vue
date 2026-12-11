@@ -164,7 +164,7 @@ async function submitReview(){
   }
   const signature=JSON.stringify({id:d.id,version:d.rowVersion,body})
   if(signature!==reviewSignature){reviewSignature=signature;reviewKey=crypto.randomUUID()}
-  busy.value=true;error.value=''
+  busy.value=true;error.value='';notice.value=''
   try{
     await faultReports.review(d.id,d.rowVersion,body,reviewKey)
     reviewKey='';reviewSignature='';await openDetail(d.id);await loadList(page.value,true)
