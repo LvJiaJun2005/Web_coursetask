@@ -24,14 +24,18 @@ test('real backend: technician records arrival, repair timeline, evidence and su
   await expect(page.locator('.task-card h2')).toBeVisible()
   await expect(page.getByText('第 1 轮维修')).toBeVisible()
 
-  await page.getByLabel('到场现场照片').setInputFiles({
-    name:'arrival-before.png',mimeType:'image/png',buffer:Buffer.from(imageBase64,'base64')
-  })
-  await expect(page.getByRole('status')).toContainText('到场现场照片已安全上传')
-  await page.getByLabel('现场说明').fill('真实浏览器联调：维修人员已到达设施现场，完成现场位置和设备外观核对。')
-  await page.getByRole('button',{name:'手动确认到场'}).click()
-  await expect(page.getByRole('status')).toContainText('已记录手动到场确认')
+  const arrivalAlreadyConfirmed=await page.getByText('本轮已完成到场确认。').isVisible()
+  if(!arrivalAlreadyConfirmed){
+    await page.getByLabel('到场现场照片').setInputFiles({
+      name:'arrival-before.png',mimeType:'image/png',buffer:Buffer.from(imageBase64,'base64')
+    })
+    await expect(page.getByRole('status')).toContainText('到场现场照片已安全上传')
+    await page.getByLabel('现场说明').fill('真实浏览器联调：维修人员已到达设施现场，完成现场位置和设备外观核对。')
+    await page.getByRole('button',{name:'手动确认到场'}).click()
+    await expect(page.getByRole('status')).toContainText('已记录手动到场确认')
+  }
   await expect(page.locator('.timeline-item').filter({hasText:'到场方式：手动确认'})).toBeVisible()
+  await expect(page.getByText('arrival-before.png')).toBeVisible()
 
   await page.getByLabel('作业区域已隔离并设置警示').selectOption('PASS')
   await page.getByLabel('已按作业要求穿戴个人防护用品').selectOption('PASS')

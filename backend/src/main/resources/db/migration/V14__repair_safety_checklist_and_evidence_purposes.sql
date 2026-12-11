@@ -55,6 +55,10 @@ BEGIN
       WHERE m.user_id=NEW.technician_user_id AND m.membership_type='SERVICE_AREA') THEN
    RAISE EXCEPTION 'Safety assessment requires the current technician and active repair round';
  END IF;
+ IF NOT EXISTS(SELECT 1 FROM app.work_order_repair_records
+   WHERE repair_round_id=NEW.repair_round_id AND record_type='ARRIVAL_CONFIRMED') THEN
+   RAISE EXCEPTION 'Arrival must be confirmed before the safety assessment';
+ END IF;
  SELECT count(*) INTO item_count FROM app.work_order_repair_safety_items WHERE active;
  IF item_count=0 OR NEW.checks IS NULL OR jsonb_typeof(NEW.checks)<>'array'
     OR jsonb_array_length(NEW.checks)<>item_count THEN
@@ -241,6 +245,8 @@ BEGIN
     OR round_technician<>NEW.technician_user_id OR round_status<>'IN_PROGRESS'
     OR NOT EXISTS(SELECT 1 FROM app.work_orders
       WHERE id=NEW.work_order_id AND status='IN_PROGRESS' AND current_technician_user_id=NEW.technician_user_id)
+    OR NOT EXISTS(SELECT 1 FROM app.work_order_repair_records
+      WHERE repair_round_id=NEW.repair_round_id AND record_type='ARRIVAL_CONFIRMED')
     OR NOT EXISTS(SELECT 1 FROM app.work_order_repair_attachments
       WHERE repair_round_id=NEW.repair_round_id AND uploader_user_id=NEW.technician_user_id
         AND evidence_type='REPAIR_RESULT' AND status='AVAILABLE')

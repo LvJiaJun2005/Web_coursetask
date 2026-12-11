@@ -28,7 +28,7 @@ const isInProgress=computed(()=>currentTask.value?.workOrderStatus==='IN_PROGRES
 const hasArrival=computed(()=>currentRound.value?.records.some(x=>x.recordType==='ARRIVAL_CONFIRMED')??false)
 const arrivalAttachments=computed(()=>attachments.value.filter(x=>x.evidenceType==='ARRIVAL'))
 const resultAttachments=computed(()=>attachments.value.filter(x=>x.evidenceType==='REPAIR_RESULT'))
-const safetyCleared=computed(()=>latestSafetyAssessment.value?.assessmentStatus==='CLEARED')
+const safetyCleared=computed(()=>hasArrival.value&&latestSafetyAssessment.value?.assessmentStatus==='CLEARED')
 const recordNames:Record<string,string>={TASK_ACCEPTED:'确认接收派单',STARTED:'开始维修',ARRIVAL_CONFIRMED:'到场确认',INSPECTION:'现场检查',MEASURE:'测量记录',NOTE:'维修备注',CORRECTION:'记录更正'}
 function date(value:string|null|undefined){return value?new Date(value).toLocaleString():'—'}
 function localError(e:unknown){return e instanceof ApiError&&e.detail?e.detail:errorMessage(e)}
@@ -109,6 +109,7 @@ async function confirmArrival(){
 
 async function submitSafetyAssessment(){
   if(saving.value||!currentRound.value)return
+  if(!hasArrival.value){error.value='请先上传现场照片并完成到场确认，再进行安全检查。';return}
   const checks:{itemCode:string;outcome:'PASS'|'FAIL'|'NOT_APPLICABLE';explanation?:string}[]=[]
   for(const item of safetyItems.value){
     const answer=safetyAnswers.value[item.itemCode]
@@ -261,7 +262,8 @@ onMounted(load)
 
           <section class="subsection">
             <h3>作业安全检查</h3>
-            <p class="muted">所有项目必须逐项确认。关键项目不得选择“不适用”；非关键项目选择“不适用”或“未通过”时必须填写原因。任何未通过项都会暂停后续作业。</p>
+            <p class="muted">必须先完成到场确认，再逐项完成全部安全检查。关键项目不得选择“不适用”；非关键项目选择“不适用”或“未通过”时必须填写原因。任何未通过项都会暂停后续作业。</p>
+            <p v-if="!hasArrival" class="muted">请先上传现场照片并完成到场确认。</p>
             <div v-for="item in safetyItems" :key="item.itemCode" class="safety-item">
               <label>{{item.label}} <strong v-if="item.critical">（关键项）</strong><span v-else>（可说明不适用）</span>
                 <select v-model="safetyAnswers[item.itemCode].outcome">
@@ -278,7 +280,7 @@ onMounted(load)
             <p v-if="latestSafetyAssessment" :class="latestSafetyAssessment.assessmentStatus==='CLEARED'?'success-note':'error'">
               最近一次安全检查：{{latestSafetyAssessment.assessmentStatus==='CLEARED'?'已通过':'未通过，禁止继续作业'}} · 第 {{latestSafetyAssessment.assessmentNo}} 次检查
             </p>
-            <button :disabled="saving||!safetyItems.length" @click="submitSafetyAssessment">提交安全检查</button>
+            <button :disabled="saving||!safetyItems.length||!hasArrival" @click="submitSafetyAssessment">提交安全检查</button>
           </section>
 
           <section class="subsection">

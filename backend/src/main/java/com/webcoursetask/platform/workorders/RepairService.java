@@ -283,6 +283,8 @@ public class RepairService {
         }
         RoundState round=round(roundId,true);assertWritableRound(actor,round);
         if(round.rowVersion()!=expected)throw new RepairConflictException();
+        if(!hasArrivalConfirmation(roundId))
+            throw new RepairBusinessRuleException("Confirm arrival before submitting repair results.");
         if(!hasClearedSafetyAssessment(roundId))
             throw new RepairBusinessRuleException("A cleared safety assessment is required before submitting repair results.");
         Long evidence=jdbc.queryForObject("""
@@ -403,6 +405,8 @@ public class RepairService {
             return safetyAssessmentDetail(((Number)previous.get("id")).longValue());
         }
         RoundState round=round(roundId,true);assertWritableRound(actor,round);
+        if(!hasArrivalConfirmation(roundId))
+            throw new RepairBusinessRuleException("Confirm arrival with the required site evidence before completing the safety checklist.");
         Integer next=jdbc.queryForObject("""
             SELECT COALESCE(max(assessment_no),0)+1 FROM app.work_order_repair_safety_assessments
             WHERE repair_round_id=?
@@ -622,6 +626,13 @@ public class RepairService {
         authorization.assertCurrentActor(actor);
         if(actor.roleCode()!=RoleCode.TECHNICIAN||!rolePermission("TECHNICIAN","TECHNICIAN_REPAIR_EXECUTE"))
             throw new RegionAuthorizationService.RegionAccessDeniedException("Technician repair permission required.");
+    }
+
+    private boolean hasArrivalConfirmation(long roundId) {
+        return Boolean.TRUE.equals(jdbc.query("""
+            SELECT EXISTS(SELECT 1 FROM app.work_order_repair_records
+              WHERE repair_round_id=? AND record_type='ARRIVAL_CONFIRMED')
+            """,rs->rs.next()&&rs.getBoolean(1),roundId));
     }
 
     private boolean hasClearedSafetyAssessment(long roundId) {

@@ -30,6 +30,21 @@ request() {
   fi
   count=$((count+1))
 }
+upload_attachment() {
+  local actor="$1" round_id="$2" file="$3" purpose="$4" expected="$5" key="$6"
+  local jar="$work/$actor.cookies" token status
+  token=$(awk '$6=="XSRF-TOKEN"{print $7}' "$jar" | tail -1)
+  status=$(curl -sS --max-time 40 -X POST -b "$jar" -c "$jar"
+    -H "X-XSRF-TOKEN: $token" -H "Idempotency-Key: $key"
+    -F "evidenceType=$purpose" -F "file=@$file;type=image/png"
+    -o "$work/response.json" -w '%{http_code}' "$base/api/repair-rounds/$round_id/attachments")
+  if [[ "$status" != "$expected" ]]; then
+    printf 'FAIL %s multipart attachment: expected %s, received %s; response=%s\n' "$actor" "$expected" "$status" "$(cat "$work/response.json")" >&2
+    if [[ -f /tmp/backend.log ]]; then tail -n 180 /tmp/backend.log >&2; fi
+    exit 1
+  fi
+  count=$((count+1))
+}
 check() {
   if ! jq -e "$@" "$work/response.json" >/dev/null; then
     printf 'FAIL JSON assertion: %s; response=%s\n' "$*" "$(cat "$work/response.json")" >&2
@@ -87,6 +102,21 @@ if sql "INSERT INTO app.work_order_repair_records(work_order_id,repair_round_id,
   echo "FAIL: database accepted an unverified GPS arrival claim." >&2; exit 1
 fi
 
+# Safety assessment is forbidden until the technician has confirmed arrival.
+valid_safety='{"checks":[{"itemCode":"AREA_CONTROL","outcome":"PASS"},{"itemCode":"PPE_CONFIRMED","outcome":"PASS"},{"itemCode":"HAZARD_CONTROL","outcome":"PASS"},{"itemCode":"SPECIAL_PERMIT","outcome":"NOT_APPLICABLE","explanation":"This routine repair does not involve special work requiring a permit."}]}'
+request technician POST "/api/repair-rounds/$round_id/safety-assessments" 422 "$valid_safety" "" d4-repair-safety-before-arrival
+check '.error.code=="BUSINESS_RULE_VIOLATION"'
+if sql "INSERT INTO app.work_order_repair_safety_assessments(work_order_id,repair_round_id,technician_user_id,assessment_no,checks,idempotency_key,request_digest) VALUES ($order_id,$round_id,$tech_id,1,'[{\"itemCode\":\"AREA_CONTROL\",\"outcome\":\"PASS\"},{\"itemCode\":\"PPE_CONFIRMED\",\"outcome\":\"PASS\"},{\"itemCode\":\"HAZARD_CONTROL\",\"outcome\":\"PASS\"},{\"itemCode\":\"SPECIAL_PERMIT\",\"outcome\":\"NOT_APPLICABLE\",\"explanation\":\"No special work.\"}]'::jsonb,'d4-repair-safety-db-no-arrival',repeat('b',64))" >/dev/null 2>&1; then
+  echo "FAIL: database accepted a safety assessment before arrival confirmation." >&2; exit 1
+fi
+png='iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGOs2HKHgYGBiYGBgYGBAQAYJgIMiYqd0gAAAABJRU5ErkJggg=='
+printf '%s' "$png" | base64 -d > "$work/arrival-before.png"
+upload_attachment technician "$round_id" "$work/arrival-before.png" ARRIVAL 201 d4-repair-arrival-photo-001
+arrival_attachment_id=$(uid)
+arrival_body=$(jq -nc --argjson id "$arrival_attachment_id" '{recordType:"ARRIVAL_CONFIRMED",content:"API integration: technician arrived and inspected the site.",arrivalMethod:"MANUAL",arrivalExplanation:"现场照片已上传，已到达设施位置并完成外观核对。",arrivalEvidenceAttachmentId:$id}')
+request technician POST "/api/repair-rounds/$round_id/records" 201 "$arrival_body" "" d4-repair-arrival-valid
+check '.data.recordType=="ARRIVAL_CONFIRMED"'
+
 # Every safety item is exposed, critical items cannot be skipped, and optional N/A needs a reason.
 request technician GET "/api/repair-rounds/$round_id/safety-checklist" 200
 check '.data.items|length==4'
@@ -101,7 +131,6 @@ request technician POST "/api/repair-rounds/$round_id/safety-assessments" 201 "$
 check '.data.assessmentStatus=="BLOCKED"'
 request technician POST "/api/repair-rounds/$round_id/records" 422 '{"recordType":"NOTE","content":"This must be blocked until safety is cleared."}' "" d4-repair-note-blocked
 check '.error.code=="BUSINESS_RULE_VIOLATION"'
-valid_safety='{"checks":[{"itemCode":"AREA_CONTROL","outcome":"PASS"},{"itemCode":"PPE_CONFIRMED","outcome":"PASS"},{"itemCode":"HAZARD_CONTROL","outcome":"PASS"},{"itemCode":"SPECIAL_PERMIT","outcome":"NOT_APPLICABLE","explanation":"This routine repair does not involve special work requiring a permit."}]}'
 request technician POST "/api/repair-rounds/$round_id/safety-assessments" 201 "$valid_safety" "" d4-repair-safety-valid
 check '.data.assessmentStatus=="CLEARED"'
 
@@ -118,8 +147,7 @@ request technician POST "/api/repair-rounds/$round_id/submissions" 422   '{"diag
 check '.error.code=="BUSINESS_RULE_VIOLATION"'
 [[ "$(sql "SELECT status FROM app.work_orders WHERE id=$order_id")" == "IN_PROGRESS" ]]
 
-# The UI now completes arrival, timeline, safe image upload and result submission against the real backend.
-png='iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGOs2HKHgYGBiYGBgYGBAQAYJgIMiYqd0gAAAABJRU5ErkJggg=='
+# The UI now completes safety, timeline, safe image upload and result submission against the real backend.
 export D4_REPAIR_TECHNICIAN_USERNAME=d4-qualification-tech
 export D4_REPAIR_TECHNICIAN_PASSWORD="$fixture_password"
 export D4_REPAIR_BROWSER_WORK_ORDER_ID="$order_id"
