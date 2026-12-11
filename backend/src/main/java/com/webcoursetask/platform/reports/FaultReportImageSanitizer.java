@@ -10,6 +10,7 @@ import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
 import java.awt.Graphics2D;
+import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -37,7 +38,7 @@ public class FaultReportImageSanitizer {
         public AttachmentRejectedException(String message) { super(message); }
     }
 
-    public SanitizedImage sanitize(byte[] input, String originalFileName) {
+    public synchronized SanitizedImage sanitize(byte[] input, String originalFileName) {
         if (input == null || input.length == 0 || input.length > MAX_INPUT_BYTES) {
             throw rejected("图片为空或超过 10 MiB。");
         }
@@ -71,6 +72,7 @@ public class FaultReportImageSanitizer {
                     normalized = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
                     Graphics2D graphics = normalized.createGraphics();
                     try {
+                        graphics.setColor(Color.WHITE);
                         graphics.fillRect(0, 0, width, height);
                         graphics.drawImage(decoded, 0, 0, null);
                     } finally {
