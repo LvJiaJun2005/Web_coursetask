@@ -161,3 +161,58 @@ export const facilityImports={
   validate:(id:number)=>request<ImportDetail>('/facility-imports/'+id+'/validation','POST'),
   commit:(id:number,body:ImportConfirmation,key:string)=>request<ImportDetail>('/facility-imports/'+id+'/commit','POST',body,undefined,false,key),
 }
+
+
+export type FaultReportStatus = 'PENDING_FACILITY_VERIFICATION'|'PENDING_REVIEW'|'UNDER_REVIEW'|'REJECTED'
+export interface FaultCategoryOption {
+  id:number;code:string;level:number;parentId:number|null;categoryVersionId:number;version:number;name:string;
+  globalCategoryVersionId?:number;globalCategoryId?:number;globalCategoryCode?:string;globalCategoryName?:string;
+  severityReference?:string
+}
+export interface FaultCategoryManaged {
+  id:number;regionId?:number;code:string;level:number;parentId:number|null;currentVersion:number;
+  rowVersion:number;status:'ACTIVE'|'DISABLED';name:string;severityReference?:string|null;
+  globalCategoryVersionId?:number;reason:string
+}
+export interface ReportRegion {id:number;code:string;name:string;parentId:number|null}
+export interface FaultReportSummary {
+  id:number;reportNo:string;submittedAt:string;observedAt:string;originalRegionId:number;originalRegionName:string;
+  originalFacilityId:number|null;originalFacilityNo?:string|null;originalFacilityName?:string|null;
+  verifiedFacilityId:number|null;verifiedFacilityNo?:string|null;verifiedFacilityName?:string|null;
+  facilityCategoryId:number|null;facilityCategoryName?:string|null;globalCategoryVersionId:number;globalCategoryName:string;
+  regionCategoryVersionId:number|null;regionCategoryName?:string|null;locationText:string|null;componentText:string|null;
+  description:string;status:FaultReportStatus;rowVersion:number;verifiedRegionId:number|null;
+  verifiedRegionCategoryVersionId:number|null
+}
+export interface FaultReportPage {items:FaultReportSummary[];total:number;page:number;size:number}
+export interface FaultReportDetail extends FaultReportSummary {
+  reporterDisplayName?:string;
+  supplements:{id:number;content:string;createdAt:string;actorDisplayName?:string}[];
+  reviews:{id:number;decision:string;oldStatus?:string;newStatus:string;reason?:string;internalNote?:string;
+    publicRejectReason?:string|null;beforeValues?:Record<string,unknown>;afterValues?:Record<string,unknown>;
+    createdAt:string;actorDisplayName?:string}[];
+}
+export interface FaultReportCreate {
+  facilityId:number|null;regionId:number|null;facilityCategoryId:number|null;globalCategoryVersionId:number|null;
+  regionCategoryVersionId:number|null;observedAt:string;locationText:string|null;componentText:string|null;description:string
+}
+export interface FaultReportReview {
+  decision:'BEGIN_REVIEW'|'VERIFY_FACILITY'|'REJECT';reason:string;internalNote?:string|null;
+  publicRejectReason?:string|null;verifiedFacilityId?:number|null
+}
+type DataEnvelope<T>={data:T}
+export const faultReports={
+  regions:()=>request<DataEnvelope<ReportRegion[]>>('/report-options/regions'),
+  options:(regionId?:number)=>request<DataEnvelope<FaultCategoryOption[]>>('/fault-categories'+(regionId===undefined?'':'?regionId='+regionId)),
+  list:(params:URLSearchParams)=>request<DataEnvelope<FaultReportPage>>('/fault-reports?'+params.toString()),
+  detail:(id:number)=>request<DataEnvelope<FaultReportDetail>>('/fault-reports/'+id),
+  create:(body:FaultReportCreate,key:string)=>request<DataEnvelope<{id:number;reportNo:string}>>('/fault-reports','POST',body,undefined,false,key),
+  supplement:(id:number,content:string,key:string)=>request<DataEnvelope<{id:number}>>('/fault-reports/'+id+'/supplements','POST',{content},undefined,false,key),
+  review:(id:number,version:number,body:FaultReportReview,key:string)=>request<DataEnvelope<{id:number;status:FaultReportStatus;rowVersion:number}>>('/fault-reports/'+id+'/reviews','POST',body,version,false,key),
+  managedGlobal:()=>request<DataEnvelope<FaultCategoryManaged[]>>('/admin/fault-categories/global'),
+  managedRegional:(regionId:number)=>request<DataEnvelope<FaultCategoryManaged[]>>('/admin/regions/'+regionId+'/fault-categories'),
+  createGlobal:(body:unknown,key:string)=>request<DataEnvelope<{id:number}>>('/admin/fault-categories/global','POST',body,undefined,false,key),
+  publishGlobal:(id:number,version:number,body:unknown,key:string)=>request<DataEnvelope<{id:number}>>('/admin/fault-categories/global/'+id+'/versions','POST',body,version,false,key),
+  createRegional:(regionId:number,body:unknown,key:string)=>request<DataEnvelope<{id:number}>>('/admin/regions/'+regionId+'/fault-categories','POST',body,undefined,false,key),
+  publishRegional:(regionId:number,id:number,version:number,body:unknown,key:string)=>request<DataEnvelope<{id:number}>>('/admin/regions/'+regionId+'/fault-categories/'+id+'/versions','POST',body,version,false,key),
+}
