@@ -73,6 +73,8 @@ test('real backend: technician records arrival, repair timeline, evidence and su
   await racePage.goto('/technician/repairs?workOrderId='+encodeURIComponent(workOrderId))
   await expect(racePage.getByRole('heading',{name:'我的维修任务'})).toBeVisible()
   await expect(racePage.getByText('第 1 轮维修')).toBeVisible()
+  await expect(racePage.getByText('最近一次安全检查：已通过')).toBeVisible()
+  await expect(racePage.getByText('repair-after.png')).toBeVisible()
 
   for(const targetPage of [page,racePage]){
     await targetPage.getByLabel('故障诊断').fill(submissionBody.diagnosis)
