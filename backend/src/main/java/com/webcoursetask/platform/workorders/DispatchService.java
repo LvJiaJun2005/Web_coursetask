@@ -25,11 +25,14 @@ public class DispatchService {
     private final JdbcTemplate jdbc;
     private final RegionAuthorizationService authorization;
     private final ObjectMapper json;
+    private final com.webcoursetask.platform.notifications.NotificationService notifications;
 
-    public DispatchService(JdbcTemplate jdbc, RegionAuthorizationService authorization, ObjectMapper json) {
+    public DispatchService(JdbcTemplate jdbc, RegionAuthorizationService authorization, ObjectMapper json,
+        com.webcoursetask.platform.notifications.NotificationService notifications) {
         this.jdbc = jdbc;
         this.authorization = authorization;
         this.json = json;
+        this.notifications = notifications;
     }
 
     public record CreateAssignmentRequest(
@@ -251,6 +254,8 @@ public class DispatchService {
             "workOrderId", workOrderId, "assignmentMode", mode,
             "assignedToUserId", body.technicianUserId(),
             "responseDeadline", deadline == null ? "" : deadline.toString()));
+        notifications.notifyAssignmentCreated(body.technicianUserId(), assignmentId, current.workOrderNo(),
+            mode, deadline == null ? null : deadline.toString());
         return assignmentResult(assignmentId, expectedVersion + 1, normalFailureCount(workOrderId));
     }
 
@@ -284,10 +289,15 @@ public class DispatchService {
         if (workOrderId != expectedWorkOrderId) throw new DispatchNotFoundException();
         DispatchOrder order = order(workOrderId, true);
         AssignmentRow assignment = assignment(assignmentId, true);
-        if (assignment.assignedTo() != actor.id()
-            || order.technicianUserId() == null || order.technicianUserId() != actor.id()
-            || !"DISPATCHED".equals(order.status())
-            || !List.of("PENDING_RESPONSE").contains(assignment.status()))
+        if (assignment.assignedTo() != actor.id()) throw new DispatchConflictException();
+        if ("EXPIRED".equals(assignment.status())) {
+            Map<String, Object> expired = assignmentResult(assignmentId, order.rowVersion(),
+                normalFailureCount(workOrderId));
+            expired.put("status", "EXPIRED");
+            return expired;
+        }
+        if (order.technicianUserId() == null || order.technicianUserId() != actor.id()
+            || !"DISPATCHED".equals(order.status()) || !"PENDING_RESPONSE".equals(assignment.status()))
             throw new DispatchConflictException();
         requireTechnicianInRegion(actor.id(), order.regionId());
 
@@ -309,8 +319,14 @@ public class DispatchService {
             if (changed != 1) throw new DispatchConflictException();
             auditSystem("WORK_ORDER_ASSIGNMENT_EXPIRE", assignmentId,
                 Map.of("workOrderId", workOrderId, "reason", timeoutReason));
+            String expiryMessage = "工单 " + order.workOrderNo() + " 的派单确认已超时，工单已退回待派发。";
+            notifications.notifyAssignmentOutcome(workOrderId, assignmentId, assignment.assignedBy(),
+                order.regionId(), "ASSIGNMENT_EXPIRED", "维修派单已超时", expiryMessage);
+            long failuresAfterExpiry = normalFailureCount(workOrderId);
+            if ("NORMAL".equals(assignment.assignmentMode()) && failuresAfterExpiry >= 3)
+                notifications.notifyFailureThreshold(workOrderId, order.regionId(), order.workOrderNo(), failuresAfterExpiry);
             Map<String, Object> expired = assignmentResult(assignmentId, order.rowVersion() + 1,
-                normalFailureCount(workOrderId));
+                failuresAfterExpiry);
             expired.put("status", "EXPIRED");
             return expired;
         }
@@ -326,6 +342,9 @@ public class DispatchService {
                 "assignmentId", assignmentId, "decision", decision));
             audit(actor.id(), "WORK_ORDER_ASSIGNMENT_ACCEPT", assignmentId,
                 Map.of("workOrderId", workOrderId));
+            notifications.notifyAssignmentOutcome(workOrderId, assignmentId, assignment.assignedBy(),
+                order.regionId(), "ASSIGNMENT_ACCEPTED", "维修人员已接收派单",
+                "工单 " + order.workOrderNo() + " 已由维修人员确认接收。");
         } else {
             jdbc.update("""
                 UPDATE app.work_order_assignments
@@ -345,6 +364,12 @@ public class DispatchService {
             if (changed != 1) throw new DispatchConflictException();
             audit(actor.id(), "WORK_ORDER_ASSIGNMENT_DECLINE", assignmentId,
                 Map.of("workOrderId", workOrderId, "reason", reason));
+            notifications.notifyAssignmentOutcome(workOrderId, assignmentId, assignment.assignedBy(),
+                order.regionId(), "ASSIGNMENT_DECLINED", "维修人员拒绝了派单",
+                "工单 " + order.workOrderNo() + " 的派单已被拒绝。原因：" + reason);
+            long failuresAfterDecline = normalFailureCount(workOrderId);
+            if ("NORMAL".equals(assignment.assignmentMode()) && failuresAfterDecline >= 3)
+                notifications.notifyFailureThreshold(workOrderId, order.regionId(), order.workOrderNo(), failuresAfterDecline);
         }
         return assignmentResult(assignmentId, "DECLINE".equals(decision) ? order.rowVersion() + 1 : order.rowVersion(),
             normalFailureCount(workOrderId));
