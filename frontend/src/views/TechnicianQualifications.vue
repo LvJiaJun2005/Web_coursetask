@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useAuth } from '../auth'
 import {
-  ApiError,errorMessage,faultReports,technicianQualifications,
+  errorMessage,faultReports,technicianQualifications,
   type FaultCategoryOption,type QualificationRequirementSet,
   type TechnicianQualificationCatalogItem,type TechnicianQualificationRecord,
   type TechnicianServiceRegion
@@ -26,7 +26,6 @@ const submission=ref({qualificationId:'',regionId:'',credentialNumber:'',validFr
 const selectedQualification=computed(()=>catalog.value.find(x=>String(x.id)===submission.value.qualificationId))
 const activeCatalog=computed(()=>catalog.value.filter(x=>x.status==='ACTIVE'))
 const statusNames:Record<string,string>={PENDING:'待审核',VERIFIED:'已核验',REJECTED:'未通过',REVOKED:'已撤销'}
-const decisionNames:Record<string,string>={APPROVE:'通过',REJECT:'驳回',REVOKE:'撤销'}
 function date(value:string|null|undefined){return value?new Date(value).toLocaleString():'—'}
 function localError(e:unknown){return errorMessage(e)}
 async function loadCatalog(){
@@ -186,7 +185,6 @@ onMounted(load)
           </select></td>
           <td>{{item.requiresExpiry?'必须有效':'不限'}}</td>
         </tr><tr v-if="!activeCatalog.length"><td colspan="4">请先新增启用的资质字典项。</td></tr></tbody></table></div>
-      <div class="actions"><button :disabled="busy||!requirementSet">发布要求集新版本</button></div>
       <button class="primary-action" :disabled="busy||!requirementSet" @click="saveRequirements">保存并发布要求</button>
     </section>
 
