@@ -37,6 +37,7 @@ public class QualificationController {
     public ResponseEntity<?> createCatalog(@AuthenticationPrincipal AppUserPrincipal actor,
         @RequestHeader(value="Idempotency-Key",required=false) String key,
         @RequestBody CatalogBody body) {
+        if(body==null)throw new IllegalArgumentException("Qualification catalog details are required.");
         var result=qualifications.createCatalog(actor,key,new QualificationService.CreateCatalogRequest(
             body.code(),body.type(),body.name(),body.description(),body.requiresExpiry()));
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("data",result));
