@@ -56,9 +56,7 @@ public class DispatchController {
         @PathVariable long assignmentId,
         @RequestHeader(value="Idempotency-Key", required=false) String key,
         @RequestBody DispatchService.AssignmentResponseRequest body) {
-        Map<String, Object> result = dispatch.respond(actor, assignmentId, key, body);
-        if (!Long.valueOf(workOrderId).equals(result.get("workOrderId")))
-            return ResponseEntity.notFound().build();
+        Map<String, Object> result = dispatch.respond(actor, workOrderId, assignmentId, key, body);
         if ("EXPIRED".equals(result.get("status")))
             return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
                 "error", Map.of("code", "DISPATCH_RESPONSE_EXPIRED",
