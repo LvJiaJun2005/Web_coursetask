@@ -120,6 +120,7 @@ public class WorkOrderService {
         String from = """
             FROM app.work_orders w
             JOIN app.fault_categories fc ON fc.id=w.fault_category_id
+            JOIN app.fault_category_versions gv ON gv.id=w.global_category_version_id
             """ + where;
         Long total = jdbc.queryForObject("SELECT count(*) " + from, Long.class, args.toArray());
         List<Object> queryArgs = new ArrayList<>(args);
@@ -128,7 +129,9 @@ public class WorkOrderService {
             SELECT w.id,w.work_order_no AS "workOrderNo",w.facility_id AS "facilityId",
               w.facility_no_snapshot AS "facilityNo",w.facility_name_snapshot AS "facilityName",
               w.region_id_snapshot AS "regionId",w.region_name_snapshot AS "regionName",
-              w.fault_category_id AS "faultCategoryId",fc.code AS "faultCategoryCode",
+              w.facility_category_id AS "facilityCategoryId",
+              w.facility_category_name_snapshot AS "facilityCategoryName",
+              w.fault_category_id AS "faultCategoryId",fc.code AS "faultCategoryCode",gv.name AS "faultCategoryName",
               w.priority,w.status,w.current_acceptance_user_id AS "acceptanceUserId",
               (SELECT count(*) FROM app.work_order_report_links l WHERE l.work_order_id=w.id AND l.status='ACTIVE') AS "linkedReportCount",
               w.created_at AS "createdAt",w.updated_at AS "updatedAt",w.row_version AS "rowVersion"
@@ -146,6 +149,7 @@ public class WorkOrderService {
               w.facility_no_snapshot AS "facilityNo",w.facility_name_snapshot AS "facilityName",
               w.region_id_snapshot AS "regionId",w.region_name_snapshot AS "regionName",
               w.facility_category_id AS "facilityCategoryId",
+              w.facility_category_name_snapshot AS "facilityCategoryName",
               w.fault_category_id AS "faultCategoryId",fc.code AS "faultCategoryCode",
               gv.name AS "faultCategoryName",w.global_category_version_id AS "globalCategoryVersionId",
               w.region_category_version_id AS "regionCategoryVersionId",w.event_description AS "eventDescription",
@@ -164,7 +168,7 @@ public class WorkOrderService {
                 if (!rs.next()) throw new WorkOrderNotFoundException();
                 Map<String,Object> row = new LinkedHashMap<>();
                 for (String key : List.of("id","workOrderNo","facilityId","facilityNo","facilityName","regionId",
-                    "regionName","facilityCategoryId","faultCategoryId","faultCategoryCode","faultCategoryName",
+                    "regionName","facilityCategoryId","facilityCategoryName","faultCategoryId","faultCategoryCode","faultCategoryName",
                     "globalCategoryVersionId","regionCategoryVersionId","eventDescription","priority","status",
                     "createdBy","createdByName","technicianUserId","technicianName","acceptanceUserId","acceptanceName",
                     "createdAt","updatedAt","rowVersion")) row.put(key, rs.getObject(key));
