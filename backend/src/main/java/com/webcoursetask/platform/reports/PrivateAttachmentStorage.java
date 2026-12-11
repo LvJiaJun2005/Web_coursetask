@@ -29,10 +29,16 @@ public class PrivateAttachmentStorage {
         boolean webRoot = false;
         for (Path ancestor = Path.of("").toAbsolutePath().normalize(); ancestor != null; ancestor = ancestor.getParent()) {
             Path frontendPublic = ancestor.resolve("frontend/public").normalize();
+            Path frontendDist = ancestor.resolve("frontend/dist").normalize();
+            Path frontendBuild = ancestor.resolve("frontend/build").normalize();
             Path backendStatic = ancestor.resolve("backend/src/main/resources/static").normalize();
             Path backendPublic = ancestor.resolve("backend/src/main/resources/public").normalize();
-            if (configuredRoot.startsWith(frontendPublic) || configuredRoot.startsWith(backendStatic)
-                || configuredRoot.startsWith(backendPublic)) {
+            Path backendBuiltStatic = ancestor.resolve("backend/target/classes/static").normalize();
+            Path backendBuiltPublic = ancestor.resolve("backend/target/classes/public").normalize();
+            if (configuredRoot.startsWith(frontendPublic) || configuredRoot.startsWith(frontendDist)
+                || configuredRoot.startsWith(frontendBuild) || configuredRoot.startsWith(backendStatic)
+                || configuredRoot.startsWith(backendPublic) || configuredRoot.startsWith(backendBuiltStatic)
+                || configuredRoot.startsWith(backendBuiltPublic)) {
                 webRoot = true;
                 break;
             }
