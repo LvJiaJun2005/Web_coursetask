@@ -198,6 +198,21 @@ public class QualificationService {
     }
 
     @Transactional(readOnly = true)
+    public List<Map<String,Object>> serviceRegions(AppUserPrincipal actor,long technicianId) {
+        authorization.assertCurrentActor(actor);
+        requireRole(actor,RoleCode.TECHNICIAN);
+        requireRolePermission(actor,"TECHNICIAN_QUALIFICATION_SUBMIT");
+        if(actor.id()!=technicianId)throw new QualificationNotFoundException();
+        return jdbc.queryForList("""
+            SELECT r.id,r.region_code AS "code",r.name
+            FROM app.user_region_memberships m
+            JOIN app.regions r ON r.id=m.region_id AND r.status='ACTIVE'
+            WHERE m.user_id=? AND m.membership_type='SERVICE_AREA'
+            ORDER BY r.region_code,r.id
+            """,actor.id());
+    }
+
+    @Transactional(readOnly = true)
     public List<Map<String,Object>> myRecords(AppUserPrincipal actor) {
         authorization.assertCurrentActor(actor);
         requireRole(actor,RoleCode.TECHNICIAN);
