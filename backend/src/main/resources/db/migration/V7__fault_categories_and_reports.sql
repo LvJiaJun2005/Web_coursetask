@@ -1,0 +1,211 @@
+-- D2-3 foundation: versioned fault taxonomy and immutable report facts.
+-- V1-V6 remain unchanged. Public/API behavior is implemented in subsequent commits.
+
+INSERT INTO app.permissions(permission_code,description) VALUES
+ ('FAULT_CATEGORY_MANAGE','Create and publish global or regional fault category versions'),
+ ('FAULT_REPORT_READ','Read fault reports within currently authorized regions'),
+ ('FAULT_REPORT_REVIEW','Review and verify fault reports within currently authorized regions'),
+ ('FAULT_REPORT_CREATE','Submit fault reports'),
+ ('FAULT_REPORT_READ_OWN','Read own fault reports');
+INSERT INTO app.role_permissions(role_code,permission_code)
+SELECT 'BUSINESS_ADMIN',permission_code FROM app.permissions
+WHERE permission_code IN ('FAULT_CATEGORY_MANAGE','FAULT_REPORT_READ','FAULT_REPORT_REVIEW');
+INSERT INTO app.role_permissions(role_code,permission_code)
+SELECT 'CAMPUS_USER',permission_code FROM app.permissions
+WHERE permission_code IN ('FAULT_REPORT_CREATE','FAULT_REPORT_READ_OWN');
+
+CREATE TABLE app.fault_categories (
+ id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ code VARCHAR(64) NOT NULL UNIQUE,
+ level SMALLINT NOT NULL CHECK(level IN (1,2)),
+ parent_id BIGINT REFERENCES app.fault_categories(id),
+ current_version BIGINT NOT NULL DEFAULT 1 CHECK(current_version>0),
+ status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK(status IN ('ACTIVE','DISABLED')),
+ row_version BIGINT NOT NULL DEFAULT 0,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ CHECK ((level=1 AND parent_id IS NULL) OR (level=2 AND parent_id IS NOT NULL)),
+ UNIQUE(id,level)
+);
+CREATE TABLE app.fault_category_versions (
+ id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ category_id BIGINT NOT NULL REFERENCES app.fault_categories(id),
+ version BIGINT NOT NULL CHECK(version>0),
+ parent_category_version_id BIGINT REFERENCES app.fault_category_versions(id),
+ name VARCHAR(120) NOT NULL,
+ severity_reference VARCHAR(40),
+ status VARCHAR(16) NOT NULL CHECK(status IN ('ACTIVE','DISABLED')),
+ reason VARCHAR(1000) NOT NULL,
+ actor_id BIGINT NOT NULL REFERENCES app.users(id),
+ recorded_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(category_id,version),
+ UNIQUE(category_id,id)
+);
+ALTER TABLE app.fault_categories
+ ADD CONSTRAINT fk_fault_category_current_version
+ FOREIGN KEY(id,current_version) REFERENCES app.fault_category_versions(category_id,version)
+ DEFERRABLE INITIALLY DEFERRED;
+
+CREATE TABLE app.region_fault_categories (
+ id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ region_id BIGINT NOT NULL REFERENCES app.regions(id),
+ code VARCHAR(64) NOT NULL,
+ level SMALLINT NOT NULL CHECK(level BETWEEN 1 AND 3),
+ parent_id BIGINT REFERENCES app.region_fault_categories(id),
+ current_version BIGINT NOT NULL DEFAULT 1 CHECK(current_version>0),
+ status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK(status IN ('ACTIVE','DISABLED')),
+ row_version BIGINT NOT NULL DEFAULT 0,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(region_id,code),
+ UNIQUE(id,region_id),
+ CHECK ((level=1 AND parent_id IS NULL) OR (level>1 AND parent_id IS NOT NULL))
+);
+CREATE TABLE app.region_fault_category_versions (
+ id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ category_id BIGINT NOT NULL,
+ region_id BIGINT NOT NULL,
+ version BIGINT NOT NULL CHECK(version>0),
+ parent_category_version_id BIGINT REFERENCES app.region_fault_category_versions(id),
+ global_category_version_id BIGINT NOT NULL REFERENCES app.fault_category_versions(id),
+ name VARCHAR(120) NOT NULL,
+ status VARCHAR(16) NOT NULL CHECK(status IN ('ACTIVE','DISABLED')),
+ reason VARCHAR(1000) NOT NULL,
+ actor_id BIGINT NOT NULL REFERENCES app.users(id),
+ recorded_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(category_id,region_id) REFERENCES app.region_fault_categories(id,region_id),
+ UNIQUE(category_id,version),
+ UNIQUE(category_id,id)
+);
+ALTER TABLE app.region_fault_categories
+ ADD CONSTRAINT fk_region_fault_category_current_version
+ FOREIGN KEY(id,current_version) REFERENCES app.region_fault_category_versions(category_id,version)
+ DEFERRABLE INITIALLY DEFERRED;
+CREATE INDEX ix_region_fault_categories_region ON app.region_fault_categories(region_id,status,level);
+
+-- Validate immutable taxonomy identity, parent scope/depth, and the one-to-one
+-- global mapping of each regional category version to a global level-1/2 version.
+CREATE FUNCTION app.validate_fault_category_version() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+ parent_level SMALLINT;
+ global_level SMALLINT;
+ global_status VARCHAR(16);
+ parent_region BIGINT;
+ parent_category BIGINT;
+BEGIN
+ IF TG_TABLE_NAME='fault_category_versions' THEN
+   SELECT level,parent_id INTO parent_level,parent_category FROM app.fault_categories WHERE id=NEW.category_id;
+   IF parent_category IS NULL THEN
+     IF NEW.parent_category_version_id IS NOT NULL THEN RAISE EXCEPTION 'Root category cannot have a parent version'; END IF;
+   ELSE
+     IF NEW.parent_category_version_id IS NULL OR NOT EXISTS(
+       SELECT 1 FROM app.fault_category_versions v WHERE v.id=NEW.parent_category_version_id AND v.category_id=parent_category
+     ) THEN RAISE EXCEPTION 'Global category parent version mismatch'; END IF;
+   END IF;
+ ELSE
+   SELECT level,parent_id,region_id INTO parent_level,parent_category,parent_region
+     FROM app.region_fault_categories WHERE id=NEW.category_id;
+   SELECT c.level,v.status INTO global_level,global_status
+     FROM app.fault_category_versions v JOIN app.fault_categories c ON c.id=v.category_id
+     WHERE v.id=NEW.global_category_version_id;
+   IF global_level IS NULL OR global_level NOT IN (1,2) OR global_status<>'ACTIVE' THEN
+     RAISE EXCEPTION 'Regional category must map to an active global level 1 or 2 version';
+   END IF;
+   IF parent_category IS NULL THEN
+     IF NEW.parent_category_version_id IS NOT NULL THEN RAISE EXCEPTION 'Root regional category cannot have a parent version'; END IF;
+   ELSE
+     IF NEW.parent_category_version_id IS NULL OR NOT EXISTS(
+       SELECT 1 FROM app.region_fault_category_versions v
+       WHERE v.id=NEW.parent_category_version_id AND v.category_id=parent_category AND v.region_id=parent_region
+     ) THEN RAISE EXCEPTION 'Regional category parent version mismatch'; END IF;
+   END IF;
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER fault_category_version_guard BEFORE INSERT ON app.fault_category_versions
+ FOR EACH ROW EXECUTE FUNCTION app.validate_fault_category_version();
+CREATE TRIGGER region_fault_category_version_guard BEFORE INSERT ON app.region_fault_category_versions
+ FOR EACH ROW EXECUTE FUNCTION app.validate_fault_category_version();
+
+CREATE FUNCTION app.protect_fault_category_identity() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF NEW.code IS DISTINCT FROM OLD.code OR NEW.level IS DISTINCT FROM OLD.level OR NEW.parent_id IS DISTINCT FROM OLD.parent_id
+ THEN RAISE EXCEPTION 'Fault category identity is immutable'; END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER fault_category_identity_guard BEFORE UPDATE ON app.fault_categories
+ FOR EACH ROW EXECUTE FUNCTION app.protect_fault_category_identity();
+CREATE FUNCTION app.protect_region_fault_category_identity() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF NEW.region_id IS DISTINCT FROM OLD.region_id OR NEW.code IS DISTINCT FROM OLD.code OR
+    NEW.level IS DISTINCT FROM OLD.level OR NEW.parent_id IS DISTINCT FROM OLD.parent_id
+ THEN RAISE EXCEPTION 'Regional fault category identity is immutable'; END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER region_fault_category_identity_guard BEFORE UPDATE ON app.region_fault_categories
+ FOR EACH ROW EXECUTE FUNCTION app.protect_region_fault_category_identity();
+
+CREATE SEQUENCE app.fault_report_number_seq AS BIGINT;
+CREATE TABLE app.fault_reports (
+ id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ report_no VARCHAR(40) NOT NULL UNIQUE DEFAULT ('RPT-' || nextval('app.fault_report_number_seq')::text),
+ reporter_user_id BIGINT NOT NULL REFERENCES app.users(id),
+ submitted_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ observed_at TIMESTAMPTZ NOT NULL,
+ original_region_id BIGINT NOT NULL REFERENCES app.regions(id),
+ original_facility_id BIGINT REFERENCES app.facilities(id),
+ facility_category_id BIGINT REFERENCES app.facility_categories(id),
+ original_global_category_version_id BIGINT NOT NULL REFERENCES app.fault_category_versions(id),
+ original_region_category_version_id BIGINT REFERENCES app.region_fault_category_versions(id),
+ location_text VARCHAR(300),
+ component_text VARCHAR(120),
+ description VARCHAR(3000) NOT NULL,
+ CHECK(observed_at<=submitted_at+INTERVAL '5 minutes'),
+ CHECK(original_facility_id IS NOT NULL OR (facility_category_id IS NOT NULL AND location_text IS NOT NULL))
+);
+CREATE INDEX ix_fault_reports_reporter ON app.fault_reports(reporter_user_id,submitted_at DESC,id DESC);
+CREATE INDEX ix_fault_reports_region ON app.fault_reports(original_region_id,submitted_at DESC,id DESC);
+
+CREATE TABLE app.fault_report_state (
+ report_id BIGINT PRIMARY KEY REFERENCES app.fault_reports(id),
+ status VARCHAR(32) NOT NULL CHECK(status IN
+  ('PENDING_FACILITY_VERIFICATION','PENDING_REVIEW','UNDER_REVIEW','REJECTED')),
+ verified_facility_id BIGINT REFERENCES app.facilities(id),
+ verified_region_id BIGINT REFERENCES app.regions(id),
+ verified_region_category_version_id BIGINT REFERENCES app.region_fault_category_versions(id),
+ row_version BIGINT NOT NULL DEFAULT 0 CHECK(row_version>=0),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE app.fault_report_supplements (
+ id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ report_id BIGINT NOT NULL REFERENCES app.fault_reports(id),
+ actor_id BIGINT NOT NULL REFERENCES app.users(id),
+ content VARCHAR(2000) NOT NULL,
+ idempotency_key VARCHAR(80) NOT NULL,
+ request_digest CHAR(64) NOT NULL,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(actor_id,idempotency_key)
+);
+CREATE TABLE app.fault_report_reviews (
+ id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ report_id BIGINT NOT NULL REFERENCES app.fault_reports(id),
+ actor_id BIGINT NOT NULL REFERENCES app.users(id),
+ decision VARCHAR(32) NOT NULL CHECK(decision IN ('BEGIN_REVIEW','VERIFY_FACILITY','REJECT')),
+ old_status VARCHAR(32) NOT NULL,
+ new_status VARCHAR(32) NOT NULL,
+ reason VARCHAR(1000) NOT NULL,
+ internal_note VARCHAR(2000),
+ public_reject_reason VARCHAR(1000),
+ before_values JSONB NOT NULL DEFAULT '{}'::jsonb,
+ after_values JSONB NOT NULL DEFAULT '{}'::jsonb,
+ idempotency_key VARCHAR(80) NOT NULL,
+ request_digest CHAR(64) NOT NULL,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(actor_id,idempotency_key),
+ CHECK(decision<>'REJECT' OR (new_status='REJECTED' AND public_reject_reason IS NOT NULL))
+);
+CREATE INDEX ix_fault_report_reviews_history ON app.fault_report_reviews(report_id,created_at,id);
+CREATE INDEX ix_fault_report_supplements_history ON app.fault_report_supplements(report_id,created_at,id);
+
+-- Runtime can append report facts and audit history, but cannot rewrite them.
+REVOKE UPDATE,DELETE ON app.fault_category_versions,app.region_fault_category_versions,
+ app.fault_reports,app.fault_report_supplements,app.fault_report_reviews FROM app_runtime;
+REVOKE DELETE ON app.fault_categories,app.region_fault_categories,app.fault_report_state FROM app_runtime;
