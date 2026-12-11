@@ -192,7 +192,7 @@ public class RepairService {
             metadata.put("arrivalMethod",method);
             if("MANUAL".equals(method)){
                 metadata.put("arrivalExplanation",required(body.arrivalExplanation(),1000));
-                if(arrivalEvidenceId==null)throw new IllegalArgumentException("Manual arrival confirmation requires a现场照片证据。");
+                if(arrivalEvidenceId==null)throw new IllegalArgumentException("手动到场确认必须先上传现场照片。");
                 Boolean evidence=jdbc.query("""
                     SELECT EXISTS(SELECT 1 FROM app.work_order_repair_attachments
                      WHERE id=? AND repair_round_id=? AND uploader_user_id=?
@@ -200,9 +200,10 @@ public class RepairService {
                     """,rs->rs.next()&&rs.getBoolean(1),arrivalEvidenceId,roundId,actor.id());
                 if(!Boolean.TRUE.equals(evidence))throw new RepairBusinessRuleException("Upload an available arrival photo before confirming arrival.");
                 metadata.put("arrivalEvidenceAttachmentId",arrivalEvidenceId);
-            }else if(body.arrivalExplanation()!=null&&!body.arrivalExplanation().isBlank()){
-                metadata.put("arrivalExplanation",optional(body.arrivalExplanation(),1000));
-                if(arrivalEvidenceId!=null)metadata.put("arrivalEvidenceAttachmentId",arrivalEvidenceId);
+            }else{
+                if(arrivalEvidenceId!=null)throw new IllegalArgumentException("GPS arrival confirmation cannot reference a manual-arrival photo.");
+                if(body.arrivalExplanation()!=null&&!body.arrivalExplanation().isBlank())
+                    metadata.put("arrivalExplanation",optional(body.arrivalExplanation(),1000));
             }
         }else if(body.arrivalMethod()!=null||body.arrivalExplanation()!=null||arrivalEvidenceId!=null){
             throw new IllegalArgumentException("Arrival details are only valid for arrival confirmation records.");
