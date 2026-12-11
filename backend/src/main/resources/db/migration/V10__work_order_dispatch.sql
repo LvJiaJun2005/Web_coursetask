@@ -81,7 +81,8 @@ CREATE TABLE app.work_order_assignments (
      AND responded_by=assigned_to AND responded_at IS NOT NULL
      AND length(btrim(response_reason))>0
      AND response_idempotency_key IS NOT NULL AND response_digest IS NOT NULL
-     AND resolved_by IS NULL AND resolved_at IS NULL AND resolution_reason IS NULL)
+     AND resolved_by=assigned_to AND resolved_at=responded_at
+     AND resolution_reason=response_reason)
    OR
    (status='EXPIRED'
      AND responded_by IS NULL AND responded_at IS NULL AND response_reason IS NULL
@@ -204,11 +205,15 @@ BEGIN
      RAISE EXCEPTION 'A technician response must be submitted by the assigned technician before the deadline';
    END IF;
    IF NEW.status='ACCEPTED' AND (NEW.response_reason IS NOT NULL
-      OR NEW.response_idempotency_key IS NULL OR NEW.response_digest IS NULL) THEN
-     RAISE EXCEPTION 'An acceptance requires an idempotent response record and no refusal reason';
+      OR NEW.response_idempotency_key IS NULL OR NEW.response_digest IS NULL
+      OR NEW.resolved_by IS NOT NULL OR NEW.resolved_at IS NOT NULL OR NEW.resolution_reason IS NOT NULL) THEN
+     RAISE EXCEPTION 'An acceptance requires an idempotent response record and no refusal or resolution reason';
    END IF;
    IF NEW.status='DECLINED' AND (NEW.response_reason IS NULL OR length(btrim(NEW.response_reason))=0
-      OR NEW.response_idempotency_key IS NULL OR NEW.response_digest IS NULL) THEN
+      OR NEW.response_idempotency_key IS NULL OR NEW.response_digest IS NULL
+      OR NEW.resolved_by IS DISTINCT FROM OLD.assigned_to
+      OR NEW.resolved_at IS DISTINCT FROM NEW.responded_at
+      OR NEW.resolution_reason IS DISTINCT FROM NEW.response_reason) THEN
      RAISE EXCEPTION 'A refusal requires a reason and an idempotent response record';
    END IF;
  ELSIF NEW.status='EXPIRED' THEN
