@@ -34,9 +34,9 @@ upload_attachment() {
   local actor="$1" round_id="$2" file="$3" purpose="$4" expected="$5" key="$6"
   local jar="$work/$actor.cookies" token status
   token=$(awk '$6=="XSRF-TOKEN"{print $7}' "$jar" | tail -1)
-  status=$(curl -sS --max-time 40 -X POST -b "$jar" -c "$jar"
-    -H "X-XSRF-TOKEN: $token" -H "Idempotency-Key: $key"
-    -F "evidenceType=$purpose" -F "file=@$file;type=image/png"
+  status=$(curl -sS --max-time 40 -X POST -b "$jar" -c "$jar" \
+    -H "X-XSRF-TOKEN: $token" -H "Idempotency-Key: $key" \
+    -F "evidenceType=$purpose" -F "file=@$file;type=image/png" \
     -o "$work/response.json" -w '%{http_code}' "$base/api/repair-rounds/$round_id/attachments")
   if [[ "$status" != "$expected" ]]; then
     printf 'FAIL %s multipart attachment: expected %s, received %s; response=%s\n' "$actor" "$expected" "$status" "$(cat "$work/response.json")" >&2
