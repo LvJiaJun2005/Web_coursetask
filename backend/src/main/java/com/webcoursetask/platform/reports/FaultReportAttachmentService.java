@@ -112,8 +112,8 @@ public class FaultReportAttachmentService {
         registerAfterCompletion(() -> { }, () -> storage.deleteStage(storageKey));
         Long id = jdbc.queryForObject("""
             INSERT INTO app.fault_report_attachments(report_id,uploader_user_id,storage_key,
-              original_file_name,media_type,byte_size,sha256,width,height,status,idempotency_key,request_digest)
-            VALUES (?,?,?,?,?,?,?,?,?,'PENDING_STORAGE',?,?) RETURNING id
+              original_file_name,media_type,byte_size,sha256,width,height,idempotency_key,request_digest)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING id
             """, Long.class, reportId, actor.id(), storageKey, image.fileName(), image.mediaType(),
             image.bytes().length, image.sha256(), image.width(), image.height(), key, digest);
         audit(actor.id(), "FAULT_REPORT_ATTACHMENT_UPLOAD", reportId,
