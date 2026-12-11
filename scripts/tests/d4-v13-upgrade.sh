@@ -45,6 +45,7 @@ SELECT to_regclass('app.work_order_repair_rounds') IS NOT NULL
  AND (SELECT count(*) FROM app.work_order_repair_records)=0
  AND (SELECT count(*) FROM app.work_order_repair_attachments)=0
  AND (SELECT count(*) FROM app.work_order_repair_safety_assessments)=0
+ AND (SELECT count(*) FROM app.work_order_repair_safety_items WHERE active)=4
  AND (SELECT count(*) FROM app.work_order_repair_submissions)=0
  AND EXISTS(SELECT 1 FROM app.permissions WHERE permission_code='TECHNICIAN_REPAIR_EXECUTE')
  AND EXISTS(SELECT 1 FROM app.role_permissions
