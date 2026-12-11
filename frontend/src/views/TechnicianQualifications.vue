@@ -18,6 +18,7 @@ const serviceRegions=ref<TechnicianServiceRegion[]>([])
 const globalOptions=ref<FaultCategoryOption[]>([])
 const selectedGlobalVersion=ref('')
 const requirementSets=ref<QualificationRequirementSet[]>([])
+const currentRequirementSet=computed(()=>requirementSets.value.find(x=>x.status==='CURRENT')??null)
 const requirementReason=ref('')
 const requirementLevels=ref<Record<number,''|'REQUIRED'|'PREFERRED'>>({})
 const reviewReasons=ref<Record<number,string>>({})
@@ -33,13 +34,12 @@ async function loadCatalog(){
   catalog.value=(await technicianQualifications.catalog()).data
 }
 async function loadRequirements(){
-  requirementSet.value=null;requirementLevels.value={}
+  requirementSets.value=[];requirementLevels.value={};requirementReason.value=''
   if(!selectedGlobalVersion.value)return
   const result=await technicianQualifications.requirements(Number(selectedGlobalVersion.value))
-  requirementSet.value=result.data
-  requirementReason.value=''
+  requirementSets.value=result.data
   const levels:Record<number,''|'REQUIRED'|'PREFERRED'>={}
-  for(const item of result.data.requirements)levels[item.qualificationId]=item.requirementLevel
+  for(const item of currentRequirementSet.value?.requirements??[])levels[item.qualificationId]=item.requirementLevel
   requirementLevels.value=levels
 }
 async function load(){
@@ -181,7 +181,7 @@ onMounted(load)
       </p>
       <div class="table-wrap"><table><thead><tr><th>资质</th><th>类型</th><th>要求等级</th><th>有效期</th></tr></thead>
         <tbody><tr v-for="item in activeCatalog" :key="item.id">
-          <td>{{item.name}} <small>{{item.code}}</small></td>
+          <td>{{item.name}} <small>{{item.qualificationCode}}</small></td>
           <td>{{item.qualificationType==='SKILL'?'技能':'证书'}}</td>
           <td><select v-model="requirementLevels[item.id]">
             <option value="">不要求</option><option value="REQUIRED">必需</option><option value="PREFERRED">优先</option>
@@ -217,7 +217,7 @@ onMounted(load)
       <form class="editor-grid" @submit.prevent="submitEvidence">
         <label>资质项目<select v-model="submission.qualificationId" required>
           <option value="">请选择</option><option v-for="item in activeCatalog" :key="item.id" :value="String(item.id)">
-            {{item.name}} · {{item.type==='SKILL'?'技能':'证书'}}{{item.requiresExpiry?' · 需有效期':''}}
+            {{item.name}} · {{item.qualificationType==='SKILL'?'技能':'证书'}}{{item.requiresExpiry?' · 需有效期':''}}
           </option>
         </select></label>
         <label>适用服务区域<select v-model="submission.regionId" required>
