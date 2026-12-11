@@ -242,6 +242,7 @@ public class WorkOrderService {
         }
 
         ReportState report = report(body.reportId(), true);
+        requireRegion(actor, report.regionId(), "WORK_ORDER_CREATE");
         requireRegion(actor, report.regionId(), "FAULT_REPORT_REVIEW");
         if (!"UNDER_REVIEW".equals(report.status()) || report.facilityId() == null)
             throw new WorkOrderBusinessRuleException();
