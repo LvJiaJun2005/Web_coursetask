@@ -247,6 +247,7 @@ DECLARE
  facility_category BIGINT;
  facility_status VARCHAR(16);
  facility_public BOOLEAN;
+ facility_category_status VARCHAR(16);
  global_version_valid BOOLEAN;
  regional_category_valid BOOLEAN;
 BEGIN
@@ -291,12 +292,13 @@ BEGIN
    RAISE EXCEPTION 'A report without a facility must target an active leaf region';
  END IF;
  IF NEW.original_facility_id IS NOT NULL THEN
-   SELECT region_id,category_id,status,public_visible
-     INTO facility_region,facility_category,facility_status,facility_public
-     FROM app.facilities WHERE id=NEW.original_facility_id;
+   SELECT f.region_id,f.category_id,f.status,f.public_visible,fc.status
+     INTO facility_region,facility_category,facility_status,facility_public,facility_category_status
+     FROM app.facilities f JOIN app.facility_categories fc ON fc.id=f.category_id
+     WHERE f.id=NEW.original_facility_id;
    IF facility_region IS NULL OR facility_region<>NEW.original_region_id
       OR facility_category IS DISTINCT FROM NEW.facility_category_id
-      OR facility_status<>'ACTIVE' OR NOT facility_public THEN
+      OR facility_status<>'ACTIVE' OR NOT facility_public OR facility_category_status<>'ACTIVE' THEN
      RAISE EXCEPTION 'Report facility is not a matching public active facility';
    END IF;
  END IF;
