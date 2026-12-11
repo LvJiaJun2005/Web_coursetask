@@ -39,6 +39,16 @@ test('real backend: campus creates and supplements a fault report in the browser
   await page.getByLabel('补充内容').fill('浏览器联调补充：故障发生时伴随闪烁。')
   await page.getByRole('button',{name:'追加说明'}).click()
   await expect(page.getByText('浏览器联调补充：故障发生时伴随闪烁。')).toBeVisible()
+
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC','base64')
+  await page.getByLabel('选择现场图片').setInputFiles({name:'browser-evidence.png',mimeType:'image/png',buffer:png})
+  await page.getByRole('button',{name:'上传图片'}).click()
+  await expect(page.getByRole('status')).toContainText('图片已完成内容校验、重新编码并安全保存。')
+  await expect(page.getByText('browser-evidence.png')).toBeVisible()
+  const downloadPromise=page.waitForEvent('download')
+  await page.getByRole('button',{name:'下载图片'}).click()
+  const download=await downloadPromise
+  expect(download.suggestedFilename()).toBe('browser-evidence.png')
 })
 
 test('real backend: administrator manages taxonomy and completes report review in the browser', async ({ page }) => {
@@ -61,6 +71,12 @@ test('real backend: administrator manages taxonomy and completes report review i
   const row=page.getByRole('row').filter({hasText:description})
   await expect(row).toBeVisible()
   await row.getByRole('button',{name:'查看详情'}).click()
+  await expect(page.getByText('现场图片证据',{exact:true})).toBeVisible()
+  await expect(page.getByText('browser-evidence.png')).toBeVisible()
+  const adminDownloadPromise=page.waitForEvent('download')
+  await page.getByRole('button',{name:'下载图片'}).click()
+  const adminDownload=await adminDownloadPromise
+  expect(adminDownload.suggestedFilename()).toBe('browser-evidence.png')
   await expect(page.getByText('审核操作',{exact:true})).toBeVisible()
   await page.getByLabel('同区域、同设施类型的公开设施').selectOption(facility)
   await page.getByLabel('审核原因').fill('浏览器联调：核实设施与上报位置一致。')
