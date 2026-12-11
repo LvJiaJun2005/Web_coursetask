@@ -136,8 +136,20 @@ BEGIN
  IF NOT EXISTS(
    SELECT 1 FROM app.users u
    WHERE u.id=NEW.assigned_by AND u.role_code='BUSINESS_ADMIN' AND u.status='ACTIVE'
+ ) OR NOT EXISTS(
+   SELECT 1 FROM app.effective_region_permissions p
+   JOIN app.active_region_ancestry a
+     ON p.region_id IS NULL OR p.region_id=a.ancestor_id
+   WHERE p.user_id=NEW.assigned_by AND p.permission_code='WORK_ORDER_DISPATCH'
+     AND a.region_id=order_region
+ ) OR NOT EXISTS(
+   SELECT 1 FROM app.effective_region_permissions p
+   JOIN app.active_region_ancestry a
+     ON p.region_id IS NULL OR p.region_id=a.ancestor_id
+   WHERE p.user_id=NEW.assigned_by AND p.permission_code='WORK_ORDER_READ_SCOPED'
+     AND a.region_id=order_region
  ) THEN
-   RAISE EXCEPTION 'The dispatcher must be an active business administrator';
+   RAISE EXCEPTION 'The dispatcher must have current work-order read and dispatch authority in the order region';
  END IF;
 
  IF NOT EXISTS(
@@ -199,8 +211,17 @@ BEGIN
  IF NEW.status IN ('ACCEPTED','DECLINED') THEN
    IF NEW.responded_by IS DISTINCT FROM OLD.assigned_to
       OR NEW.responded_at IS NULL OR NEW.responded_at<OLD.assigned_at
-      OR (OLD.response_deadline IS NOT NULL AND NEW.responded_at>OLD.response_deadline) THEN
-     RAISE EXCEPTION 'A technician response must be submitted by the assigned technician before the deadline';
+      OR (OLD.response_deadline IS NOT NULL AND NEW.responded_at>OLD.response_deadline)
+      OR NOT EXISTS(
+        SELECT 1 FROM app.users u
+        JOIN app.user_region_memberships m
+          ON m.user_id=u.id AND m.membership_type='SERVICE_AREA'
+        JOIN app.active_region_ancestry a
+          ON a.region_id=(SELECT region_id_snapshot FROM app.work_orders WHERE id=OLD.work_order_id)
+         AND a.ancestor_id=m.region_id
+        WHERE u.id=OLD.assigned_to AND u.role_code='TECHNICIAN' AND u.status='ACTIVE'
+      ) THEN
+     RAISE EXCEPTION 'A technician response must come from the active assigned technician serving the work-order region and arrive before the deadline';
    END IF;
    IF NEW.status='ACCEPTED' AND (NEW.response_reason IS NOT NULL
       OR NEW.response_idempotency_key IS NULL OR NEW.response_digest IS NULL
@@ -225,8 +246,22 @@ BEGIN
    IF NEW.resolved_by IS NULL OR NEW.resolved_at IS NULL
       OR NEW.resolution_reason IS NULL OR length(btrim(NEW.resolution_reason))=0
       OR NOT EXISTS(SELECT 1 FROM app.users u
-        WHERE u.id=NEW.resolved_by AND u.role_code='BUSINESS_ADMIN' AND u.status='ACTIVE') THEN
-     RAISE EXCEPTION 'Revoking a dispatch requires an active administrator and a reason';
+        WHERE u.id=NEW.resolved_by AND u.role_code='BUSINESS_ADMIN' AND u.status='ACTIVE')
+      OR NOT EXISTS(
+        SELECT 1 FROM app.effective_region_permissions p
+        JOIN app.active_region_ancestry a
+          ON p.region_id IS NULL OR p.region_id=a.ancestor_id
+        WHERE p.user_id=NEW.resolved_by AND p.permission_code='WORK_ORDER_DISPATCH'
+          AND a.region_id=(SELECT region_id_snapshot FROM app.work_orders WHERE id=OLD.work_order_id)
+      )
+      OR NOT EXISTS(
+        SELECT 1 FROM app.effective_region_permissions p
+        JOIN app.active_region_ancestry a
+          ON p.region_id IS NULL OR p.region_id=a.ancestor_id
+        WHERE p.user_id=NEW.resolved_by AND p.permission_code='WORK_ORDER_READ_SCOPED'
+          AND a.region_id=(SELECT region_id_snapshot FROM app.work_orders WHERE id=OLD.work_order_id)
+      ) THEN
+     RAISE EXCEPTION 'Revoking a dispatch requires an active administrator with regional dispatch authority and a reason';
    END IF;
  END IF;
  RETURN NEW;
