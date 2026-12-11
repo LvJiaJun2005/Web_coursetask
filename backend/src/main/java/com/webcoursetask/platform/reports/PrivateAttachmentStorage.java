@@ -6,6 +6,9 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.attribute.FileAttribute;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -124,24 +127,63 @@ public class PrivateAttachmentStorage {
     }
 
     private Path rootDirectory() throws IOException {
-        Files.createDirectories(configuredRoot);
-        if (Files.isSymbolicLink(configuredRoot)) {
-            throw new StorageException("Attachment storage root must not be a symbolic link.");
+        if (Files.exists(configuredRoot, LinkOption.NOFOLLOW_LINKS)) {
+            if (Files.isSymbolicLink(configuredRoot)) {
+                throw new StorageException("Attachment storage root must not be a symbolic link.");
+            }
+            Path root = configuredRoot.toRealPath(LinkOption.NOFOLLOW_LINKS);
+            verifyPrivateDirectory(root);
+            return root;
         }
+        Path parent = configuredRoot.getParent();
+        if (parent == null) throw new StorageException("Attachment storage root must be a dedicated directory.");
+        Files.createDirectories(parent);
+        createPrivateDirectory(configuredRoot);
         Path root = configuredRoot.toRealPath(LinkOption.NOFOLLOW_LINKS);
-        privateDirectory(root);
+        verifyPrivateDirectory(root);
         return root;
     }
 
     private Path stagingDirectory() throws IOException {
         Path root = rootDirectory();
         Path staging = root.resolve(".staging");
-        Files.createDirectories(staging);
-        if (Files.isSymbolicLink(staging)) {
-            throw new StorageException("Attachment staging directory must not be a symbolic link.");
+        if (Files.exists(staging, LinkOption.NOFOLLOW_LINKS)) {
+            if (Files.isSymbolicLink(staging)) {
+                throw new StorageException("Attachment staging directory must not be a symbolic link.");
+            }
+            verifyPrivateDirectory(staging);
+        } else {
+            createPrivateDirectory(staging);
+            verifyPrivateDirectory(staging);
         }
-        privateDirectory(staging);
         return staging;
+    }
+
+    private void createPrivateDirectory(Path path) throws IOException {
+        Set<PosixFilePermission> ownerOnly = Set.of(PosixFilePermission.OWNER_READ,
+            PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE);
+        FileAttribute<Set<PosixFilePermission>> attribute = PosixFilePermissions.asFileAttribute(ownerOnly);
+        try {
+            Files.createDirectory(path, attribute);
+        } catch (UnsupportedOperationException e) {
+            Files.createDirectory(path);
+            try { Files.setPosixFilePermissions(path, ownerOnly); }
+            catch (UnsupportedOperationException ignored) { }
+        } catch (FileAlreadyExistsException e) {
+            if (Files.isSymbolicLink(path)) throw new StorageException("Private storage directory cannot be a symbolic link.");
+        }
+    }
+
+    private void verifyPrivateDirectory(Path path) throws IOException {
+        try {
+            Set<PosixFilePermission> permissions = Files.getPosixFilePermissions(path, LinkOption.NOFOLLOW_LINKS);
+            if (permissions.stream().anyMatch(permission ->
+                permission.name().startsWith("GROUP_") || permission.name().startsWith("OTHERS_"))) {
+                throw new StorageException("Private attachment directories must not grant group or other access.");
+            }
+        } catch (UnsupportedOperationException ignored) {
+            // Windows and non-POSIX file systems must be secured with operating-system ACLs.
+        }
     }
 
     private void verify(Path file, String expectedSha256) throws IOException {
@@ -158,12 +200,6 @@ public class PrivateAttachmentStorage {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
-    }
-
-    private void privateDirectory(Path path) {
-        try { Files.setPosixFilePermissions(path, Set.of(PosixFilePermission.OWNER_READ,
-            PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE)); }
-        catch (UnsupportedOperationException | IOException ignored) { }
     }
 
     private void privateFile(Path path) {
