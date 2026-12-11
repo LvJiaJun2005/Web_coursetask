@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# D4-3 API and real-browser integration: start, append-only timeline, private evidence and result submission.
+set -Eeuo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "${D4_REPAIR_CI:-}" == 1 ]]
+[[ "${DB_NAME:-}" == campus_ops_db && "${DB_HOST:-localhost}" == localhost ]]
+: "${BOOTSTRAP_ADMIN_USERNAME:?}" "${BOOTSTRAP_ADMIN_PASSWORD:?}" "${DB_PASSWORD:?}"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+base=http://localhost:8080
+fixture_password='D4TestOnly-2026-Strong!'
+count=0
+
+request() {
+  local actor="$1" method="$2" path="$3" expected="$4" body="${5:-}" version="${6:-}" key="${7:-}"
+  local jar="$work/$actor.cookies" token status
+  touch "$jar"
+  local -a args=(-sS --max-time 40 -X "$method" -b "$jar" -c "$jar" -o "$work/response.json" -w '%{http_code}')
+  if [[ "$method" != GET ]]; then
+    token=$(awk '$6=="XSRF-TOKEN"{print $7}' "$jar" | tail -1)
+    args+=(-H "X-XSRF-TOKEN: $token")
+  fi
+  if [[ -n "$body" ]]; then args+=(-H 'Content-Type: application/json' --data "$body"); fi
+  if [[ -n "$version" ]]; then args+=(-H "If-Match: \"$version\""); fi
+  if [[ -n "$key" ]]; then args+=(-H "Idempotency-Key: $key"); fi
+  status=$(curl "${args[@]}" "$base$path")
+  if [[ "$status" != "$expected" ]]; then
+    printf 'FAIL %s %s %s: expected %s, received %s; response=%s\n' "$actor" "$method" "$path" "$expected" "$status" "$(cat "$work/response.json")" >&2
+    if [[ -f /tmp/backend.log ]]; then tail -n 180 /tmp/backend.log >&2; fi
+    exit 1
+  fi
+  count=$((count+1))
+}
+check() {
+  if ! jq -e "$@" "$work/response.json" >/dev/null; then
+    printf 'FAIL JSON assertion: %s; response=%s\n' "$*" "$(cat "$work/response.json")" >&2
+    exit 1
+  fi
+}
+login() {
+  local actor="$1" username="$2" password="$3"
+  request "$actor" GET /api/auth/csrf 200
+  request "$actor" POST /api/auth/login 200 "$(jq -nc --arg u "$username" --arg p "$password" '{username:$u,password:$p}')"
+  check '.authenticated==true'
+}
+sql() {
+  PGPASSWORD="$DB_PASSWORD" psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" -c "$1"
+}
+uid() { jq -er '.data.id' "$work/response.json"; }
+
+login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
+order_id=$(sql "SELECT id FROM app.work_orders WHERE event_description='D4-2 electrical qualification required fixture two' AND status='PENDING_DISPATCH' ORDER BY id DESC LIMIT 1")
+tech_id=$(sql "SELECT id FROM app.users WHERE username='d4-qualification-tech' AND role_code='TECHNICIAN' AND status='ACTIVE'")
+region_id=$(sql "SELECT region_id_snapshot FROM app.work_orders WHERE id=$order_id")
+[[ -n "$order_id" && -n "$tech_id" && -n "$region_id" ]]
+
+# The new order snapshots the empty v2 requirement set; the technician is therefore eligible.
+request root GET "/api/work-orders/$order_id/dispatch-candidates" 200
+check --argjson id "$tech_id" 'any(.data.candidates[];.id==$id and .qualificationAssessment=="NOT_REQUIRED")'
+
+# Create an ordinary dispatch and explicitly accept it before repair may start.
+version=$(sql "SELECT row_version FROM app.work_orders WHERE id=$order_id")
+assignment_body=$(jq -nc --argjson t "$tech_id" '{technicianUserId:$t,assignmentMode:"NORMAL",note:"D4-3 repair lifecycle integration",reason:null,responseDeadline:null}')
+request root POST "/api/work-orders/$order_id/assignments" 201 "$assignment_body" "$version" d4-repair-assignment-001
+assignment_id=$(uid)
+login technician d4-qualification-tech "$fixture_password"
+request technician POST "/api/work-orders/$order_id/assignments/$assignment_id/response" 200 '{"decision":"ACCEPT","reason":null}' "" d4-repair-response-001
+check '.data.status=="ACCEPTED"'
+
+# Start creates round 1 only after the accepted assignment; replaying the same key returns the same round.
+request technician POST "/api/work-orders/$order_id/repair-rounds/current/start" 201 "" 1 d4-repair-start-001
+round_id=$(jq -er '.data.id' "$work/response.json")
+check '.data.roundNo==1 and .data.status=="IN_PROGRESS" and any(.data.records[];.recordType=="STARTED")'
+request technician POST "/api/work-orders/$order_id/repair-rounds/current/start" 201 "" 1 d4-repair-start-001
+[[ "$(jq -er '.data.id' "$work/response.json")" == "$round_id" ]]
+
+# An unrelated technician cannot inspect this round; malformed manual arrival is rejected.
+login other d4-technician-one "$fixture_password"
+request other GET "/api/work-orders/$order_id/repair-rounds" 404
+login technician d4-qualification-tech "$fixture_password"
+request technician POST "/api/repair-rounds/$round_id/records" 400   '{"recordType":"ARRIVAL_CONFIRMED","content":"现场到达","arrivalMethod":"MANUAL"}' "" d4-repair-arrival-invalid
+check '.error.code=="VALIDATION_FAILED"'
+
+# Append a normal note twice with the same key; a different payload under that key must conflict.
+note_body='{"recordType":"NOTE","content":"API integration: inspected the supply cable and confirmed the fault location."}'
+request technician POST "/api/repair-rounds/$round_id/records" 201 "$note_body" "" d4-repair-note-001
+note_id=$(uid)
+request technician POST "/api/repair-rounds/$round_id/records" 201 "$note_body" "" d4-repair-note-001
+[[ "$(uid)" == "$note_id" ]]
+request technician POST "/api/repair-rounds/$round_id/records" 409   '{"recordType":"NOTE","content":"A different payload cannot reuse the same key."}' "" d4-repair-note-001
+
+# A result without an available post-repair image is rejected and leaves the round in progress.
+request technician POST "/api/repair-rounds/$round_id/submissions" 422   '{"diagnosis":"Loose terminal","actionTaken":"Retightened the terminal","resultSummary":"The equipment works."}' 0 d4-repair-submit-no-evidence
+check '.error.code=="BUSINESS_RULE_VIOLATION"'
+[[ "$(sql "SELECT status FROM app.work_orders WHERE id=$order_id")" == "IN_PROGRESS" ]]
+
+# The UI now completes arrival, timeline, safe image upload and result submission against the real backend.
+png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII='
+export D4_REPAIR_TECHNICIAN_USERNAME=d4-qualification-tech
+export D4_REPAIR_TECHNICIAN_PASSWORD="$fixture_password"
+export D4_REPAIR_BROWSER_WORK_ORDER_ID="$order_id"
+export D4_REPAIR_EVIDENCE_BASE64="$png"
+cd frontend
+npx playwright test tests/repair.integration.spec.ts
+cd ..
+
+# Verify the complete persisted workflow and that history cannot be rewritten or deleted.
+[[ "$(sql "SELECT status FROM app.work_orders WHERE id=$order_id")" == "PENDING_ACCEPTANCE" ]]
+[[ "$(sql "SELECT status FROM app.work_order_repair_rounds WHERE id=$round_id")" == "SUBMITTED" ]]
+[[ "$(sql "SELECT count(*) FROM app.work_order_repair_submissions WHERE repair_round_id=$round_id")" == "1" ]]
+[[ "$(sql "SELECT count(*) FROM app.work_order_repair_attachments WHERE repair_round_id=$round_id AND status='AVAILABLE'")" -ge 1 ]]
+[[ "$(sql "SELECT count(*) FROM app.work_order_repair_records WHERE repair_round_id=$round_id AND record_type='ARRIVAL_CONFIRMED'")" == "1" ]]
+[[ "$(sql "SELECT count(*) FROM app.work_order_repair_records WHERE repair_round_id=$round_id AND record_type='STARTED'")" == "1" ]]
+[[ "$(sql "SELECT count(*) FROM app.work_order_events WHERE work_order_id=$order_id AND event_code='REPAIR_SUBMITTED'")" == "1" ]]
+record_id=$(sql "SELECT id FROM app.work_order_repair_records WHERE repair_round_id=$round_id AND record_type='NOTE' ORDER BY id LIMIT 1")
+if sql "UPDATE app.work_order_repair_records SET content='tampered' WHERE id=$record_id" >/dev/null 2>&1; then
+  echo "FAIL: app_runtime unexpectedly modified append-only repair records." >&2; exit 1
+fi
+if sql "DELETE FROM app.work_order_repair_records WHERE id=$record_id" >/dev/null 2>&1; then
+  echo "FAIL: app_runtime unexpectedly deleted append-only repair records." >&2; exit 1
+fi
+attachment_id=$(sql "SELECT id FROM app.work_order_repair_attachments WHERE repair_round_id=$round_id AND status='AVAILABLE' ORDER BY id LIMIT 1")
+if sql "DELETE FROM app.work_order_repair_attachments WHERE id=$attachment_id" >/dev/null 2>&1; then
+  echo "FAIL: app_runtime unexpectedly deleted repair evidence." >&2; exit 1
+fi
+
+printf 'D4-3 repair integration passed: %s HTTP checks plus real-browser repair start, arrival, timeline, private evidence, result submission and append-only database assertions.\n' "$count"
