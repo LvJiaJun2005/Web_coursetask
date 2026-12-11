@@ -308,6 +308,14 @@ onMounted(async()=>{
       <article v-for="round in repairRounds" :key="round.id" class="repair-round-admin">
         <div class="section-head"><strong>第 {{round.roundNo}} 轮维修 · {{round.status==='IN_PROGRESS'?'维修中':round.status==='SUBMITTED'?'待验收':round.status}}</strong>
           <span class="muted">开始：{{date(round.startedAt)}}{{round.submittedAt?' · 提交：'+date(round.submittedAt):''}}</span></div>
+        <div v-if="round.safetyAssessment" class="editor-inner">
+          <strong>作业安全检查：{{round.safetyAssessment.assessmentStatus==='CLEARED'?'已通过':'未通过'}}</strong>
+          <small class="muted">第 {{round.safetyAssessment.assessmentNo}} 次 · {{date(round.safetyAssessment.checkedAt)}}</small>
+          <ul><li v-for="check in round.safetyAssessment.checks" :key="check.itemCode">
+            {{check.label}} · {{check.outcome==='PASS'?'符合':check.outcome==='FAIL'?'未通过':'不适用'}}
+            <span v-if="check.explanation"> · {{check.explanation}}</span>
+          </li></ul>
+        </div>
         <ul class="report-timeline">
           <li v-for="record in round.records" :key="record.id">
             <time>{{date(record.createdAt)}}</time><strong>{{repairRecordNames[record.recordType]||record.recordType}}</strong>
@@ -319,7 +327,7 @@ onMounted(async()=>{
         <div v-if="repairEvidence[round.id]?.length" class="evidence-list">
           <strong>维修图片证据</strong>
           <ul><li v-for="item in repairEvidence[round.id]" :key="item.id">
-            {{item.fileName}} · {{Math.round(item.byteSize/1024)}} KiB
+            {{item.evidenceType==='ARRIVAL'?'到场现场照片':'维修后照片'}}：{{item.fileName}} · {{Math.round(item.byteSize/1024)}} KiB
             <button type="button" class="secondary" @click="downloadRepairEvidence(round.id,item)">下载查看</button>
           </li></ul>
         </div>
