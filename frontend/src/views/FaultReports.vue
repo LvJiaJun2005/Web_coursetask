@@ -158,6 +158,7 @@ async function loadReviewFacilities(){
 function selectAttachment(event:Event){
   const target=event.target as HTMLInputElement
   attachmentFile.value=target.files?.[0]??null
+  target.value=''
 }
 function attachmentSize(bytes:number){
   return bytes<1024*1024?Math.ceil(bytes/1024)+' KB':(bytes/1024/1024).toFixed(1)+' MB'
@@ -188,7 +189,7 @@ async function downloadAttachment(file:FaultReportAttachment){
     const link=document.createElement('a')
     link.href=url;link.download=file.fileName;link.rel='noopener'
     document.body.append(link);link.click();link.remove()
-    URL.revokeObjectURL(url)
+    window.setTimeout(()=>URL.revokeObjectURL(url),1000)
   }catch(e){error.value=localError(e)}
 }
 async function submitReview(){
@@ -296,7 +297,7 @@ onMounted(init)
         <li v-if="!attachments.length" class="muted">暂无图片附件</li>
       </ul>
       <form v-if="!isAdmin&&detail.status!=='REJECTED'" class="attachment-upload" @submit.prevent="uploadAttachment">
-        <label>选择现场图片<input type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" @change="selectAttachment"></label>
+        <label>选择现场图片<input :key="detail.id+':'+attachments.length" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" @change="selectAttachment"></label>
         <button :disabled="busy||!attachmentFile||attachments.length>=5">上传图片</button>
       </form>
     </section>
