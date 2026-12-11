@@ -86,6 +86,8 @@ SELECT EXISTS(
   SELECT 1 FROM pg_trigger WHERE tgrelid='app.work_orders'::regclass AND tgname='work_order_requires_initial_report'
 ) AND EXISTS(
   SELECT 1 FROM pg_trigger WHERE tgrelid='app.work_order_report_links'::regclass AND tgname='work_order_link_requires_correction'
+) AND EXISTS(
+  SELECT 1 FROM pg_trigger WHERE tgrelid='app.work_order_report_links'::regclass AND tgname='work_order_link_requires_report_state'
 );
 SQL
 
