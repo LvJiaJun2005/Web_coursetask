@@ -197,9 +197,7 @@ BEGIN
  END IF;
  IF report_facility<>order_facility OR report_region<>order_region
     OR report_facility_category<>order_facility_category
-    OR report_fault_category<>order_fault_category
-    OR report_global_version<>order_global_version
-    OR report_region_version IS DISTINCT FROM order_region_version THEN
+    OR report_fault_category<>order_fault_category THEN
    RAISE EXCEPTION 'A report can only link to a work order with the same facility, region and immutable category snapshots';
  END IF;
  IF NOT EXISTS(SELECT 1 FROM app.users u WHERE u.id=NEW.linked_by AND u.role_code='BUSINESS_ADMIN' AND u.status='ACTIVE') THEN
