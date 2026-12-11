@@ -124,6 +124,13 @@ jobs:
             exit 1
           fi
           echo "Runtime DML access and DDL denial verified."
+      - name: Verify D2-3 taxonomy and report schema invariants
+        shell: bash
+        run: |
+          set -a
+          source .env
+          set +a
+          D2_FAULT_REPORT_CI=1 bash scripts/tests/d2-fault-report-schema.sh
       - name: Verify Spring Boot authentication and session lifecycle
         shell: bash
         run: |
