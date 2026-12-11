@@ -35,7 +35,7 @@ test('real backend: administrator manually reviews candidates, creates a work or
   const match=notice?.match(/WO-\d{8}-\d{8}/)
   expect(match).not.toBeNull()
   const createdWorkOrderNo=match![0]
-  await expect(page.getByText(createdWorkOrderNo,{exact:false})).toBeVisible()
+  await expect(page.getByText(createdWorkOrderNo,{exact:true})).toBeVisible()
   await page.getByRole('link',{name:'打开工单管理'}).click()
   await expect(page.getByRole('heading',{name:'工单管理'})).toBeVisible()
   await page.getByLabel('工单编号 / 设施编号 / 描述').fill(createdWorkOrderNo)
