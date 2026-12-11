@@ -210,6 +210,21 @@ public class RepairService {
         }
         RoundState round=round(roundId,true);
         assertWritableRound(actor,round);
+        if("ARRIVAL_CONFIRMED".equals(type)){
+            Boolean alreadyArrived=jdbc.query("""
+                SELECT EXISTS(SELECT 1 FROM app.work_order_repair_records
+                  WHERE repair_round_id=? AND record_type='ARRIVAL_CONFIRMED')
+                """,rs->rs.next()&&rs.getBoolean(1),roundId);
+            if(Boolean.TRUE.equals(alreadyArrived))throw new RepairConflictException();
+        }
+        if("CORRECTION".equals(type)){
+            Boolean originalExists=jdbc.query("""
+                SELECT EXISTS(SELECT 1 FROM app.work_order_repair_records
+                  WHERE id=? AND repair_round_id=? AND record_type<>'CORRECTION')
+                """,rs->rs.next()&&rs.getBoolean(1),corrects,roundId);
+            if(!Boolean.TRUE.equals(originalExists))
+                throw new RepairBusinessRuleException("The corrected record must be an original entry in this repair round.");
+        }
         Long id=jdbc.queryForObject("""
             INSERT INTO app.work_order_repair_records(
               work_order_id,repair_round_id,record_type,content,metadata,corrects_record_id,
