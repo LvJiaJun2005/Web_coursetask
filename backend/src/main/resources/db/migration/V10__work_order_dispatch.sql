@@ -199,9 +199,7 @@ BEGIN
  IF NEW.status IN ('ACCEPTED','DECLINED') THEN
    IF NEW.responded_by IS DISTINCT FROM OLD.assigned_to
       OR NEW.responded_at IS NULL OR NEW.responded_at<OLD.assigned_at
-      OR (OLD.response_deadline IS NOT NULL AND NEW.responded_at>OLD.response_deadline)
-      OR NEW.resolved_by IS NOT NULL OR NEW.resolved_at IS NOT NULL
-      OR NEW.resolution_reason IS NOT NULL THEN
+      OR (OLD.response_deadline IS NOT NULL AND NEW.responded_at>OLD.response_deadline) THEN
      RAISE EXCEPTION 'A technician response must be submitted by the assigned technician before the deadline';
    END IF;
    IF NEW.status='ACCEPTED' AND (NEW.response_reason IS NOT NULL
