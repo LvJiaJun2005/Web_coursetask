@@ -80,6 +80,31 @@ public class ApiExceptionHandler {
         return response(HttpStatus.BAD_REQUEST,"VALIDATION_FAILED","Invalid request body.");
     }
 
+    @ExceptionHandler(com.webcoursetask.platform.reports.FaultReportImageSanitizer.AttachmentRejectedException.class)
+    public ResponseEntity<Map<String,Object>> attachmentRejected(com.webcoursetask.platform.reports.FaultReportImageSanitizer.AttachmentRejectedException e) {
+        return response(HttpStatus.UNPROCESSABLE_ENTITY,"FILE_TYPE_NOT_ALLOWED",e.getMessage());
+    }
+    @ExceptionHandler(com.webcoursetask.platform.reports.FaultReportAttachmentService.AttachmentConflictException.class)
+    public ResponseEntity<Map<String,Object>> attachmentConflict() {
+        return response(HttpStatus.CONFLICT,"ATTACHMENT_CONFLICT","The report or idempotent upload request has changed.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.reports.FaultReportAttachmentService.AttachmentNotFoundException.class)
+    public ResponseEntity<Map<String,Object>> attachmentNotFound() {
+        return response(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND","The requested attachment is unavailable.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.reports.FaultReportAttachmentService.AttachmentQuotaException.class)
+    public ResponseEntity<Map<String,Object>> attachmentQuota() {
+        return response(HttpStatus.CONFLICT,"ATTACHMENT_QUOTA_EXCEEDED","The report has reached its attachment limit.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.reports.FaultReportAttachmentService.AttachmentRateLimitException.class)
+    public ResponseEntity<Map<String,Object>> attachmentRateLimited() {
+        return response(HttpStatus.TOO_MANY_REQUESTS,"RATE_LIMITED","Too many attachment uploads. Retry later.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.reports.PrivateAttachmentStorage.StorageException.class)
+    public ResponseEntity<Map<String,Object>> attachmentStorageUnavailable() {
+        return response(HttpStatus.SERVICE_UNAVAILABLE,"ATTACHMENT_STORAGE_UNAVAILABLE","The private attachment is temporarily unavailable.");
+    }
+
     @ExceptionHandler(com.webcoursetask.platform.catalog.FacilityImportWorkbook.WorkbookRejectedException.class)
     public ResponseEntity<Map<String,Object>> workbookRejected(com.webcoursetask.platform.catalog.FacilityImportWorkbook.WorkbookRejectedException e) {
         return response(HttpStatus.UNPROCESSABLE_ENTITY,"FILE_TYPE_NOT_ALLOWED",e.getMessage());
@@ -92,7 +117,7 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
     public ResponseEntity<Map<String,Object>> uploadTooLarge() {
-        return response(HttpStatus.PAYLOAD_TOO_LARGE,"FILE_TOO_LARGE","The import file exceeds the allowed size.");
+        return response(HttpStatus.PAYLOAD_TOO_LARGE,"FILE_TOO_LARGE","The upload exceeds the allowed size.");
     }
 
     @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
