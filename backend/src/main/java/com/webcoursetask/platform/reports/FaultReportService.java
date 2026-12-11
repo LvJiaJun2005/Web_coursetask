@@ -395,7 +395,7 @@ public class FaultReportService {
         if (!Boolean.TRUE.equals(jdbc.query("""
             SELECT EXISTS(SELECT 1 FROM app.regions r
               JOIN app.active_region_ancestry a ON a.region_id=r.id
-              WHERE r.id=? AND r.parent_id IS NOT NULL
+              WHERE r.id=?
                 AND NOT EXISTS(SELECT 1 FROM app.regions child WHERE child.parent_id=r.id AND child.status='ACTIVE'))
             """, rs -> rs.next() && rs.getBoolean(1), regionId)))
             throw new CatalogAccess.CatalogNotFoundException();
