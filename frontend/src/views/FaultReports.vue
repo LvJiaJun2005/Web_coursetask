@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useAuth } from '../auth'
 import { catalog, faultReports, errorMessage, ApiError, type Facility, type RegionEntry, type ReportRegion,
   type FaultCategoryOption, type FaultReportCreate, type FaultReportDetail, type FaultReportStatus, type FaultReportSummary,
-  type FaultReportReview } from '../api'
+  type FaultReportReview, type FaultReportAttachment } from '../api'
 
 const auth=useAuth()
 const isAdmin=computed(()=>auth.session.roleCode==='BUSINESS_ADMIN')
@@ -21,6 +21,9 @@ const supplementText=ref('')
 const reviewDecision=ref<'VERIFY_FACILITY'|'BEGIN_REVIEW'|'REJECT'>('BEGIN_REVIEW')
 const reviewReason=ref(''),internalNote=ref(''),publicRejectReason=ref(''),verifiedFacilityId=ref('')
 const reviewFacilities=ref<Facility[]>([])
+const attachments=ref<FaultReportAttachment[]>([])
+const attachmentFile=ref<File|null>(null)
+let attachmentKey='',attachmentSignature=''
 let createKey='',createSignature='',supplementKey='',supplementSignature='',reviewKey='',reviewSignature='',contextToken=0
 
 const statusText:Record<FaultReportStatus,string>={
@@ -121,9 +124,10 @@ async function createReport(){
   finally{busy.value=false}
 }
 async function openDetail(id:number){
-  error.value='';detail.value=null
+  error.value='';detail.value=null;attachments.value=[];attachmentFile.value=null
   try{
-    const result=await faultReports.detail(id);detail.value=result.data
+    const [result,files]=await Promise.all([faultReports.detail(id),faultReports.attachments(id)])
+    detail.value=result.data;attachments.value=files.data
     reviewDecision.value=detail.value.status==='PENDING_FACILITY_VERIFICATION'?'VERIFY_FACILITY':detail.value.status==='UNDER_REVIEW'?'REJECT':'BEGIN_REVIEW'
     reviewReason.value='';internalNote.value='';publicRejectReason.value='';verifiedFacilityId.value=''
     reviewFacilities.value=[];reviewKey='';reviewSignature=''
@@ -150,6 +154,43 @@ async function loadReviewFacilities(){
     categoryId:String(detail.value.facilityCategoryId),page:'1',size:'100'})
   try{reviewFacilities.value=(await catalog.facilities(params)).items}
   catch(e){error.value=localError(e)}
+}
+function selectAttachment(event:Event){
+  const target=event.target as HTMLInputElement
+  attachmentFile.value=target.files?.[0]??null
+  target.value=''
+}
+function attachmentSize(bytes:number){
+  return bytes<1024*1024?Math.ceil(bytes/1024)+' KB':(bytes/1024/1024).toFixed(1)+' MB'
+}
+async function uploadAttachment(){
+  if(!detail.value||!attachmentFile.value||busy.value||isAdmin.value)return
+  const d=detail.value,file=attachmentFile.value
+  if(d.status==='REJECTED'){error.value='已驳回的报告不能再上传附件。';return}
+  if(attachments.value.length>=5){error.value='每份报告最多上传 5 张图片。';return}
+  if(file.size<=0||file.size>10*1024*1024){error.value='单张图片不能超过 10 MiB。';return}
+  if(!/\.(jpe?g|png)$/i.test(file.name)){error.value='仅接受 .jpg、.jpeg 或 .png 图片。';return}
+  const signature=JSON.stringify({reportId:d.id,name:file.name,size:file.size,lastModified:file.lastModified})
+  if(signature!==attachmentSignature){attachmentSignature=signature;attachmentKey=crypto.randomUUID()}
+  busy.value=true;error.value='';notice.value=''
+  try{
+    await faultReports.uploadAttachment(d.id,file,attachmentKey)
+    attachmentKey='';attachmentSignature='';attachmentFile.value=null
+    attachments.value=(await faultReports.attachments(d.id)).data
+    notice.value='图片已完成内容校验、重新编码并安全保存。'
+  }catch(e){error.value=localError(e)}
+  finally{busy.value=false}
+}
+async function downloadAttachment(file:FaultReportAttachment){
+  if(!detail.value)return
+  try{
+    const blob=await faultReports.downloadAttachment(detail.value.id,file.id)
+    const url=URL.createObjectURL(blob)
+    const link=document.createElement('a')
+    link.href=url;link.download=file.fileName;link.rel='noopener'
+    document.body.append(link);link.click();link.remove()
+    window.setTimeout(()=>URL.revokeObjectURL(url),1000)
+  }catch(e){error.value=localError(e)}
 }
 async function submitReview(){
   if(!detail.value||busy.value)return
@@ -233,7 +274,7 @@ onMounted(init)
 
   <section v-if="detail" class="editor report-detail">
     <div class="section-head"><div><h2>{{detail.reportNo}} · {{statusText[detail.status]}}</h2><p class="muted">提交时间：{{date(detail.submittedAt)}} · 发现时间：{{date(detail.observedAt)}} · 版本：{{detail.rowVersion}}</p></div>
-      <button class="secondary" @click="detail=null">关闭详情</button></div>
+      <button class="secondary" @click="detail=null;attachments=[];attachmentFile=null">关闭详情</button></div>
     <dl class="report-facts">
       <dt>上报区域</dt><dd>{{detail.originalRegionName}}</dd>
       <dt>原始设施</dt><dd>{{detail.originalFacilityNo||detail.originalFacilityName||'尚未核实具体设施'}}</dd>
@@ -245,6 +286,21 @@ onMounted(init)
       <dt>故障描述</dt><dd>{{detail.description}}</dd>
       <dt v-if="isAdmin">上报人</dt><dd v-if="isAdmin">{{detail.reporterDisplayName}}</dd>
     </dl>
+    <section class="editor-inner attachment-section">
+      <h3>现场图片证据（{{attachments.length}} / 5）</h3>
+      <p class="muted">仅允许 JPEG / PNG；服务端会验证真实内容并重新编码。附件不会公开直链，下载时重新检查报告权限。</p>
+      <ul class="attachment-list">
+        <li v-for="file in attachments" :key="file.id">
+          <span><strong>{{file.fileName}}</strong><small>{{attachmentSize(file.byteSize)}} · {{file.width}} × {{file.height}} · {{date(file.createdAt)}}</small></span>
+          <button type="button" class="secondary" @click="downloadAttachment(file)">下载图片</button>
+        </li>
+        <li v-if="!attachments.length" class="muted">暂无图片附件</li>
+      </ul>
+      <form v-if="!isAdmin&&detail.status!=='REJECTED'" class="attachment-upload" @submit.prevent="uploadAttachment">
+        <label>选择现场图片<input :key="detail.id+':'+attachments.length" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" @change="selectAttachment"></label>
+        <button :disabled="busy||!attachmentFile||attachments.length>=5">上传图片</button>
+      </form>
+    </section>
     <section v-if="!isAdmin&&detail.status!=='REJECTED'" class="editor-inner">
       <h3>追加补充说明</h3><form @submit.prevent="addSupplement"><label>补充内容<textarea v-model="supplementText" maxlength="2000" required></textarea></label>
         <button :disabled="busy||!supplementText.trim()">追加说明</button></form>
@@ -270,5 +326,5 @@ onMounted(init)
 </section>
 </template>
 <style scoped>
-.report-create form{max-width:760px}.report-create fieldset{border:1px solid #ccdbea;border-radius:8px;padding:12px;display:flex;gap:20px;flex-wrap:wrap}.report-create legend{font-weight:600}.report-filters{margin:22px 0}.report-detail{max-width:none}.report-facts{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 14px}.report-facts dt{font-weight:600;color:#526b82}.report-facts dd{margin:0;overflow-wrap:anywhere}.editor-inner{margin:22px 0;padding:16px;border:1px solid #d4e0eb;border-radius:8px;background:#fff}.editor-inner form{max-width:700px}.report-timeline{padding-left:22px}.report-timeline li{padding:8px 0}.report-timeline time,.report-timeline small{display:block;color:#61758a;font-size:12px}.report-timeline p{margin:6px 0;white-space:pre-wrap}@media(max-width:600px){.report-facts{grid-template-columns:1fr;gap:4px}.report-facts dd{margin-bottom:10px}}
+.report-create form{max-width:760px}.report-create fieldset{border:1px solid #ccdbea;border-radius:8px;padding:12px;display:flex;gap:20px;flex-wrap:wrap}.report-create legend{font-weight:600}.report-filters{margin:22px 0}.report-detail{max-width:none}.report-facts{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 14px}.report-facts dt{font-weight:600;color:#526b82}.report-facts dd{margin:0;overflow-wrap:anywhere}.editor-inner{margin:22px 0;padding:16px;border:1px solid #d4e0eb;border-radius:8px;background:#fff}.editor-inner form{max-width:700px}.attachment-list{list-style:none;padding:0;margin:12px 0}.attachment-list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #e2eaf2}.attachment-list small{display:block;color:#61758a;margin-top:4px}.attachment-upload{display:flex;align-items:flex-end;gap:12px;max-width:700px}.attachment-upload label{flex:1}.attachment-section{background:#f9fbfe}.report-timeline{padding-left:22px}.report-timeline li{padding:8px 0}.report-timeline time,.report-timeline small{display:block;color:#61758a;font-size:12px}.report-timeline p{margin:6px 0;white-space:pre-wrap}@media(max-width:600px){.attachment-list li,.attachment-upload{align-items:stretch;flex-direction:column}.report-facts{grid-template-columns:1fr;gap:4px}.report-facts dd{margin-bottom:10px}}
 </style>

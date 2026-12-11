@@ -72,12 +72,15 @@ export function errorMessage(error: unknown, login = false): string {
   if (error.status === 401) return login ? '账号或密码错误。' : '登录状态已失效，请重新登录。'
   if (error.status === 403) return '服务器拒绝此次操作：权限不足或安全校验未通过。请刷新后核对权限。'
   if (error.status === 404) return '资源不存在或不在授权范围内。'
+  if (error.code === 'ATTACHMENT_QUOTA_EXCEEDED') return '每份报告最多 5 张图片，累计不超过 25 MiB。'
+  if (error.code === 'ATTACHMENT_CONFLICT') return '附件请求与已有记录冲突，或报告已驳回；请刷新详情后重试。'
   if (error.status === 409) return '记录已变更或存在冲突，请刷新列表后重试。'
   if (error.status === 428) return '缺少记录版本，请刷新列表后重试。'
   if (error.status === 429) return login ? '登录请求过于频繁，请稍后重试。' : '请求过于频繁，请稍后重试。'
-  if (error.status === 413) return 'Excel 文件超过上传大小限制。'
-  if (error.status === 422) return error.detail || 'Excel 内容或结构不符合导入要求。'
+  if (error.status === 413) return '上传文件超过大小限制。'
+  if (error.status === 422) return error.detail || '文件内容或格式不符合要求。'
   if (error.status === 400) return '输入不符合要求，请检查表单。'
+  if (error.code === 'ATTACHMENT_STORAGE_UNAVAILABLE') return '附件存储暂不可用，请稍后重试。'
   if (error.code === 'CSRF_UNAVAILABLE') return '无法初始化安全令牌，请刷新页面后重试。'
   return '操作未完成（HTTP ' + error.status + '），请核对后重试。'
 }
@@ -185,6 +188,9 @@ export interface FaultReportSummary {
   verifiedRegionCategoryVersionId:number|null
 }
 export interface FaultReportPage {items:FaultReportSummary[];total:number;page:number;size:number}
+export interface FaultReportAttachment {
+  id:number;fileName:string;mediaType:'image/jpeg'|'image/png';byteSize:number;width:number;height:number;createdAt:string
+}
 export interface FaultReportDetail extends FaultReportSummary {
   reporterDisplayName?:string;
   supplements:{id:number;content:string;createdAt:string;actorDisplayName?:string}[];
@@ -209,6 +215,22 @@ export const faultReports={
   create:(body:FaultReportCreate,key:string)=>request<DataEnvelope<{id:number;reportNo:string}>>('/fault-reports','POST',body,undefined,false,key),
   supplement:(id:number,content:string,key:string)=>request<DataEnvelope<{id:number}>>('/fault-reports/'+id+'/supplements','POST',{content},undefined,false,key),
   review:(id:number,version:number,body:FaultReportReview,key:string)=>request<DataEnvelope<{id:number;status:FaultReportStatus;rowVersion:number}>>('/fault-reports/'+id+'/reviews','POST',body,version,false,key),
+  attachments:(id:number)=>request<DataEnvelope<FaultReportAttachment[]>>('/fault-reports/'+id+'/attachments'),
+  uploadAttachment:(id:number,file:File,key:string)=>{
+    const form=new FormData();form.append('file',file)
+    return request<DataEnvelope<FaultReportAttachment>>('/fault-reports/'+id+'/attachments','POST',form,undefined,false,key)
+  },
+  async downloadAttachment(reportId:number,attachmentId:number):Promise<Blob>{
+    const response=await fetch('/api/fault-reports/'+reportId+'/attachments/'+attachmentId+'/content',{
+      credentials:'same-origin',cache:'no-store',headers:{Accept:'image/jpeg,image/png'}
+    })
+    if(!response.ok){
+      const data=await response.json().catch(()=>null)
+      if(response.status===401)onUnauthorized()
+      throw new ApiError(response.status,data?.error?.code||'HTTP_ERROR',data?.error?.message)
+    }
+    return response.blob()
+  },
   managedGlobal:()=>request<DataEnvelope<FaultCategoryManaged[]>>('/admin/fault-categories/global'),
   managedRegional:(regionId:number)=>request<DataEnvelope<FaultCategoryManaged[]>>('/admin/regions/'+regionId+'/fault-categories'),
   createGlobal:(body:unknown,key:string)=>request<DataEnvelope<{id:number}>>('/admin/fault-categories/global','POST',body,undefined,false,key),

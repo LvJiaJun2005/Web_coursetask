@@ -16,3 +16,7 @@ Thumbs.db
 *.key
 **/playwright-report/
 **/test-results/
+
+# Private uploaded evidence (never commit local user files).
+/var/private-attachments/
+**/var/private-attachments/
