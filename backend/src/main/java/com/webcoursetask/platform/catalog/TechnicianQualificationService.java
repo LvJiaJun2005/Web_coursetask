@@ -123,8 +123,12 @@ public class TechnicianQualificationService {
                 throw new RegionAuthorizationService.RegionScopeDeniedException();
         } else if (actor.roleCode() == RoleCode.BUSINESS_ADMIN
             && authorization.hasPermission(actor.id(),"TECHNICIAN_QUALIFICATION_REVIEW")) {
-            if (!authorization.hasCampusPermission(actor.id(),"TECHNICIAN_QUALIFICATION_REVIEW")) {
-                List<Long> regions = authorization.accessibleRegionIds(actor.id(),"TECHNICIAN_QUALIFICATION_REVIEW");
+            if (!authorization.hasCampusPermission(actor.id(),"TECHNICIAN_QUALIFICATION_REVIEW")
+                || !authorization.hasCampusPermission(actor.id(),"WORK_ORDER_READ_SCOPED")) {
+                List<Long> reviewRegions = authorization.accessibleRegionIds(actor.id(),"TECHNICIAN_QUALIFICATION_REVIEW");
+                List<Long> readRegions = authorization.accessibleRegionIds(actor.id(),"WORK_ORDER_READ_SCOPED");
+                Set<Long> regions = new LinkedHashSet<>(reviewRegions);
+                regions.retainAll(readRegions);
                 if (regions.isEmpty()) return List.of();
                 scopePredicate = " AND r.region_id IN (" + String.join(",", java.util.Collections.nCopies(regions.size(),"?")) + ")";
                 args.addAll(regions);
@@ -144,8 +148,12 @@ public class TechnicianQualificationService {
             requireReviewRegion(actor,regionId);
             predicate += " AND r.region_id=?";
             args.add(regionId);
-        } else if (!authorization.hasCampusPermission(actor.id(),"TECHNICIAN_QUALIFICATION_REVIEW")) {
-            List<Long> regions = authorization.accessibleRegionIds(actor.id(),"TECHNICIAN_QUALIFICATION_REVIEW");
+        } else if (!authorization.hasCampusPermission(actor.id(),"TECHNICIAN_QUALIFICATION_REVIEW")
+            || !authorization.hasCampusPermission(actor.id(),"WORK_ORDER_READ_SCOPED")) {
+            List<Long> reviewRegions = authorization.accessibleRegionIds(actor.id(),"TECHNICIAN_QUALIFICATION_REVIEW");
+            List<Long> readRegions = authorization.accessibleRegionIds(actor.id(),"WORK_ORDER_READ_SCOPED");
+            Set<Long> regions = new LinkedHashSet<>(reviewRegions);
+            regions.retainAll(readRegions);
             if (regions.isEmpty()) return List.of();
             predicate += " AND r.region_id IN (" + String.join(",",java.util.Collections.nCopies(regions.size(),"?")) + ")";
             args.addAll(regions);
@@ -221,7 +229,6 @@ public class TechnicianQualificationService {
         long regionId=((Number)current.get("regionId")).longValue();
         requireReviewRegion(actor,regionId);
         long expected=CatalogAccess.version(ifMatch);
-        if(((Number)current.get("rowVersion")).longValue()!=expected)throw new CatalogConflictException();
         String fingerprint=access.fingerprint(List.of(recordId,expected,decision,reason));
         Map<String,Object> previous=jdbc.query("""
             SELECT record_id,request_digest FROM app.technician_qualification_reviews
@@ -232,6 +239,7 @@ public class TechnicianQualificationService {
                 return Map.of("recordId",rs.getLong(1));
             },actor.id(),key);
         if(previous!=null)return record(recordId);
+        if(((Number)current.get("rowVersion")).longValue()!=expected)throw new CatalogConflictException();
         String status=String.valueOf(current.get("status"));
         if((List.of("APPROVE","REJECT").contains(decision)&&!"PENDING".equals(status))
             ||("REVOKE".equals(decision)&&!"VERIFIED".equals(status)))
@@ -319,7 +327,7 @@ public class TechnicianQualificationService {
         String key=requiredKey(idempotencyKey);
         String fingerprint=access.fingerprint(List.of(globalCategoryVersionId,reason,items));
         Long replay=access.replay(actor,"FAULT_CATEGORY_QUALIFICATION_REQUIREMENTS",key,fingerprint);
-        if(replay!=null)return requirements(actor,globalCategoryVersionId);
+        if(replay!=null)return requirementSet(replay);
         Long categoryExists=jdbc.query("""
             SELECT v.id FROM app.fault_category_versions v
             JOIN app.fault_categories c ON c.id=v.category_id
@@ -363,7 +371,37 @@ public class TechnicianQualificationService {
         access.audit(actor,"FAULT_CATEGORY_QUALIFICATION_REQUIREMENTS_PUBLISH","FAULT_CATEGORY_VERSION",
             globalCategoryVersionId,reason);
         access.remember(actor,"FAULT_CATEGORY_QUALIFICATION_REQUIREMENTS",key,fingerprint,setId);
-        return requirements(actor,globalCategoryVersionId);
+        return requirementSet(setId);
+    }
+
+    private Map<String,Object> requirementSet(long setId) {
+        Map<String,Object> result=jdbc.query("""
+            SELECT s.id,s.global_category_version_id AS "globalCategoryVersionId",
+              s.version_no AS "setVersion",s.status,s.reason,s.created_at AS "createdAt",
+              v.category_id AS "categoryId",c.code AS "categoryCode",v.version AS "categoryVersion"
+            FROM app.fault_category_qualification_sets s
+            JOIN app.fault_category_versions v ON v.id=s.global_category_version_id
+            JOIN app.fault_categories c ON c.id=v.category_id
+            WHERE s.id=?
+            """,rs->{
+                if(!rs.next())throw new CatalogNotFoundException();
+                Map<String,Object> value=new LinkedHashMap<>();
+                value.put("setId",rs.getLong(1));value.put("globalCategoryVersionId",rs.getLong(2));
+                value.put("setVersion",rs.getLong(3));value.put("status",rs.getString(4));
+                value.put("reason",rs.getString(5));value.put("createdAt",rs.getTimestamp(6).toInstant().toString());
+                value.put("categoryId",rs.getLong(7));value.put("categoryCode",rs.getString(8));
+                value.put("categoryVersion",rs.getLong(9));
+                return value;
+            },setId);
+        result.put("requirements",jdbc.queryForList("""
+            SELECT r.qualification_id AS "qualificationId",q.qualification_code AS "qualificationCode",
+              q.name,q.qualification_type AS "qualificationType",r.requirement_level AS "requirementLevel",
+              q.requires_expiry AS "requiresExpiry"
+            FROM app.fault_category_qualification_requirements r
+            JOIN app.technician_qualifications q ON q.id=r.qualification_id
+            WHERE r.set_id=? ORDER BY r.requirement_level,q.name,q.id
+            """,setId));
+        return result;
     }
 
     private List<Map<String,Object>> recordQuery(String where,List<Object> args) {
