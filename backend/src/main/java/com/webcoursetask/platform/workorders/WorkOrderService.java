@@ -48,6 +48,8 @@ public class WorkOrderService {
     private record ReportState(long id, long reporterId, long regionId, Long facilityId,
         long facilityCategoryId, long globalVersionId, Long regionVersionId,
         String status, long rowVersion, Instant observedAt, String description) {}
+    private record FacilitySnapshot(String facilityNo, String facilityName, String regionName,
+        String facilityCategoryName) {}
     private record OrderState(long id, String workOrderNo, long facilityId, long regionId,
         long facilityCategoryId, long faultCategoryId, long globalVersionId, Long regionVersionId,
         String status, String priority, long rowVersion) {}
@@ -112,13 +114,11 @@ public class WorkOrderService {
         if (priority != null && !priority.isBlank()) { where.append(" AND w.priority=?"); args.add(priority); }
         if (q != null && !q.isBlank()) {
             String search = required(q, 120);
-            where.append(" AND (strpos(lower(w.work_order_no),lower(?))>0 OR strpos(lower(w.event_description),lower(?))>0 OR strpos(lower(f.facility_no),lower(?))>0)");
+            where.append(" AND (strpos(lower(w.work_order_no),lower(?))>0 OR strpos(lower(w.event_description),lower(?))>0 OR strpos(lower(w.facility_no_snapshot),lower(?))>0)");
             args.add(search); args.add(search); args.add(search);
         }
         String from = """
             FROM app.work_orders w
-            JOIN app.facilities f ON f.id=w.facility_id
-            JOIN app.regions r ON r.id=w.region_id_snapshot
             JOIN app.fault_categories fc ON fc.id=w.fault_category_id
             """ + where;
         Long total = jdbc.queryForObject("SELECT count(*) " + from, Long.class, args.toArray());
@@ -126,8 +126,9 @@ public class WorkOrderService {
         queryArgs.add(size); queryArgs.add((long)(page - 1) * size);
         List<Map<String,Object>> items = jdbc.queryForList("""
             SELECT w.id,w.work_order_no AS "workOrderNo",w.facility_id AS "facilityId",
-              f.facility_no AS "facilityNo",f.name AS "facilityName",w.region_id_snapshot AS "regionId",
-              r.region_name AS "regionName",w.fault_category_id AS "faultCategoryId",fc.code AS "faultCategoryCode",
+              w.facility_no_snapshot AS "facilityNo",w.facility_name_snapshot AS "facilityName",
+              w.region_id_snapshot AS "regionId",w.region_name_snapshot AS "regionName",
+              w.fault_category_id AS "faultCategoryId",fc.code AS "faultCategoryCode",
               w.priority,w.status,w.current_acceptance_user_id AS "acceptanceUserId",
               (SELECT count(*) FROM app.work_order_report_links l WHERE l.work_order_id=w.id AND l.status='ACTIVE') AS "linkedReportCount",
               w.created_at AS "createdAt",w.updated_at AS "updatedAt",w.row_version AS "rowVersion"
@@ -142,8 +143,9 @@ public class WorkOrderService {
         requireRegion(actor, order.regionId(), "WORK_ORDER_READ_SCOPED");
         Map<String,Object> result = jdbc.query("""
             SELECT w.id,w.work_order_no AS "workOrderNo",w.facility_id AS "facilityId",
-              f.facility_no AS "facilityNo",f.name AS "facilityName",w.region_id_snapshot AS "regionId",
-              r.region_name AS "regionName",w.facility_category_id AS "facilityCategoryId",
+              w.facility_no_snapshot AS "facilityNo",w.facility_name_snapshot AS "facilityName",
+              w.region_id_snapshot AS "regionId",w.region_name_snapshot AS "regionName",
+              w.facility_category_id AS "facilityCategoryId",
               w.fault_category_id AS "faultCategoryId",fc.code AS "faultCategoryCode",
               gv.name AS "faultCategoryName",w.global_category_version_id AS "globalCategoryVersionId",
               w.region_category_version_id AS "regionCategoryVersionId",w.event_description AS "eventDescription",
@@ -152,8 +154,6 @@ public class WorkOrderService {
               w.current_acceptance_user_id AS "acceptanceUserId",acceptor.display_name AS "acceptanceName",
               w.created_at AS "createdAt",w.updated_at AS "updatedAt",w.row_version AS "rowVersion"
             FROM app.work_orders w
-            JOIN app.facilities f ON f.id=w.facility_id
-            JOIN app.regions r ON r.id=w.region_id_snapshot
             JOIN app.fault_categories fc ON fc.id=w.fault_category_id
             JOIN app.fault_category_versions gv ON gv.id=w.global_category_version_id
             JOIN app.users creator ON creator.id=w.created_by
@@ -256,13 +256,16 @@ public class WorkOrderService {
             throw new CatalogAccess.CatalogConflictException();
 
         long faultCategoryId = reportFaultCategory(report.globalVersionId());
+        FacilitySnapshot facility = facilitySnapshot(report);
         String workOrderNo = nextWorkOrderNo();
         Long workOrderId = jdbc.queryForObject("""
-            INSERT INTO app.work_orders(work_order_no,facility_id,region_id_snapshot,facility_category_id,
+            INSERT INTO app.work_orders(work_order_no,facility_id,facility_no_snapshot,facility_name_snapshot,
+              region_id_snapshot,region_name_snapshot,facility_category_id,facility_category_name_snapshot,
               fault_category_id,global_category_version_id,region_category_version_id,event_description,
               priority,created_by,current_acceptance_user_id)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING id
-            """, Long.class, workOrderNo, report.facilityId(), report.regionId(), report.facilityCategoryId(),
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id
+            """, Long.class, workOrderNo, report.facilityId(), facility.facilityNo(), facility.facilityName(),
+            report.regionId(), facility.regionName(), report.facilityCategoryId(), facility.facilityCategoryName(),
             faultCategoryId, report.globalVersionId(), report.regionVersionId(), report.description(),
             priority, actor.id(), body.acceptanceUserId());
 
@@ -474,10 +477,10 @@ public class WorkOrderService {
         return jdbc.queryForList("""
             SELECT w.id AS "workOrderId",w.work_order_no AS "workOrderNo",w.status,w.priority,
               w.created_at AS "createdAt",w.event_description AS "eventDescription",
-              f.facility_no AS "facilityNo",f.name AS "facilityName",
+              w.facility_no_snapshot AS "facilityNo",w.facility_name_snapshot AS "facilityName",
               (SELECT count(*) FROM app.work_order_report_links l WHERE l.work_order_id=w.id AND l.status='ACTIVE') AS "linkedReportCount",
               ABS(EXTRACT(EPOCH FROM (w.created_at-?))) AS "timeDistanceSeconds"
-            FROM app.work_orders w JOIN app.facilities f ON f.id=w.facility_id
+            FROM app.work_orders w
             WHERE w.facility_id=? AND w.region_id_snapshot=? AND w.facility_category_id=? AND w.fault_category_id=?
               AND w.status IN ('PENDING_DISPATCH','DISPATCHED','IN_PROGRESS','PENDING_ACCEPTANCE','REWORKING')
             ORDER BY ABS(EXTRACT(EPOCH FROM (w.created_at-?))),w.created_at DESC,w.id DESC
@@ -499,6 +502,20 @@ public class WorkOrderService {
     private void lockCandidateScope(long facilityId, long regionId, long facilityCategoryId, long faultCategoryId) {
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", rs -> null,
             "work-order-candidate:" + facilityId + ":" + regionId + ":" + facilityCategoryId + ":" + faultCategoryId);
+    }
+
+    private FacilitySnapshot facilitySnapshot(ReportState report) {
+        return jdbc.query("""
+            SELECT f.facility_no,f.name,r.region_name,fc.name
+            FROM app.facilities f
+            JOIN app.regions r ON r.id=?
+            JOIN app.facility_categories fc ON fc.id=?
+            WHERE f.id=?
+            FOR SHARE OF f,r,fc
+            """, rs -> {
+                if (!rs.next()) throw new WorkOrderBusinessRuleException();
+                return new FacilitySnapshot(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4));
+            }, report.regionId(), report.facilityCategoryId(), report.facilityId());
     }
 
     private long reportFaultCategory(long globalVersionId) {
