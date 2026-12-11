@@ -72,6 +72,8 @@ export function errorMessage(error: unknown, login = false): string {
   if (error.status === 401) return login ? '账号或密码错误。' : '登录状态已失效，请重新登录。'
   if (error.status === 403) return '服务器拒绝此次操作：权限不足或安全校验未通过。请刷新后核对权限。'
   if (error.status === 404) return '资源不存在或不在授权范围内。'
+  if (error.code === 'ATTACHMENT_QUOTA_EXCEEDED') return '每份报告最多 5 张图片，累计不超过 25 MiB。'
+  if (error.code === 'ATTACHMENT_CONFLICT') return '附件请求与已有记录冲突，或报告已驳回；请刷新详情后重试。'
   if (error.status === 409) return '记录已变更或存在冲突，请刷新列表后重试。'
   if (error.status === 428) return '缺少记录版本，请刷新列表后重试。'
   if (error.status === 429) return login ? '登录请求过于频繁，请稍后重试。' : '请求过于频繁，请稍后重试。'
