@@ -78,15 +78,25 @@ public class FaultCategoryService {
         Long parent=body.parentId();
         long parentVersion=globalParentVersion(parent);
         int level=parent==null?1:2;
-        Long id=jdbc.queryForObject("""
-            INSERT INTO app.fault_categories(code,level,parent_id) VALUES(?,?,?) RETURNING id
-            """,Long.class,code,level,parent);
-        jdbc.update("""
-            INSERT INTO app.fault_category_versions(category_id,version,parent_category_version_id,name,
-              severity_reference,status,reason,actor_id)
-            VALUES(?,1,?,?,?,?,?,?)
-            """,id,parent==null?null:parentVersion,name,CatalogAccess.optional(body.severityReference(),40),
-            "ACTIVE",reason,actor.id());
+        Long id;
+        if(parent==null){
+            id=jdbc.queryForObject("""
+                INSERT INTO app.fault_categories(code,level) VALUES(?,1) RETURNING id
+                """,Long.class,code);
+            jdbc.update("""
+                INSERT INTO app.fault_category_versions(category_id,version,name,severity_reference,status,reason,actor_id)
+                VALUES(?,1,?,?,'ACTIVE',?,?)
+                """,id,name,CatalogAccess.optional(body.severityReference(),40),reason,actor.id());
+        }else{
+            id=jdbc.queryForObject("""
+                INSERT INTO app.fault_categories(code,level,parent_id) VALUES(?,2,?) RETURNING id
+                """,Long.class,code,parent);
+            jdbc.update("""
+                INSERT INTO app.fault_category_versions(category_id,version,parent_category_version_id,name,
+                  severity_reference,status,reason,actor_id)
+                VALUES(?,1,?,?,?,'ACTIVE',?,?)
+                """,id,parentVersion,name,CatalogAccess.optional(body.severityReference(),40),reason,actor.id());
+        }
         access.audit(actor,"FAULT_CATEGORY_CREATE","FAULT_CATEGORY",id,reason);
         access.remember(actor,"FAULT_CATEGORY_CREATE_GLOBAL",key,fp,id);
         return access.receipt(id);
@@ -138,15 +148,26 @@ public class FaultCategoryService {
         long parentVersion=regionalParentVersion(regionId,body.parentId());
         int level=body.parentId()==null?1:regional(regionId,body.parentId()).level()+1;
         if (level>3) throw new CatalogConflictException();
-        Long id=jdbc.queryForObject("""
-            INSERT INTO app.region_fault_categories(region_id,code,level,parent_id) VALUES(?,?,?,?) RETURNING id
-            """,Long.class,regionId,code,level,body.parentId());
-        jdbc.update("""
-            INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
-              global_category_version_id,name,status,reason,actor_id)
-            VALUES(?,?,1,?,?,?,'ACTIVE',?,?)
-            """,id,regionId,body.parentId()==null?null:parentVersion,body.globalCategoryVersionId(),
-            name,reason,actor.id());
+        Long id;
+        if(body.parentId()==null){
+            id=jdbc.queryForObject("""
+                INSERT INTO app.region_fault_categories(region_id,code,level) VALUES(?,?,1) RETURNING id
+                """,Long.class,regionId,code);
+            jdbc.update("""
+                INSERT INTO app.region_fault_category_versions(category_id,region_id,version,
+                  global_category_version_id,name,status,reason,actor_id)
+                VALUES(?,?,1,?,?,'ACTIVE',?,?)
+                """,id,regionId,body.globalCategoryVersionId(),name,reason,actor.id());
+        }else{
+            id=jdbc.queryForObject("""
+                INSERT INTO app.region_fault_categories(region_id,code,level,parent_id) VALUES(?,?,?,?) RETURNING id
+                """,Long.class,regionId,code,level,body.parentId());
+            jdbc.update("""
+                INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
+                  global_category_version_id,name,status,reason,actor_id)
+                VALUES(?,?,1,?,?,?,'ACTIVE',?,?)
+                """,id,regionId,parentVersion,body.globalCategoryVersionId(),name,reason,actor.id());
+        }
         access.audit(actor,"REGION_FAULT_CATEGORY_CREATE","REGION_FAULT_CATEGORY",id,reason);
         access.remember(actor,"FAULT_CATEGORY_CREATE_REGIONAL",key,fp,id);
         return access.receipt(id);
