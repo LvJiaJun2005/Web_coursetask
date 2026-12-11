@@ -130,7 +130,6 @@ BEGIN
    RAISE EXCEPTION 'D2-4 attachment metadata privileges are not restricted to one-way publication';
  END IF;
 
- DECLARE_attachment_test: BEGIN
    INSERT INTO app.fault_report_attachments(report_id,uploader_user_id,storage_key,original_file_name,
      media_type,byte_size,sha256,width,height,status,idempotency_key,request_digest)
    VALUES(report_id,actor,gen_random_uuid(),'schema-evidence.png','image/png',64,repeat('d',64),1,1,
@@ -143,7 +142,6 @@ BEGIN
    EXCEPTION WHEN OTHERS THEN
      IF SQLERRM='Attachment metadata rewrite was accepted' THEN RAISE; END IF;
    END;
- END DECLARE_attachment_test;
 
  BEGIN
    INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
