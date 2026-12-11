@@ -223,6 +223,8 @@ pending_attachment_id=$(sql_migrator "INSERT INTO app.work_order_repair_attachme
 export D4_REPAIR_TECHNICIAN_USERNAME=d4-qualification-tech
 export D4_REPAIR_TECHNICIAN_PASSWORD="$fixture_password"
 export D4_REPAIR_BROWSER_WORK_ORDER_ID="$order_id"
+export D4_REPAIR_BROWSER_ROUND_ID="$round_id"
+export D4_REPAIR_BROWSER_ROUND_VERSION="$(sql "SELECT row_version FROM app.work_order_repair_rounds WHERE id=$round_id")"
 export D4_REPAIR_EVIDENCE_BASE64="$png"
 cd frontend
 npx playwright test tests/repair.integration.spec.ts

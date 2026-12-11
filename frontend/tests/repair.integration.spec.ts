@@ -13,8 +13,10 @@ test('real backend: technician records arrival, repair timeline, evidence and su
   const username=process.env.D4_REPAIR_TECHNICIAN_USERNAME
   const password=process.env.D4_REPAIR_TECHNICIAN_PASSWORD
   const workOrderId=process.env.D4_REPAIR_BROWSER_WORK_ORDER_ID
+  const roundId=process.env.D4_REPAIR_BROWSER_ROUND_ID
+  const roundVersion=process.env.D4_REPAIR_BROWSER_ROUND_VERSION
   const imageBase64=process.env.D4_REPAIR_EVIDENCE_BASE64
-  if(!adminUsername||!adminPassword||!username||!password||!workOrderId||!imageBase64)
+  if(!adminUsername||!adminPassword||!username||!password||!workOrderId||!roundId||!roundVersion||!imageBase64)
     throw new Error('D4 repair browser test requires administrator, technician, work order and image fixtures.')
 
   await login(page,username,password)
@@ -59,13 +61,51 @@ test('real backend: technician records arrival, repair timeline, evidence and su
   await expect(page.getByRole('status')).toContainText('维修后图片证据已安全上传')
   await expect(page.locator('.attachment-list li').filter({hasText:'repair-after.png'})).toHaveCount(1)
 
-  await page.getByLabel('故障诊断').fill('电源接线端子松动，导致设备供电间歇中断。')
-  await page.getByLabel('处理措施').fill('重新紧固接线端子，检查绝缘状态并完成通电测试。')
-  await page.getByLabel('结果说明').fill('设备恢复正常运行，连续测试通过，现场已清理。')
-  await page.getByRole('button',{name:'提交维修结果'}).click()
-  await expect(page.getByRole('status')).toContainText('维修结果已提交')
+  const submissionBody={
+    diagnosis:'电源接线端子松动，导致设备供电间歇中断。',
+    actionTaken:'重新紧固接线端子，检查绝缘状态并完成通电测试。',
+    resultSummary:'设备恢复正常运行，连续测试通过，现场已清理。'
+  }
+  // Race two independent authenticated sessions with the same request key and payload.
+  const raceContext=await browser.newContext()
+  const racePage=await raceContext.newPage()
+  await login(racePage,username,password)
+  await expect(racePage).toHaveURL(/\\/technician$/)
+  const submitThroughSession=async(targetPage:import('@playwright/test').Page)=>{
+    return targetPage.evaluate(async ({roundId,roundVersion,body})=>{
+      const raw=document.cookie.split(';').map(value=>value.trim()).find(value=>value.startsWith('XSRF-TOKEN='))
+      if(!raw)throw new Error('CSRF cookie is missing from a technician session.')
+      const csrf=decodeURIComponent(raw.slice('XSRF-TOKEN='.length))
+      const response=await fetch('/api/repair-rounds/'+roundId+'/submissions',{
+        method:'POST',
+        credentials:'same-origin',
+        cache:'no-store',
+        headers:{
+          Accept:'application/json',
+          'Content-Type':'application/json',
+          'X-XSRF-TOKEN':csrf,
+          'Idempotency-Key':'d4-repair-submit-race-001',
+          'If-Match':'"'+roundVersion+'"'
+        },
+        body:JSON.stringify(body)
+      })
+      const responseText=await response.text()
+      let payload:any
+      try{payload=JSON.parse(responseText)}catch{payload={raw:responseText}}
+      return {status:response.status,payload}
+    },{roundId,roundVersion,body:submissionBody})
+  }
+  const [firstSubmission,secondSubmission]=await Promise.all([
+    submitThroughSession(page),
+    submitThroughSession(racePage)
+  ])
+  expect(firstSubmission.status).toBe(201)
+  expect(secondSubmission.status).toBe(201)
+  expect(firstSubmission.payload.data.id).toBe(secondSubmission.payload.data.id)
+  await page.reload()
   await expect(page.getByText('待验收',{exact:true})).toBeVisible()
-  await expect(page.getByText('设备恢复正常运行，连续测试通过，现场已清理。')).toBeVisible()
+  await expect(page.getByText(submissionBody.resultSummary)).toBeVisible()
+  await raceContext.close()
 
   const workOrderNo=(await page.locator('.task-card h2').textContent())?.trim()
   if(!workOrderNo)throw new Error('The repair work order number is missing from the technician workspace.')
