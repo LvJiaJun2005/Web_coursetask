@@ -23,13 +23,18 @@ public class PrivateAttachmentStorage {
 
     public PrivateAttachmentStorage(@Value("${attachments.storage-root:./var/private-attachments}") String root) {
         this.configuredRoot = Path.of(root).toAbsolutePath().normalize();
-        Path frontendPublic = Path.of("frontend", "public").toAbsolutePath().normalize();
-        Path backendStatic = Path.of("backend", "src", "main", "resources", "static").toAbsolutePath().normalize();
-        Path backendPublic = Path.of("backend", "src", "main", "resources", "public").toAbsolutePath().normalize();
-        if (configuredRoot.startsWith(frontendPublic) || configuredRoot.startsWith(backendStatic)
-            || configuredRoot.startsWith(backendPublic)) {
-            throw new IllegalStateException("Attachment storage must not be inside a web-served directory.");
+        boolean webRoot = false;
+        for (Path ancestor = Path.of("").toAbsolutePath().normalize(); ancestor != null; ancestor = ancestor.getParent()) {
+            Path frontendPublic = ancestor.resolve("frontend/public").normalize();
+            Path backendStatic = ancestor.resolve("backend/src/main/resources/static").normalize();
+            Path backendPublic = ancestor.resolve("backend/src/main/resources/public").normalize();
+            if (configuredRoot.startsWith(frontendPublic) || configuredRoot.startsWith(backendStatic)
+                || configuredRoot.startsWith(backendPublic)) {
+                webRoot = true;
+                break;
+            }
         }
+        if (webRoot) throw new IllegalStateException("Attachment storage must not be inside a web-served directory.");
     }
 
     public void stage(UUID key, byte[] bytes) {
