@@ -31,7 +31,7 @@ export const router = createRouter({
     { path: '/admin/fault-reports', component: FaultReports, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/admin/work-orders', component: WorkOrders, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/technician/assignments', component: TechnicianAssignments, meta: { role: 'TECHNICIAN' } },
-    { path: '/campus/notifications', component: Notifications, meta: { role: 'CAMPUS_USER' } },
+    { path: '/user/notifications', component: Notifications, meta: { role: 'CAMPUS_USER' } },
     { path: '/technician/notifications', component: Notifications, meta: { role: 'TECHNICIAN' } },
     { path: '/acceptor/notifications', component: Notifications, meta: { role: 'ACCEPTOR' } },
     { path: '/admin/notifications', component: Notifications, meta: { role: 'BUSINESS_ADMIN' } },
