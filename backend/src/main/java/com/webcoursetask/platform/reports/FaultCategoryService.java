@@ -1,7 +1,6 @@
-package com.webcoursetask.platform.reports;
+package com.webcoursetask.platform.catalog;
 
 import com.webcoursetask.platform.auth.AppUserPrincipal;
-import com.webcoursetask.platform.catalog.CatalogAccess;
 import com.webcoursetask.platform.catalog.CatalogAccess.CatalogConflictException;
 import com.webcoursetask.platform.catalog.CatalogAccess.CatalogNotFoundException;
 import org.springframework.jdbc.core.JdbcTemplate;
