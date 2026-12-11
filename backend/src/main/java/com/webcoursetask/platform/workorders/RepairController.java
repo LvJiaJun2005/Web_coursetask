@@ -26,6 +26,12 @@ public class RepairController {
         this.repairs=repairs;this.attachments=attachments;
     }
 
+    @GetMapping("/technician/repairs")
+    @PreAuthorize("hasRole('TECHNICIAN')")
+    public Object myRepairs(@AuthenticationPrincipal AppUserPrincipal actor) {
+        return Map.of("data",repairs.myRepairs(actor));
+    }
+
     @GetMapping("/work-orders/{workOrderId}/repair-rounds")
     @PreAuthorize("hasAnyRole('TECHNICIAN','BUSINESS_ADMIN')")
     public Object listRounds(@AuthenticationPrincipal AppUserPrincipal actor,@PathVariable long workOrderId) {
