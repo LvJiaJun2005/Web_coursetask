@@ -174,7 +174,7 @@ CREATE TRIGGER region_fault_category_version_guard
  BEFORE INSERT ON app.region_fault_category_versions
  FOR EACH ROW EXECUTE FUNCTION app.validate_fault_category_version();
 
-CREATE FUNCTION app.protect_fault_category_identity() RETURNS trigger LANGUAGE plpgsql AS $
+CREATE FUNCTION app.protect_fault_category_identity() RETURNS trigger LANGUAGE plpgsql AS $fault_category_guard$
 BEGIN
  IF NEW.code IS DISTINCT FROM OLD.code OR NEW.level IS DISTINCT FROM OLD.level
     OR NEW.parent_id IS DISTINCT FROM OLD.parent_id THEN
@@ -192,13 +192,13 @@ BEGIN
    ) THEN RAISE EXCEPTION 'Disable active child categories before disabling their parent'; END IF;
  END IF;
  RETURN NEW;
-END $;
+END $fault_category_guard$;
 
 CREATE TRIGGER fault_category_identity_guard
  BEFORE UPDATE ON app.fault_categories
  FOR EACH ROW EXECUTE FUNCTION app.protect_fault_category_identity();
 
-CREATE FUNCTION app.protect_region_fault_category_identity() RETURNS trigger LANGUAGE plpgsql AS $
+CREATE FUNCTION app.protect_region_fault_category_identity() RETURNS trigger LANGUAGE plpgsql AS $regional_category_guard$
 BEGIN
  IF NEW.region_id IS DISTINCT FROM OLD.region_id OR NEW.code IS DISTINCT FROM OLD.code
     OR NEW.level IS DISTINCT FROM OLD.level OR NEW.parent_id IS DISTINCT FROM OLD.parent_id THEN
@@ -217,7 +217,7 @@ BEGIN
    ) THEN RAISE EXCEPTION 'Disable active regional child categories before disabling their parent'; END IF;
  END IF;
  RETURN NEW;
-END $;
+END $regional_category_guard$;
 
 CREATE TRIGGER region_fault_category_identity_guard
  BEFORE UPDATE ON app.region_fault_categories
@@ -346,7 +346,7 @@ CREATE TABLE app.fault_report_state (
  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE FUNCTION app.validate_fault_report_state_insert() RETURNS trigger LANGUAGE plpgsql AS $
+CREATE FUNCTION app.validate_fault_report_state_insert() RETURNS trigger LANGUAGE plpgsql AS $fault_state_insert$
 DECLARE original_facility BIGINT;
 BEGIN
  SELECT original_facility_id INTO original_facility FROM app.fault_reports WHERE id=NEW.report_id;
@@ -357,13 +357,13 @@ BEGIN
    RAISE EXCEPTION 'Fault report initial state must be derived from original report facts';
  END IF;
  RETURN NEW;
-END $;
+END $fault_state_insert$;
 
 CREATE TRIGGER fault_report_state_insert_guard
  BEFORE INSERT ON app.fault_report_state
  FOR EACH ROW EXECUTE FUNCTION app.validate_fault_report_state_insert();
 
-CREATE FUNCTION app.validate_fault_report_state_update() RETURNS trigger LANGUAGE plpgsql AS $
+CREATE FUNCTION app.validate_fault_report_state_update() RETURNS trigger LANGUAGE plpgsql AS $fault_state_update$
 DECLARE
  original_region BIGINT;
  original_category BIGINT;
@@ -404,7 +404,7 @@ BEGIN
    END IF;
  END IF;
  RETURN NEW;
-END $;
+END $fault_state_update$;
 
 CREATE TRIGGER fault_report_state_update_guard
  BEFORE UPDATE ON app.fault_report_state
@@ -443,7 +443,7 @@ CREATE TABLE app.fault_report_reviews (
 CREATE INDEX ix_fault_report_reviews_history ON app.fault_report_reviews(report_id,created_at,id);
 CREATE INDEX ix_fault_report_supplements_history ON app.fault_report_supplements(report_id,created_at,id);
 
-CREATE FUNCTION app.require_fault_report_review_for_state_update() RETURNS trigger LANGUAGE plpgsql AS $
+CREATE FUNCTION app.require_fault_report_review_for_state_update() RETURNS trigger LANGUAGE plpgsql AS $fault_state_review$
 BEGIN
  IF NOT EXISTS(
    SELECT 1 FROM app.fault_report_reviews h
@@ -453,7 +453,7 @@ BEGIN
    RAISE EXCEPTION 'Every fault report state transition requires an append-only review record';
  END IF;
  RETURN NULL;
-END $;
+END $fault_state_review$;
 
 CREATE CONSTRAINT TRIGGER fault_report_state_requires_review
  AFTER UPDATE ON app.fault_report_state
