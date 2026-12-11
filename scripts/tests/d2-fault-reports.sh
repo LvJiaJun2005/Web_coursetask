@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end D2-3 category/report API tests; run only after the isolated CI backend is ready.
 set -Eeuo pipefail
+echo "D2-3/D2-4 API preflight: GITHUB_ACTIONS=${GITHUB_ACTIONS:-unset}, D2_REPORTS_CI=${D2_REPORTS_CI:-unset}, DB_NAME=${DB_NAME:-unset}, DB_HOST=${DB_HOST:-unset}"
 [[ "${GITHUB_ACTIONS:-}" == true && "${D2_REPORTS_CI:-}" == 1 ]]
 [[ "${DB_NAME:-}" == campus_ops_db && "${DB_HOST:-localhost}" == localhost ]]
 : "${BOOTSTRAP_ADMIN_USERNAME:?}" "${BOOTSTRAP_ADMIN_PASSWORD:?}" "${DB_PASSWORD:?}"
@@ -29,7 +30,12 @@ request() {
   fi
   count=$((count+1))
 }
-check() { jq -e "$@" "$work/response.json" >/dev/null; }
+check() {
+  if ! jq -e "$@" "$work/response.json" >/dev/null; then
+    printf 'FAIL JSON assertion: %s; response=%s\\n' "$*" "$(cat "$work/response.json")" >&2
+    exit 1
+  fi
+}
 login() {
   local actor="$1" username="$2" password="$3"
   request "$actor" GET /api/auth/csrf 200
@@ -42,6 +48,7 @@ sql() {
 uid() { jq -er '.data.id' "$work/response.json"; }
 
 login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
+echo 'D2 report suite: bootstrap administrator authenticated.'
 region_a1=$(sql "SELECT id FROM app.regions WHERE region_code='D2_A1'")
 region_b1=$(sql "SELECT id FROM app.regions WHERE region_code='D2_B1'")
 [[ -n "$region_a1" && -n "$region_b1" ]]
@@ -121,6 +128,7 @@ request campus POST "/api/fault-reports/$report_id/supplements" 201 '{"content":
 request campus POST "/api/fault-reports/$report_id/supplements" 409 '{"content":"different content"}' "" d23-supplement-001
 
 # D2-4: upload is content-sniffed, normalized, private and idempotent.
+echo 'D2-4: starting image validation, upload and download API checks.'
 python3 scripts/tests/make-fault-image-fixtures.py "$work/images"
 campus_jar="$work/campus.cookies"
 campus_csrf=$(awk '$6=="XSRF-TOKEN"{print $7}' "$campus_jar" | tail -1)
