@@ -90,8 +90,8 @@ public class RepairController {
         @PathVariable long roundId,@RequestParam("evidenceType") String evidenceType,
         @RequestPart("file") MultipartFile file,
         @RequestHeader(value="Idempotency-Key",required=false) String key) {
-        long id=attachments.upload(actor,roundId,evidenceType,key,file);
-        RepairAttachmentService.AttachmentView published=attachments.publish(actor,roundId,id);
+        RepairAttachmentService.AttachmentView published=
+            attachments.uploadAndPublish(actor,roundId,evidenceType,key,file);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("data",published));
     }
 
