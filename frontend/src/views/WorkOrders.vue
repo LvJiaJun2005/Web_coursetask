@@ -71,7 +71,7 @@ async function loadDispatch(id:number){
     dispatchHistory.value=history.data.items
   }catch(e){dispatchError.value=localError(e)}
 }
-const repairRecordNames:Record<string,string>={STARTED:'开始维修',ARRIVAL_CONFIRMED:'到场确认',INSPECTION:'现场检查',MEASURE:'测量记录',NOTE:'维修备注',CORRECTION:'记录更正'}
+const repairRecordNames:Record<string,string>={TASK_ACCEPTED:'确认接收派单',STARTED:'开始维修',ARRIVAL_CONFIRMED:'到场确认',INSPECTION:'现场检查',MEASURE:'测量记录',NOTE:'维修备注',CORRECTION:'记录更正'}
 async function loadRepairRounds(id:number){
   repairRounds.value=[];repairEvidence.value={};repairError.value=''
   try{
