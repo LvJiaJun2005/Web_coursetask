@@ -62,12 +62,13 @@ version=$(sql "SELECT row_version FROM app.work_orders WHERE id=$order_id")
 assignment_body=$(jq -nc --argjson t "$tech_id" '{technicianUserId:$t,assignmentMode:"NORMAL",note:"D4-3 repair lifecycle integration",reason:null,responseDeadline:null}')
 request root POST "/api/work-orders/$order_id/assignments" 201 "$assignment_body" "$version" d4-repair-assignment-001
 assignment_id=$(uid)
+start_version=$(sql "SELECT row_version FROM app.work_orders WHERE id=$order_id")
 login technician d4-qualification-tech "$fixture_password"
 request technician POST "/api/work-orders/$order_id/assignments/$assignment_id/response" 200 '{"decision":"ACCEPT","reason":null}' "" d4-repair-response-001
 check '.data.status=="ACCEPTED"'
 
 # Start creates round 1 only after the accepted assignment; replaying the same key returns the same round.
-request technician POST "/api/work-orders/$order_id/repair-rounds/current/start" 201 "" 1 d4-repair-start-001
+request technician POST "/api/work-orders/$order_id/repair-rounds/current/start" 201 "" "$start_version" d4-repair-start-001
 round_id=$(jq -er '.data.id' "$work/response.json")
 check '.data.roundNo==1 and .data.status=="IN_PROGRESS" and any(.data.records[];.recordType=="TASK_ACCEPTED") and any(.data.records[];.recordType=="STARTED")'
 request technician POST "/api/work-orders/$order_id/repair-rounds/current/start" 201 "" 1 d4-repair-start-001
