@@ -80,7 +80,7 @@ public class PrivateAttachmentStorage {
             throw new StorageException("The attachment could not be published from private staging storage.", e);
         } finally {
             if (temporary != null) {
-                try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }
+                try { Files.deleteIfExists(temporary); } catch (IOException | RuntimeException ignored) { }
             }
         }
     }
