@@ -51,9 +51,8 @@ public class QualificationService {
         authorizeCatalogReader(actor);
         return jdbc.queryForList("""
             SELECT id,qualification_code AS "qualificationCode",qualification_type AS "qualificationType",
-              name,description,requires_expiry AS "requiresExpiry",row_version AS "rowVersion"
+              name,description,requires_expiry AS "requiresExpiry",status,row_version AS "rowVersion"
             FROM app.technician_qualifications
-            WHERE status='ACTIVE'
             ORDER BY name,id
             """);
     }
