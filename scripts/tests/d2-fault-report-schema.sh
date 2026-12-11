@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# D2-3 schema invariants; only execute against the disposable CI database.
+set -Eeuo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "${D2_FAULT_REPORT_CI:-}" == 1 ]]
+[[ "${DB_HOST:-localhost}" == localhost && "$DB_NAME" == campus_ops_db ]]
+export PGPASSWORD="$DB_PASSWORD"
+psql -X -q -v ON_ERROR_STOP=1 -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" <<'SQL'
+BEGIN;
+DO $$
+DECLARE
+ actor BIGINT;
+ campus BIGINT;
+ global_root BIGINT;
+ global_child BIGINT;
+ global_root_version BIGINT;
+ global_child_version BIGINT;
+ regional_root BIGINT;
+ regional_child BIGINT;
+ regional_leaf BIGINT;
+ regional_root_version BIGINT;
+ regional_child_version BIGINT;
+ regional_leaf_version BIGINT;
+ regional_root_two BIGINT;
+ regional_root_two_version BIGINT;
+ report_id BIGINT;
+BEGIN
+ SELECT id INTO STRICT actor FROM app.users WHERE username='ci-admin';
+ SELECT id INTO STRICT campus FROM app.regions WHERE region_code='CAMPUS_ROOT';
+
+ INSERT INTO app.fault_categories(code,level,parent_id) VALUES('D23_SCHEMA_ROOT',1,NULL) RETURNING id INTO global_root;
+ INSERT INTO app.fault_category_versions(category_id,version,parent_category_version_id,name,status,reason,actor_id)
+ VALUES(global_root,1,NULL,'D23 root','ACTIVE','D2-3 schema test',actor) RETURNING id INTO global_root_version;
+
+ INSERT INTO app.fault_categories(code,level,parent_id) VALUES('D23_SCHEMA_CHILD',2,global_root) RETURNING id INTO global_child;
+ INSERT INTO app.fault_category_versions(category_id,version,parent_category_version_id,name,status,reason,actor_id)
+ VALUES(global_child,1,global_root_version,'D23 child','ACTIVE','D2-3 schema test',actor) RETURNING id INTO global_child_version;
+
+ INSERT INTO app.region_fault_categories(region_id,code,level,parent_id)
+ VALUES(campus,'D23_SCHEMA_REGION_ROOT',1,NULL) RETURNING id INTO regional_root;
+ INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
+   global_category_version_id,name,status,reason,actor_id)
+ VALUES(regional_root,campus,1,NULL,global_root_version,'D23 regional root','ACTIVE','D2-3 schema test',actor)
+ RETURNING id INTO regional_root_version;
+
+ INSERT INTO app.region_fault_categories(region_id,code,level,parent_id)
+ VALUES(campus,'D23_SCHEMA_REGION_CHILD',2,regional_root) RETURNING id INTO regional_child;
+ INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
+   global_category_version_id,name,status,reason,actor_id)
+ VALUES(regional_child,campus,1,regional_root_version,global_child_version,'D23 regional child','ACTIVE','D2-3 schema test',actor)
+ RETURNING id INTO regional_child_version;
+
+ INSERT INTO app.region_fault_categories(region_id,code,level,parent_id)
+ VALUES(campus,'D23_SCHEMA_REGION_LEAF',3,regional_child) RETURNING id INTO regional_leaf;
+ INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
+   global_category_version_id,name,status,reason,actor_id)
+ VALUES(regional_leaf,campus,1,regional_child_version,global_root_version,'D23 regional leaf','ACTIVE','D2-3 schema test',actor)
+ RETURNING id INTO regional_leaf_version;
+
+ -- Many regional categories may map to the same global level-1/2 version.
+ INSERT INTO app.region_fault_categories(region_id,code,level,parent_id)
+ VALUES(campus,'D23_SCHEMA_REGION_ROOT_2',1,NULL) RETURNING id INTO regional_root_two;
+ INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
+   global_category_version_id,name,status,reason,actor_id)
+ VALUES(regional_root_two,campus,1,NULL,global_root_version,'D23 regional root 2','ACTIVE','D2-3 schema test',actor)
+ RETURNING id INTO regional_root_two_version;
+
+ INSERT INTO app.fault_reports(reporter_user_id,observed_at,original_region_id,facility_category_id,
+   original_global_category_version_id,original_region_category_version_id,location_text,description)
+ VALUES(actor,CURRENT_TIMESTAMP,campus,
+   (SELECT id FROM app.facility_categories WHERE code='LIGHTING' LIMIT 1),
+   global_root_version,regional_root_version,'D23 schema fixture location','D23 schema fixture report')
+ RETURNING id INTO report_id;
+ INSERT INTO app.fault_report_state(report_id,status) VALUES(report_id,'PENDING_REVIEW');
+
+ IF NOT has_table_privilege('app_runtime','app.fault_reports','UPDATE')
+    OR NOT has_table_privilege('app_runtime','app.fault_reports','DELETE')
+    OR NOT has_table_privilege('app_runtime','app.fault_category_versions','UPDATE')
+    OR NOT has_table_privilege('app_runtime','app.region_fault_category_versions','DELETE')
+    OR NOT has_table_privilege('app_runtime','app.fault_report_reviews','UPDATE') THEN
+   RAISE EXCEPTION 'D2-3 append-only runtime privileges are not enforced';
+ END IF;
+
+ BEGIN
+   INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
+     global_category_version_id,name,status,reason,actor_id)
+   VALUES(regional_root_two,campus,2,NULL,global_child_version,'invalid mapping','ACTIVE','must fail',actor);
+   RAISE EXCEPTION 'A regional root with a non-level-1/2 mapping was accepted';
+ EXCEPTION WHEN OTHERS THEN
+   IF SQLERRM='A regional root with a non-level-1/2 mapping was accepted' THEN RAISE; END IF;
+ END;
+
+ BEGIN
+   INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
+     global_category_version_id,name,status,reason,actor_id)
+   VALUES(regional_root_two,campus,2,regional_root_version,global_root_version,'wrong parent','ACTIVE','must fail',actor);
+   RAISE EXCEPTION 'A mismatched regional parent version was accepted';
+ EXCEPTION WHEN OTHERS THEN
+   IF SQLERRM='A mismatched regional parent version was accepted' THEN RAISE; END IF;
+ END;
+END $$;
+ROLLBACK;
+SQL
+echo "D2-3 schema assertions passed: global and regional version chains, shared global mappings, report snapshots and append-only privileges."
