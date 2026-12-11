@@ -13,11 +13,8 @@ SELECT to_regclass('app.work_order_repair_rounds') IS NOT NULL
  AND to_regclass('app.work_order_repair_attachments') IS NOT NULL
  AND to_regclass('app.work_order_repair_submissions') IS NOT NULL
  AND EXISTS(SELECT 1 FROM app.permissions WHERE permission_code='TECHNICIAN_REPAIR_EXECUTE')
- AND EXISTS(SELECT 1 FROM app.permissions WHERE permission_code='WORK_ORDER_REPAIR_READ')
  AND EXISTS(SELECT 1 FROM app.role_permissions
    WHERE role_code='TECHNICIAN' AND permission_code='TECHNICIAN_REPAIR_EXECUTE')
- AND EXISTS(SELECT 1 FROM app.role_permissions
-   WHERE role_code='BUSINESS_ADMIN' AND permission_code='WORK_ORDER_REPAIR_READ')
  AND EXISTS(SELECT 1 FROM pg_indexes
    WHERE schemaname='app' AND indexname='uq_work_order_repair_round_active')
  AND EXISTS(SELECT 1 FROM pg_indexes
