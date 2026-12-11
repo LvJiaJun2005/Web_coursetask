@@ -269,6 +269,11 @@ export interface DispatchAssignmentResult {
   technicianUserId:number;responseDeadline:string|null;respondedAt:string|null;responseReason:string|null;
   workOrderNo:string;workOrderStatus:string;normalFailureCount:number;forceDispatchRecommended:boolean;rowVersion?:number
 }
+export interface NotificationItem {
+  id:number;categoryCode:'WORK_ORDER_PROGRESS'|'SYSTEM';notificationCode:string;title:string;message:string;
+  resourceType:'WORK_ORDER'|'WORK_ORDER_ASSIGNMENT';resourceId:number;createdAt:string;readAt:string|null;changed?:boolean
+}
+export interface NotificationPage {items:NotificationItem[];unreadCount:number;page:number;size:number}
 export const faultReports={
   regions:()=>request<DataEnvelope<ReportRegion[]>>('/report-options/regions'),
   options:(regionId?:number)=>request<DataEnvelope<FaultCategoryOption[]>>('/fault-categories'+(regionId===undefined?'':'?regionId='+regionId)),
@@ -300,6 +305,13 @@ export const faultReports={
   createRegional:(regionId:number,body:unknown,key:string)=>request<DataEnvelope<{id:number}>>('/admin/regions/'+regionId+'/fault-categories','POST',body,undefined,false,key),
   publishRegional:(regionId:number,id:number,version:number,body:unknown,key:string)=>request<DataEnvelope<{id:number}>>('/admin/regions/'+regionId+'/fault-categories/'+id+'/versions','POST',body,version,false,key),
 }
+export const notifications={
+  list:(unreadOnly=false,page=1,size=20)=>
+    request<DataEnvelope<NotificationPage>>('/notifications?unreadOnly='+unreadOnly+'&page='+page+'&size='+size),
+  markRead:(id:number)=>
+    request<DataEnvelope<NotificationItem>>('/notifications/'+id+'/read','POST',{}),
+}
+
 export const workOrders={
   candidates:(reportId:number)=>request<DataEnvelope<WorkOrderCandidate[]>>('/fault-reports/'+reportId+'/duplicate-candidates'),
   acceptors:(regionId:number)=>request<DataEnvelope<AcceptanceAssignee[]>>('/work-order-assignees?regionId='+regionId),
