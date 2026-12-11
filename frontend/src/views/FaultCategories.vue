@@ -7,7 +7,6 @@ const regionId=ref('')
 const globalItems=ref<FaultCategoryManaged[]>([])
 const regionalItems=ref<FaultCategoryManaged[]>([])
 const globalOptions=ref<FaultCategoryOption[]>([])
-const regionalOptions=ref<FaultCategoryOption[]>([])
 const mode=ref<'globalCreate'|'globalVersion'|'regionalCreate'|'regionalVersion'|null>(null)
 const selected=ref<FaultCategoryManaged|null>(null)
 const busy=ref(false),error=ref(''),notice=ref('')
@@ -20,11 +19,10 @@ async function loadGlobal(){
   globalItems.value=managed.data;globalOptions.value=options.data
 }
 async function loadRegional(){
-  regionalItems.value=[];regionalOptions.value=[]
+  regionalItems.value=[]
   if(!regionId.value)return
   const id=Number(regionId.value)
-  const [managed,options]=await Promise.all([faultReports.managedRegional(id),faultReports.options(id)])
-  regionalItems.value=managed.data;regionalOptions.value=options.data
+  regionalItems.value=(await faultReports.managedRegional(id)).data
 }
 async function load(){
   busy.value=true;error.value=''
@@ -107,7 +105,7 @@ watch(regionId,()=>{if(regions.value.length)void loadRegional()})
       <template v-if="mode==='globalCreate'||mode==='regionalCreate'">
         <label>分类编码<input v-model="form.code" required pattern="[A-Z][A-Z0-9_]{1,63}" maxlength="64"></label>
         <label>父级分类<select v-model="form.parentId"><option value="">一级分类</option>
-          <option v-for="x in (mode==='globalCreate'?globalOptions.filter(x=>x.level===1):regionalOptions.filter(x=>x.level<3))" :key="x.id" :value="String(x.id)">{{x.name}} · {{x.code}}</option>
+          <option v-for="x in (mode==='globalCreate'?globalOptions.filter(x=>x.level===1):regionalItems.filter(x=>x.level<3&&x.status==='ACTIVE'))" :key="x.id" :value="String(x.id)">{{x.name}} · {{x.code}}</option>
         </select></label>
       </template>
       <label>分类名称<input v-model="form.name" required maxlength="120"></label>
