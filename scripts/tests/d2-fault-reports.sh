@@ -181,6 +181,9 @@ outsider_body=$(jq -nc --arg p "$fixture_password" '{username:"d2-report-outside
 request root POST /api/users 201 "$outsider_body"
 login outsider d2-report-outsider "$fixture_password"
 request outsider GET "/api/fault-reports/$report_id" 404
+request outsider GET "/api/fault-reports/$report_id/attachments" 404
+outsider_download=$(curl -sS --max-time 30 -b "$work/outsider.cookies" -o "$work/outsider-download.json" -w '%{http_code}' "$base/api/fault-reports/$report_id/attachments/$attachment_id/content")
+[[ "$outsider_download" == 404 ]]
 request outsider POST "/api/fault-reports/$report_id/supplements" 404 '{"content":"not mine"}' "" d23-outsider-supplement
 request outsider GET /api/fault-reports 200
 check '.data.total==0'
@@ -190,6 +193,11 @@ regional_admin_body=$(jq -nc --arg p "$fixture_password" --argjson r "$region_a1
   '{username:"d2-report-regional",displayName:"D2 Report Regional Admin",password:$p,roleCode:"BUSINESS_ADMIN",regionIds:[$r],permissionCodes:["FAULT_REPORT_READ","FAULT_REPORT_REVIEW","FAULT_CATEGORY_MANAGE"],email:"d2-report-regional@example.invalid"}')
 request root POST /api/users 201 "$regional_admin_body"
 login regional d2-report-regional "$fixture_password"
+request regional GET "/api/fault-reports/$report_id/attachments" 200
+check --argjson id "$attachment_id" 'any(.data[];.id==$id)'
+regional_download=$(curl -sS --max-time 30 -b "$work/regional.cookies" -o "$work/regional-download.png" -w '%{http_code}' "$base/api/fault-reports/$report_id/attachments/$attachment_id/content")
+[[ "$regional_download" == 200 ]]
+request regional GET "/api/fault-reports/$global_report_id/attachments" 404
 request regional GET "/api/fault-reports?regionId=$region_a1" 200
 check '.data.total>=2'
 request regional GET "/api/fault-reports?regionId=$region_b1" 404
@@ -218,6 +226,7 @@ fi
 request root GET "/api/fault-reports/$report_id" 200
 check 'any(.data.reviews[];.internalNote=="PRIVATE-REVIEW-SECRET")'
 request campus POST "/api/fault-reports/$report_id/supplements" 409 '{"content":"cannot supplement after rejection"}' "" d23-supplement-after-reject
+upload_file after-reject.png "$work/images/evidence.png" 409 d24-attachment-after-reject
 
 # Version preconditions, technician isolation and public projection.
 request root POST "/api/fault-reports/$report_id/reviews" 428 '{"decision":"REJECT","reason":"missing version","publicRejectReason":"no"}' "" d23-review-no-version
@@ -225,6 +234,9 @@ request root POST "/api/fault-reports/$report_id/reviews" 409 '{"decision":"REJE
 login technician d2-public-TECHNICIAN "$fixture_password"
 request technician GET /api/fault-reports 403
 request technician GET "/api/fault-reports/$report_id" 403
+request technician GET "/api/fault-reports/$report_id/attachments" 403
+technician_download=$(curl -sS --max-time 30 -b "$work/technician.cookies" -o "$work/technician-download.json" -w '%{http_code}' "$base/api/fault-reports/$report_id/attachments/$attachment_id/content")
+[[ "$technician_download" == 403 ]]
 request technician POST /api/fault-reports 403 "$report_body" "" d23-technician-create
 request technician POST "/api/fault-reports/$report_id/reviews" 403 '{"decision":"REJECT","reason":"not allowed","publicRejectReason":"not allowed"}' 3 d23-technician-review
 
