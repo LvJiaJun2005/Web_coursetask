@@ -251,6 +251,23 @@ CREATE TRIGGER work_order_report_link_update_guard BEFORE UPDATE ON app.work_ord
  FOR EACH ROW EXECUTE FUNCTION app.protect_work_order_report_link();
 CREATE TRIGGER work_order_report_link_delete_guard BEFORE DELETE ON app.work_order_report_links
  FOR EACH ROW EXECUTE FUNCTION app.protect_work_order_report_link();
+CREATE FUNCTION app.require_work_order_report_state_link() RETURNS trigger LANGUAGE plpgsql AS $report_link_state$
+BEGIN
+ IF NOT EXISTS(
+   SELECT 1 FROM app.fault_report_state s
+   WHERE s.report_id=NEW.report_id AND s.status='LINKED_TO_WORK_ORDER'
+ ) OR NOT EXISTS(
+   SELECT 1 FROM app.work_order_report_links l
+   WHERE l.report_id=NEW.report_id AND l.status='ACTIVE'
+ ) THEN
+   RAISE EXCEPTION 'Every committed report association requires LINKED_TO_WORK_ORDER state and one active link';
+ END IF;
+ RETURN NULL;
+END $report_link_state$;
+CREATE CONSTRAINT TRIGGER work_order_link_requires_report_state
+ AFTER INSERT OR UPDATE ON app.work_order_report_links DEFERRABLE INITIALLY DEFERRED
+ FOR EACH ROW EXECUTE FUNCTION app.require_work_order_report_state_link();
+
 
 CREATE FUNCTION app.validate_work_order_link_correction() RETURNS trigger LANGUAGE plpgsql AS $work_order_correction$
 BEGIN
@@ -293,8 +310,9 @@ CREATE FUNCTION app.validate_work_order_priority_change() RETURNS trigger LANGUA
 DECLARE current_priority VARCHAR(12); current_status VARCHAR(32);
 BEGIN
  SELECT priority,status INTO current_priority,current_status FROM app.work_orders WHERE id=NEW.work_order_id FOR UPDATE;
- IF current_priority IS NULL OR current_priority<>NEW.old_priority OR current_status IN ('CLOSED','CANCELLED','TERMINATED') THEN
-   RAISE EXCEPTION 'Work order is not eligible for this priority change';
+ IF current_priority IS NULL OR current_priority<>NEW.old_priority OR current_status IN ('CLOSED','CANCELLED','TERMINATED')
+    OR NOT EXISTS(SELECT 1 FROM app.users u WHERE u.id=NEW.actor_id AND u.role_code='BUSINESS_ADMIN' AND u.status='ACTIVE') THEN
+   RAISE EXCEPTION 'Work order or actor is not eligible for this priority change';
  END IF;
  RETURN NEW;
 END $priority_change$;
