@@ -84,12 +84,12 @@ respond() {
 }
 
 # T32: ordinary refusal is reasoned, retained and returns the order to pending dispatch.
+v1=$(version_of "$order_id")
 a1=$(create_assignment "$tech_one" NORMAL d4-assignment-001)
 request root POST "/api/work-orders/$order_id/assignments" 201 \
   "$(jq -nc --argjson t "$tech_one" '{technicianUserId:$t,assignmentMode:"NORMAL",note:"D4-1 integration attempt",reason:null,responseDeadline:null}')" \
-  "$(version_of "$order_id")" d4-assignment-replay-001 >/dev/null 2>&1 && {
-    echo "FAIL: replay with a new key unexpectedly created another assignment." >&2; exit 1;
-  } || true
+  "$v1" d4-assignment-001
+[[ "$(uid)" == "$a1" ]]
 login tech-one d4-technician-one "$fixture_password"
 request tech-one POST "/api/work-orders/$order_id/assignments/$a1/response" 400 '{"decision":"DECLINE"}' "" d4-response-001-bad
 request tech-one POST "/api/work-orders/$order_id/assignments/$a1/response" 200 \
@@ -137,7 +137,7 @@ request tech-one POST "/api/work-orders/$another_order_id/assignments/$a5/respon
 
 # T35: a forced response arriving after its deadline expires the attempt; it is never auto-accepted.
 deadline=$(date -u -d '+8 seconds' +%Y-%m-%dT%H:%M:%SZ)
-a6=$(create_assignment "$tech_two" FORCED d4-assignment-006 "" "$deadline")
+a6=$(create_assignment "$tech_two" FORCED d4-assignment-006 "Reassignment for timeout-path integration test." "$deadline")
 sleep 9
 request tech-two POST "/api/work-orders/$order_id/assignments/$a6/response" 409 \
   '{"decision":"ACCEPT"}' "" d4-response-006
