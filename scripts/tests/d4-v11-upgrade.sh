@@ -49,3 +49,4 @@ SELECT to_regclass('app.user_notifications') IS NOT NULL
 SQL
 
 echo 'D4 V10-to-V11 populated upgrade passed: existing dispatch and work-order history is unchanged; notification inbox and least-privilege grants verified.'
+D1_SECURITY_CI=1 bash scripts/tests/d4-v12-upgrade.sh
