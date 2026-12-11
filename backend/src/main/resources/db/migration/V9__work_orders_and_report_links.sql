@@ -17,8 +17,12 @@ CREATE TABLE app.work_orders (
  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  work_order_no VARCHAR(32) NOT NULL UNIQUE CHECK(work_order_no ~ '^WO-[0-9]{8}-[0-9]{8}$'),
  facility_id BIGINT NOT NULL REFERENCES app.facilities(id),
+ facility_no_snapshot VARCHAR(40) NOT NULL CHECK(length(btrim(facility_no_snapshot))>0),
+ facility_name_snapshot VARCHAR(120) NOT NULL CHECK(length(btrim(facility_name_snapshot))>0),
  region_id_snapshot BIGINT NOT NULL REFERENCES app.regions(id),
+ region_name_snapshot VARCHAR(120) NOT NULL CHECK(length(btrim(region_name_snapshot))>0),
  facility_category_id BIGINT NOT NULL REFERENCES app.facility_categories(id),
+ facility_category_name_snapshot VARCHAR(120) NOT NULL CHECK(length(btrim(facility_category_name_snapshot))>0),
  fault_category_id BIGINT NOT NULL REFERENCES app.fault_categories(id),
  global_category_version_id BIGINT NOT NULL REFERENCES app.fault_category_versions(id),
  region_category_version_id BIGINT REFERENCES app.region_fault_category_versions(id),
@@ -116,6 +120,16 @@ BEGIN
    RAISE EXCEPTION 'Work order creator must be active admin and acceptance user must be active and assigned to the work-order region';
  END IF;
  IF NOT EXISTS(
+   SELECT 1 FROM app.facilities f
+   JOIN app.regions r ON r.id=NEW.region_id_snapshot
+   JOIN app.facility_categories fc ON fc.id=NEW.facility_category_id
+   WHERE f.id=NEW.facility_id AND f.facility_no=NEW.facility_no_snapshot
+     AND f.name=NEW.facility_name_snapshot AND r.region_name=NEW.region_name_snapshot
+     AND fc.name=NEW.facility_category_name_snapshot
+ ) THEN
+   RAISE EXCEPTION 'Work order facility and region display snapshots must match the locked source records';
+ END IF;
+ IF NOT EXISTS(
    SELECT 1 FROM app.fault_category_versions v
    WHERE v.id=NEW.global_category_version_id AND v.category_id=NEW.fault_category_id
  ) OR (NEW.region_category_version_id IS NOT NULL AND NOT EXISTS(
@@ -135,8 +149,12 @@ BEGIN
  IF NEW.id IS DISTINCT FROM OLD.id
     OR NEW.work_order_no IS DISTINCT FROM OLD.work_order_no
     OR NEW.facility_id IS DISTINCT FROM OLD.facility_id
+    OR NEW.facility_no_snapshot IS DISTINCT FROM OLD.facility_no_snapshot
+    OR NEW.facility_name_snapshot IS DISTINCT FROM OLD.facility_name_snapshot
     OR NEW.region_id_snapshot IS DISTINCT FROM OLD.region_id_snapshot
+    OR NEW.region_name_snapshot IS DISTINCT FROM OLD.region_name_snapshot
     OR NEW.facility_category_id IS DISTINCT FROM OLD.facility_category_id
+    OR NEW.facility_category_name_snapshot IS DISTINCT FROM OLD.facility_category_name_snapshot
     OR NEW.fault_category_id IS DISTINCT FROM OLD.fault_category_id
     OR NEW.global_category_version_id IS DISTINCT FROM OLD.global_category_version_id
     OR NEW.region_category_version_id IS DISTINCT FROM OLD.region_category_version_id
@@ -420,7 +438,8 @@ CREATE TRIGGER work_order_events_update_guard BEFORE UPDATE ON app.work_order_ev
 -- Runtime can create work orders and append link/history rows, but cannot forge state or rewrite history.
 REVOKE INSERT,UPDATE,DELETE ON app.work_orders FROM app_runtime;
 GRANT SELECT ON app.work_orders TO app_runtime;
-GRANT INSERT (work_order_no,facility_id,region_id_snapshot,facility_category_id,fault_category_id,
+GRANT INSERT (work_order_no,facility_id,facility_no_snapshot,facility_name_snapshot,region_id_snapshot,
+ region_name_snapshot,facility_category_id,facility_category_name_snapshot,fault_category_id,
  global_category_version_id,region_category_version_id,event_description,priority,created_by,current_acceptance_user_id)
  ON app.work_orders TO app_runtime;
 GRANT UPDATE(priority,row_version,updated_at) ON app.work_orders TO app_runtime;
