@@ -168,7 +168,7 @@ public class DispatchService {
               a.assignment_no AS "assignmentNo",a.assignment_mode AS "assignmentMode",
               a.status AS "assignmentStatus",a.assigned_at AS "assignedAt",
               a.response_deadline AS "responseDeadline",a.note,
-              w.work_order_no AS "workOrderNo",w.status AS "workOrderStatus",
+              w.work_order_no AS "workOrderNo",w.status AS "workOrderStatus",w.row_version AS "workOrderRowVersion",
               w.priority,w.event_description AS "eventDescription",
               w.facility_no_snapshot AS "facilityNo",w.facility_name_snapshot AS "facilityName",
               w.region_name_snapshot AS "regionName"
