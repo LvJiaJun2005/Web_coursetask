@@ -84,5 +84,31 @@ test('real backend: technician records arrival, repair timeline, evidence and su
   await expect(adminPage.getByText('到场现场照片：arrival-before.png')).toBeVisible()
   await expect(adminPage.getByText('维修后照片：repair-after.png')).toBeVisible()
   await expect(adminPage.getByText('作业安全检查：已通过')).toBeVisible()
+
+  // Verify that the authorized regional administrator can actually retrieve private evidence bytes.
+  const arrivalEvidenceRow=adminPage.locator('.evidence-list li').filter({hasText:'arrival-before.png'})
+  const [arrivalDownload]=await Promise.all([
+    adminPage.waitForEvent('download'),
+    arrivalEvidenceRow.getByRole('button',{name:'下载查看'}).click()
+  ])
+  expect(arrivalDownload.suggestedFilename()).toBe('arrival-before.png')
+  const arrivalStream=await arrivalDownload.createReadStream()
+  if(!arrivalStream)throw new Error('The arrival evidence download did not produce a readable stream.')
+  let arrivalBytes=0
+  for await(const chunk of arrivalStream)arrivalBytes+=chunk.length
+  expect(arrivalBytes).toBeGreaterThan(0)
+
+  const resultEvidenceRow=adminPage.locator('.evidence-list li').filter({hasText:'repair-after.png'})
+  const [resultDownload]=await Promise.all([
+    adminPage.waitForEvent('download'),
+    resultEvidenceRow.getByRole('button',{name:'下载查看'}).click()
+  ])
+  expect(resultDownload.suggestedFilename()).toBe('repair-after.png')
+  const resultStream=await resultDownload.createReadStream()
+  if(!resultStream)throw new Error('The repair-result evidence download did not produce a readable stream.')
+  let resultBytes=0
+  for await(const chunk of resultStream)resultBytes+=chunk.length
+  expect(resultBytes).toBeGreaterThan(0)
+
   await adminContext.close()
 })
