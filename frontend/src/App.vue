@@ -25,6 +25,9 @@ async function signOut() {
     </header>
     <nav v-if="auth.authenticated && auth.session.roleCode" class="nav" aria-label="主导航">
       <RouterLink :to="homes[auth.session.roleCode]">工作台</RouterLink>
+      <template v-if="auth.session.roleCode === 'TECHNICIAN'">
+        <RouterLink to="/technician/assignments">我的派单</RouterLink>
+      </template>
       <template v-if="auth.session.roleCode === 'BUSINESS_ADMIN'">
         <RouterLink to="/admin/users">用户管理</RouterLink>
         <RouterLink to="/admin/grants">区域授权</RouterLink>
