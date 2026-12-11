@@ -326,6 +326,7 @@ jobs:
           npx playwright test tests/import.integration.spec.ts
           cd ..
           D1_SECURITY_CI=1 bash scripts/tests/d2-import-assertions.sh
+          D2_REPORTS_CI=1 bash scripts/tests/d2-fault-reports.sh
 
       - name: Verify populated V3 to V4 upgrade in separate database
         run: D1_SECURITY_CI=1 bash scripts/tests/d1-v4-upgrade.sh
