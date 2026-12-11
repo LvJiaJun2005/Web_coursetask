@@ -157,8 +157,11 @@ CREATE FUNCTION app.validate_technician_qualification_review_insert() RETURNS tr
 DECLARE
  record_status VARCHAR(16);
  record_region BIGINT;
+ record_valid_from DATE;
+ record_valid_until DATE;
 BEGIN
- SELECT status,region_id INTO record_status,record_region
+ SELECT status,region_id,valid_from,valid_until
+ INTO record_status,record_region,record_valid_from,record_valid_until
  FROM app.technician_qualification_records WHERE id=NEW.record_id FOR UPDATE;
  IF record_status IS NULL
     OR (NEW.decision IN ('APPROVE','REJECT') AND record_status<>'PENDING')
@@ -171,7 +174,17 @@ BEGIN
       WHERE u.id=NEW.actor_id AND u.role_code='BUSINESS_ADMIN' AND u.status='ACTIVE'
         AND p.permission_code='TECHNICIAN_QUALIFICATION_REVIEW'
         AND a.region_id=record_region
-    ) THEN
+    )
+    OR NOT EXISTS(
+      SELECT 1 FROM app.effective_region_permissions p
+      JOIN app.active_region_ancestry a
+        ON p.region_id IS NULL OR p.region_id=a.ancestor_id
+      WHERE p.user_id=NEW.actor_id AND p.permission_code='WORK_ORDER_READ_SCOPED'
+        AND a.region_id=record_region
+    )
+    OR (NEW.decision='APPROVE' AND (
+      record_valid_until IS NOT NULL AND record_valid_until<CURRENT_DATE
+    )) THEN
    RAISE EXCEPTION 'Qualification review requires an authorized administrator in the record region and a valid status transition';
  END IF;
  RETURN NEW;
@@ -182,7 +195,10 @@ CREATE TRIGGER technician_qualification_review_insert_guard
 
 CREATE FUNCTION app.protect_technician_qualification_review() RETURNS trigger LANGUAGE plpgsql AS $qualification_review_append_only$
 BEGIN
- IF TG_OP='DELETE' OR NEW.id IS DISTINCT FROM OLD.id
+ IF TG_OP='DELETE' THEN
+   RAISE EXCEPTION 'Qualification review history is append-only';
+ END IF;
+ IF NEW.id IS DISTINCT FROM OLD.id
     OR NEW.record_id IS DISTINCT FROM OLD.record_id
     OR NEW.decision IS DISTINCT FROM OLD.decision
     OR NEW.actor_id IS DISTINCT FROM OLD.actor_id
