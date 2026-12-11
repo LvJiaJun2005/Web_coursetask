@@ -176,8 +176,10 @@ split_admin_body=$(jq -nc --arg p "$fixture_password" --argjson r "$region_a1" \
   '{username:"d3-split-scope-admin",displayName:"D3 Split Scope Admin",password:$p,roleCode:"BUSINESS_ADMIN",regionIds:[$r],permissionCodes:["FAULT_REPORT_REVIEW","WORK_ORDER_READ_SCOPED"],email:"d3-split-scope-admin@example.invalid"}')
 request root POST /api/users 201 "$split_admin_body"
 split_admin_id=$(uid)
-split_grant=$(jq -nc --argjson u "$split_admin_id" --argjson r "$region_b1" \
-  '{businessAdminUserId:$u,regionId:$r,validFrom:"2026-01-01T00:00:00Z",validTo:null,permissionCodes:["WORK_ORDER_CREATE"],reason:"D3 test: isolate work-order create permission to B1"}')
+grant_valid_from=$(sql "SELECT to_char(min(effective_from) AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM app.effective_region_permissions WHERE user_id=(SELECT id FROM app.users WHERE username='$BOOTSTRAP_ADMIN_USERNAME') AND permission_code='WORK_ORDER_CREATE' AND delegable")
+[[ -n "$grant_valid_from" ]]
+split_grant=$(jq -nc --argjson u "$split_admin_id" --argjson r "$region_b1" --arg from "$grant_valid_from" \
+  '{businessAdminUserId:$u,regionId:$r,validFrom:$from,validTo:null,permissionCodes:["WORK_ORDER_CREATE"],reason:"D3 test: isolate work-order create permission to B1"}')
 request root POST /api/admin/region-grants 201 "$split_grant"
 split_report=$(create_report "D3 split-scope regional authorization guard" d3-report-split-scope)
 login split d3-split-scope-admin "$fixture_password"
