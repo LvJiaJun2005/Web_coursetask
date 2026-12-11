@@ -51,6 +51,9 @@ SELECT to_regclass('app.work_order_repair_safety_items') IS NOT NULL
    WHERE conrelid='app.work_order_repair_attachments'::regclass
      AND conname='ck_work_order_repair_attachment_evidence_type')
  AND EXISTS(SELECT 1 FROM pg_trigger
+   WHERE tgrelid='app.work_order_repair_attachments'::regclass
+     AND tgname='work_order_repair_attachment_update_guard' AND tgenabled='O')
+ AND EXISTS(SELECT 1 FROM pg_trigger
    WHERE tgrelid='app.work_order_repair_safety_assessments'::regclass
      AND tgname='work_order_repair_safety_assessment_insert_guard')
  AND EXISTS(SELECT 1 FROM pg_trigger
