@@ -27,6 +27,9 @@ SELECT to_regclass('app.work_order_repair_rounds') IS NOT NULL
    WHERE schemaname='app' AND indexname='uq_work_order_repair_round_no')
  AND EXISTS(SELECT 1 FROM pg_indexes
    WHERE schemaname='app' AND indexname='uq_work_order_repair_arrival')
+ AND EXISTS(SELECT 1 FROM pg_constraint
+   WHERE conrelid='app.work_order_repair_attachments'::regclass
+     AND conname='ck_work_order_repair_attachment_evidence_type')
  AND EXISTS(SELECT 1 FROM pg_trigger
    WHERE tgrelid='app.work_order_repair_rounds'::regclass
      AND tgname='work_order_repair_round_insert_guard')
