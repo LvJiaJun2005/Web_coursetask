@@ -11,6 +11,7 @@ import FaultCategories from './views/FaultCategories.vue'
 import FaultReports from './views/FaultReports.vue'
 import WorkOrders from './views/WorkOrders.vue'
 import TechnicianAssignments from './views/TechnicianAssignments.vue'
+import TechnicianRepairs from './views/TechnicianRepairs.vue'
 import TechnicianQualifications from './views/TechnicianQualifications.vue'
 import Notifications from './views/Notifications.vue'
 import type { Role } from './api'
@@ -33,6 +34,7 @@ export const router = createRouter({
     { path: '/admin/work-orders', component: WorkOrders, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/admin/technician-qualifications', component: TechnicianQualifications, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/technician/assignments', component: TechnicianAssignments, meta: { role: 'TECHNICIAN' } },
+    { path: '/technician/repairs', component: TechnicianRepairs, meta: { role: 'TECHNICIAN' } },
     { path: '/technician/qualifications', component: TechnicianQualifications, meta: { role: 'TECHNICIAN' } },
     { path: '/user/notifications', component: Notifications, meta: { role: 'CAMPUS_USER' } },
     { path: '/technician/notifications', component: Notifications, meta: { role: 'TECHNICIAN' } },
