@@ -163,7 +163,7 @@ upload_file other.png "$work/images/other.png" 201 d24-quota-004
 upload_file other.png "$work/images/other.png" 201 d24-quota-005
 upload_file other.png "$work/images/other.png" 409 d24-quota-006
 request campus GET "/api/fault-reports/$report_id/attachments" 200
-check --argjson id "$attachment_id" 'length==5 and any(.data[];.id==$id and .fileName=="evidence.png" and .mediaType=="image/png") and all(.data[];(has("sha256")|not) and (has("storageKey")|not))'
+check --argjson id "$attachment_id" '(.data|length)==5 and any(.data[];.id==$id and .fileName=="evidence.png" and .mediaType=="image/png") and all(.data[];(has("sha256")|not) and (has("storageKey")|not))'
 download_status=$(curl -sS --max-time 30 -b "$campus_jar" -D "$work/download.headers" \
   -o "$work/download.png" -w '%{http_code}' \
   "$base/api/fault-reports/$report_id/attachments/$attachment_id/content")
