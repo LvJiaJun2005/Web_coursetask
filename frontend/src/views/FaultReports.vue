@@ -386,7 +386,7 @@ onMounted(init)
     </section>
     <section v-if="isAdmin&&detail.status==='UNDER_REVIEW'" class="editor-inner">
       <h3>重复故障候选与工单决策</h3>
-      <p class="muted">仅按同一设施、同一故障类别和活动工单状态筛选。候选仅供人工判断，不会自动合并；同一设施的不同部件故障仍可创建独立工单。</p>
+      <p class="muted">仅按同一设施、同一上报区域快照、同一设施类型快照、同一稳定故障类别和活动工单状态筛选。候选仅供人工判断，不会自动合并；同一设施的不同部件故障仍可创建独立工单。</p>
       <p v-if="candidateLoading" role="status">正在核对活动工单与验收人员…</p>
       <div class="table-wrap"><table><thead><tr><th>候选工单</th><th>当前状态</th><th>优先级</th><th>创建时间</th><th>关联报告数</th><th>事件描述</th></tr></thead>
         <tbody><tr v-for="candidate in duplicateCandidates" :key="candidate.workOrderId">
