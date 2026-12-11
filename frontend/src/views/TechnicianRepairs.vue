@@ -2,14 +2,18 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ApiError,errorMessage,repairs,workOrders,type RepairAttachment,type RepairRound,
-  type TechnicianAssignment,type TechnicianRepairTask } from '../api'
+  type SafetyAssessment,type SafetyChecklistItem,type TechnicianAssignment,type TechnicianRepairTask } from '../api'
 
+type SafetyOutcome=''|'PASS'|'FAIL'|'NOT_APPLICABLE'
 const route=useRoute()
 const assignments=ref<TechnicianAssignment[]>([])
 const tasks=ref<TechnicianRepairTask[]>([])
 const selectedWorkOrderId=ref('')
 const rounds=ref<RepairRound[]>([])
 const attachments=ref<RepairAttachment[]>([])
+const safetyItems=ref<SafetyChecklistItem[]>([])
+const latestSafetyAssessment=ref<SafetyAssessment|null>(null)
+const safetyAnswers=ref<Record<string,{outcome:SafetyOutcome;explanation:string}>>({})
 const busy=ref(false),saving=ref(false),uploading=ref(false)
 const error=ref(''),notice=ref('')
 const recordForm=ref({recordType:'INSPECTION',content:'',correctsRecordId:'',correctionReason:''})
@@ -21,6 +25,10 @@ const currentTask=computed<TechnicianRepairTask|TechnicianAssignment|undefined>(
 const currentRound=computed(()=>rounds.value.find(x=>x.status==='IN_PROGRESS')
   ||rounds.value.find(x=>x.status==='SUBMITTED')||null)
 const isInProgress=computed(()=>currentTask.value?.workOrderStatus==='IN_PROGRESS'&&currentRound.value?.status==='IN_PROGRESS')
+const hasArrival=computed(()=>currentRound.value?.records.some(x=>x.recordType==='ARRIVAL_CONFIRMED')??false)
+const arrivalAttachments=computed(()=>attachments.value.filter(x=>x.evidenceType==='ARRIVAL'))
+const resultAttachments=computed(()=>attachments.value.filter(x=>x.evidenceType==='REPAIR_RESULT'))
+const safetyCleared=computed(()=>latestSafetyAssessment.value?.assessmentStatus==='CLEARED')
 const recordNames:Record<string,string>={TASK_ACCEPTED:'确认接收派单',STARTED:'开始维修',ARRIVAL_CONFIRMED:'到场确认',INSPECTION:'现场检查',MEASURE:'测量记录',NOTE:'维修备注',CORRECTION:'记录更正'}
 function date(value:string|null|undefined){return value?new Date(value).toLocaleString():'—'}
 function localError(e:unknown){return e instanceof ApiError&&e.detail?e.detail:errorMessage(e)}
@@ -43,12 +51,22 @@ async function load(){
 }
 
 async function loadSelected(){
-  rounds.value=[];attachments.value=[]
+  rounds.value=[];attachments.value=[];safetyItems.value=[];latestSafetyAssessment.value=null;safetyAnswers.value={}
   if(!selectedWorkOrderId.value)return
   const result=await repairs.rounds(Number(selectedWorkOrderId.value))
   rounds.value=result.data.items
   const round=rounds.value.find(x=>x.status==='IN_PROGRESS')||rounds.value.find(x=>x.status==='SUBMITTED')
-  if(round)attachments.value=(await repairs.attachments(round.id)).data
+  if(round){
+    const [evidence,safety]=await Promise.all([repairs.attachments(round.id),repairs.safetyChecklist(round.id)])
+    attachments.value=evidence.data
+    safetyItems.value=safety.data.items
+    latestSafetyAssessment.value=safety.data.latestAssessment
+    const previous=new Map((safety.data.latestAssessment?.checks??[]).map(x=>[x.itemCode,x]))
+    safetyAnswers.value=Object.fromEntries(safety.data.items.map(item=>{
+      const old=previous.get(item.itemCode)
+      return [item.itemCode,{outcome:old?.outcome??'',explanation:old?.explanation??''}]
+    }))
+  }
 }
 
 async function startRepair(){
@@ -56,14 +74,56 @@ async function startRepair(){
   saving.value=true;error.value='';notice.value=''
   try{
     await repairs.start(currentTask.value.workOrderId,currentTask.value.workOrderRowVersion,crypto.randomUUID())
-    notice.value='已开始维修，系统已建立第一个维修轮次。'
+    notice.value='已开始维修，系统已建立维修轮次。'
     await load()
+  }catch(e){error.value=localError(e)}
+  finally{saving.value=false}
+}
+
+async function confirmArrival(){
+  if(saving.value||!currentRound.value)return
+  if(hasArrival.value){error.value='本轮已经完成到场确认。';return}
+  if(!arrivalExplanation.value.trim()){error.value='请填写现场说明。';return}
+  if(!arrivalAttachments.value.length){error.value='手动到场确认必须先上传至少一张现场照片。';return}
+  saving.value=true;error.value='';notice.value=''
+  try{
+    await repairs.addRecord(currentRound.value.id,{
+      recordType:'ARRIVAL_CONFIRMED',content:arrivalExplanation.value.trim(),
+      arrivalMethod:'MANUAL',arrivalExplanation:arrivalExplanation.value.trim(),
+      arrivalEvidenceAttachmentId:arrivalAttachments.value[0].id
+    },crypto.randomUUID())
+    arrivalExplanation.value=''
+    await loadSelected();notice.value='已记录手动到场确认及现场照片。'
+  }catch(e){error.value=localError(e)}
+  finally{saving.value=false}
+}
+
+async function submitSafetyAssessment(){
+  if(saving.value||!currentRound.value)return
+  const checks:{itemCode:string;outcome:'PASS'|'FAIL'|'NOT_APPLICABLE';explanation?:string}[]=[]
+  for(const item of safetyItems.value){
+    const answer=safetyAnswers.value[item.itemCode]
+    if(!answer?.outcome){error.value='请逐项完成全部安全检查，不得漏项。';return}
+    if(item.critical&&answer.outcome==='NOT_APPLICABLE'){error.value='关键安全项不能选择“不适用”。';return}
+    if((answer.outcome==='NOT_APPLICABLE'||answer.outcome==='FAIL')&&!answer.explanation.trim()){
+      error.value='不适用或未通过的项目必须填写原因。';return
+    }
+    checks.push({itemCode:item.itemCode,outcome:answer.outcome,explanation:answer.explanation.trim()||undefined})
+  }
+  saving.value=true;error.value='';notice.value=''
+  try{
+    const result=await repairs.submitSafety(currentRound.value.id,checks,crypto.randomUUID())
+    latestSafetyAssessment.value=result.data
+    notice.value=result.data.assessmentStatus==='CLEARED'
+      ?'安全检查已通过，可以继续维修。'
+      :'安全检查未通过，当前禁止继续维修；请排除风险后重新提交检查。'
   }catch(e){error.value=localError(e)}
   finally{saving.value=false}
 }
 
 async function addTimelineRecord(){
   if(saving.value||!currentRound.value)return
+  if(!safetyCleared.value){error.value='请先完成并通过安全检查。';return}
   if(!recordForm.value.content.trim()){error.value='请填写维修过程内容。';return}
   const body:Parameters<typeof repairs.addRecord>[1]={
     recordType:recordForm.value.recordType,content:recordForm.value.content.trim()
@@ -84,40 +144,29 @@ async function addTimelineRecord(){
   finally{saving.value=false}
 }
 
-async function confirmArrival(){
-  if(saving.value||!currentRound.value)return
-  if(!arrivalExplanation.value.trim()){error.value='手动到场确认必须填写现场说明。';return}
-  saving.value=true;error.value='';notice.value=''
-  try{
-    await repairs.addRecord(currentRound.value.id,{
-      recordType:'ARRIVAL_CONFIRMED',content:arrivalExplanation.value.trim(),
-      arrivalMethod:'MANUAL',arrivalExplanation:arrivalExplanation.value.trim()
-    },crypto.randomUUID())
-    arrivalExplanation.value=''
-    await loadSelected();notice.value='已记录手动到场确认。'
-  }catch(e){error.value=localError(e)}
-  finally{saving.value=false}
-}
-
-async function uploadEvidence(event:Event){
+async function uploadEvidence(event:Event,evidenceType:'ARRIVAL'|'REPAIR_RESULT'){
   const target=event.target as HTMLInputElement
   const file=target.files?.[0]
   if(!file||!currentRound.value)return
+  if(evidenceType==='REPAIR_RESULT'&&!safetyCleared.value){
+    error.value='请先完成并通过安全检查，再上传维修结果照片。';target.value='';return
+  }
   uploading.value=true;error.value='';notice.value=''
   try{
-    await repairs.uploadAttachment(currentRound.value.id,file,crypto.randomUUID())
+    await repairs.uploadAttachment(currentRound.value.id,file,evidenceType,crypto.randomUUID())
     attachments.value=(await repairs.attachments(currentRound.value.id)).data
-    notice.value='维修图片证据已安全上传。'
+    notice.value=evidenceType==='ARRIVAL'?'到场现场照片已安全上传。':'维修后图片证据已安全上传。'
   }catch(e){error.value=localError(e)}
   finally{uploading.value=false;target.value=''}
 }
 
 async function submitRepair(){
   if(saving.value||!currentRound.value)return
+  if(!safetyCleared.value){error.value='请先完成并通过安全检查。';return}
   if(!submission.value.diagnosis.trim()||!submission.value.actionTaken.trim()||!submission.value.resultSummary.trim()){
     error.value='故障诊断、处理措施和结果说明均为必填项。';return
   }
-  if(!attachments.value.length){error.value='至少上传一张维修后图片，才能提交维修结果。';return}
+  if(!resultAttachments.value.length){error.value='至少上传一张维修后图片，才能提交维修结果。';return}
   saving.value=true;error.value='';notice.value=''
   try{
     await repairs.submit(currentRound.value.id,currentRound.value.rowVersion,{
@@ -138,7 +187,7 @@ onMounted(load)
   <section class="panel">
     <div class="section-head">
       <div><span class="eyebrow">D4-3 · 维修执行工作台</span><h1>我的维修任务</h1>
-        <p class="muted">只有已确认接收的当前有效派单才能开始维修。维修过程按轮次追加记录，提交结果必须附维修后图片。</p>
+        <p class="muted">只有已确认接收的当前有效派单才能开始维修。维修过程按轮次追加记录；安全检查通过后才能开展作业和提交结果。</p>
       </div>
       <button class="secondary" :disabled="busy" @click="load">刷新</button>
     </div>
@@ -169,7 +218,7 @@ onMounted(load)
       </div>
       <p class="description">{{currentTask.eventDescription}}</p>
       <div v-if="'assignmentId' in currentTask" class="actions">
-        <button :disabled="saving" @click="startRepair">{{saving?'提交中…':'开始维修并创建第 1 轮'}}</button>
+        <button :disabled="saving" @click="startRepair">{{saving?'提交中…':'开始维修并创建维修轮次'}}</button>
       </div>
       <template v-if="currentRound">
         <div class="round-meta">
@@ -188,49 +237,86 @@ onMounted(load)
         <template v-if="isInProgress">
           <section class="subsection">
             <h3>到场确认</h3>
-            <p class="muted">定位仅作为辅助。定位不可用时，可手动确认到场并说明现场情况。</p>
-            <label>现场说明<textarea v-model="arrivalExplanation" maxlength="1000" placeholder="例如：已到达设施现场，完成现场位置核对。"></textarea></label>
-            <button class="secondary" :disabled="saving" @click="confirmArrival">手动确认到场</button>
+            <p class="muted">定位仅作为辅助。定位不可用时，可手动确认到场，但必须先上传现场照片并填写说明。</p>
+            <label>现场说明<textarea v-model="arrivalExplanation" maxlength="1000" placeholder="例如：已到达设施现场，完成现场位置和设备外观核对。"></textarea></label>
+            <label class="file-field">到场现场照片
+              <input aria-label="到场现场照片" type="file" accept="image/jpeg,image/png" :disabled="uploading||hasArrival" @change="event=>uploadEvidence(event,'ARRIVAL')">
+            </label>
+            <ul v-if="arrivalAttachments.length" class="attachment-list">
+              <li v-for="item in arrivalAttachments" :key="item.id">{{item.fileName}} · {{Math.round(item.byteSize/1024)}} KiB</li>
+            </ul>
+            <p v-if="hasArrival" class="success-note">本轮已完成到场确认。</p>
+            <button class="secondary" :disabled="saving||hasArrival||!arrivalAttachments.length" @click="confirmArrival">手动确认到场</button>
           </section>
+
+          <section class="subsection">
+            <h3>作业安全检查</h3>
+            <p class="muted">所有项目必须逐项确认。关键项目不得选择“不适用”；非关键项目选择“不适用”或“未通过”时必须填写原因。任何未通过项都会暂停后续作业。</p>
+            <div v-for="item in safetyItems" :key="item.itemCode" class="safety-item">
+              <label>{{item.label}} <strong v-if="item.critical">（关键项）</strong><span v-else>（可说明不适用）</span>
+                <select v-model="safetyAnswers[item.itemCode].outcome">
+                  <option value="">请选择检查结果</option>
+                  <option value="PASS">符合要求</option>
+                  <option value="FAIL">未通过（暂停作业）</option>
+                  <option v-if="!item.critical" value="NOT_APPLICABLE">不适用</option>
+                </select>
+              </label>
+              <label v-if="['FAIL','NOT_APPLICABLE'].includes(safetyAnswers[item.itemCode].outcome)" class="explanation-field">
+                原因说明<textarea v-model="safetyAnswers[item.itemCode].explanation" maxlength="1000"></textarea>
+              </label>
+            </div>
+            <p v-if="latestSafetyAssessment" :class="latestSafetyAssessment.assessmentStatus==='CLEARED'?'success-note':'error'">
+              最近一次安全检查：{{latestSafetyAssessment.assessmentStatus==='CLEARED'?'已通过':'未通过，禁止继续作业'}} · 第 {{latestSafetyAssessment.assessmentNo}} 次检查
+            </p>
+            <button :disabled="saving||!safetyItems.length" @click="submitSafetyAssessment">提交安全检查</button>
+          </section>
+
           <section class="subsection">
             <h3>追加维修记录</h3>
-            <div class="editor-grid">
-              <label>记录类型<select v-model="recordForm.recordType">
-                <option value="INSPECTION">现场检查</option><option value="MEASURE">测量记录</option>
-                <option value="NOTE">维修备注</option><option value="CORRECTION">更正原记录</option>
-              </select></label>
-              <label>记录内容<textarea v-model="recordForm.content" maxlength="4000" placeholder="记录检查情况、测量数据或维修过程。"></textarea></label>
-              <template v-if="recordForm.recordType==='CORRECTION'">
-                <label>原记录<select v-model="recordForm.correctsRecordId">
-                  <option value="">请选择原记录</option>
-                  <option v-for="record in currentRound.records.filter(x=>x.recordType!=='CORRECTION')" :key="record.id" :value="String(record.id)">
-                    #{{record.id}} · {{recordNames[record.recordType]||record.recordType}}
-                  </option>
+            <p v-if="!safetyCleared" class="muted">完成并通过安全检查后，才能追加检查、测量和维修过程记录。</p>
+            <template v-else>
+              <div class="editor-grid">
+                <label>记录类型<select v-model="recordForm.recordType">
+                  <option value="INSPECTION">现场检查</option><option value="MEASURE">测量记录</option>
+                  <option value="NOTE">维修备注</option><option value="CORRECTION">更正原记录</option>
                 </select></label>
-                <label>更正原因<textarea v-model="recordForm.correctionReason" maxlength="1000"></textarea></label>
-              </template>
-            </div>
-            <button :disabled="saving" @click="addTimelineRecord">追加记录</button>
+                <label>记录内容<textarea v-model="recordForm.content" maxlength="4000" placeholder="记录检查情况、测量数据或维修过程。"></textarea></label>
+                <template v-if="recordForm.recordType==='CORRECTION'">
+                  <label>原记录<select v-model="recordForm.correctsRecordId">
+                    <option value="">请选择原记录</option>
+                    <option v-for="record in currentRound.records.filter(x=>!['CORRECTION','TASK_ACCEPTED','STARTED'].includes(x.recordType))" :key="record.id" :value="String(record.id)">
+                      #{{record.id}} · {{recordNames[record.recordType]||record.recordType}}
+                    </option>
+                  </select></label>
+                  <label>更正原因<textarea v-model="recordForm.correctionReason" maxlength="1000"></textarea></label>
+                </template>
+              </div>
+              <button :disabled="saving" @click="addTimelineRecord">追加记录</button>
+            </template>
           </section>
+
           <section class="subsection">
             <h3>维修后图片证据</h3>
-            <p class="muted">仅接受真实 JPEG / PNG 图片。单张不超过 10 MiB，每轮最多 5 张。</p>
-            <input type="file" accept="image/jpeg,image/png" :disabled="uploading" @change="uploadEvidence">
+            <p class="muted">安全检查通过后上传维修完成照片。仅接受真实 JPEG / PNG 图片；单张不超过 10 MiB，每轮最多 5 张、累计不超过 25 MiB（含到场照片）。</p>
+            <label class="file-field">维修后图片
+              <input aria-label="维修后图片" type="file" accept="image/jpeg,image/png" :disabled="uploading||!safetyCleared" @change="event=>uploadEvidence(event,'REPAIR_RESULT')">
+            </label>
             <p v-if="uploading" class="muted">正在安全处理图片…</p>
-            <ul v-if="attachments.length" class="attachment-list">
-              <li v-for="item in attachments" :key="item.id">{{item.fileName}} · {{Math.round(item.byteSize/1024)}} KiB</li>
+            <ul v-if="resultAttachments.length" class="attachment-list">
+              <li v-for="item in resultAttachments" :key="item.id">{{item.fileName}} · {{Math.round(item.byteSize/1024)}} KiB</li>
             </ul>
             <p v-else class="muted">尚未上传维修后图片。</p>
           </section>
+
           <section class="subsection">
             <h3>提交维修结果</h3>
-            <p class="muted">提交后工单进入待验收；维修人员不能直接结单。</p>
+            <p class="muted">必须通过安全检查并附维修后图片。提交后工单进入待验收；维修人员不能直接结单。</p>
             <div class="editor-grid">
               <label>故障诊断<textarea v-model="submission.diagnosis" maxlength="2000"></textarea></label>
               <label>处理措施<textarea v-model="submission.actionTaken" maxlength="3000"></textarea></label>
               <label>结果说明<textarea v-model="submission.resultSummary" maxlength="2000"></textarea></label>
             </div>
-            <button :disabled="saving||!attachments.length" @click="submitRepair">{{saving?'提交中…':'提交维修结果'}}</button>
+            <button :disabled="saving||!safetyCleared||!resultAttachments.length" @click="submitRepair">{{saving?'提交中…':'提交维修结果'}}</button>
           </section>
         </template>
         <section v-else-if="currentRound.submission" class="subsection">
@@ -247,7 +333,7 @@ onMounted(load)
 
 <style scoped>
 .task-picker{display:flex;flex-direction:column;gap:7px;max-width:620px;margin:18px 0}
-.task-picker select,.editor-grid select,.editor-grid textarea,.subsection textarea{padding:10px;border:1px solid var(--border,#cbd5e1);border-radius:8px;background:var(--surface,#fff);color:inherit;width:100%}
+.task-picker select,.editor-grid select,.editor-grid textarea,.subsection textarea,.safety-item select{padding:10px;border:1px solid var(--border,#cbd5e1);border-radius:8px;background:var(--surface,#fff);color:inherit;width:100%}
 .task-card{border:1px solid var(--border,#d7dee8);border-radius:14px;padding:18px;margin-top:14px}
 .task-card h2{margin:4px 0;font-size:1.2rem}
 .description{white-space:pre-wrap;line-height:1.6}
@@ -260,8 +346,13 @@ onMounted(load)
 .timeline-item p{white-space:pre-wrap;margin:6px 0}
 .timeline-item small{color:var(--muted,#667085)}
 .editor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
-.editor-grid label{display:flex;flex-direction:column;gap:6px}
+.editor-grid label,.file-field,.safety-item label{display:flex;flex-direction:column;gap:6px}
 .editor-grid textarea,.subsection textarea{min-height:82px;resize:vertical}
+.safety-item{padding:10px 0;border-bottom:1px solid var(--border,#d7dee8)}
+.safety-item strong{color:var(--danger,#a12828)}
+.explanation-field{margin-top:8px}
+.file-field{margin:10px 0}
+.success-note{color:var(--success,#187448)}
 .actions{display:flex;gap:10px;margin-top:12px}
 .attachment-list{margin:10px 0}
 .empty{padding:22px;text-align:center;color:var(--muted,#667085)}
