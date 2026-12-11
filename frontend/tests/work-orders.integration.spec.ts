@@ -49,7 +49,7 @@ test('real backend: administrator manually reviews candidates, creates a work or
   await page.getByLabel('调整原因').fill('浏览器人工验收：影响范围扩大，提升为较高优先级。')
   await page.getByRole('button',{name:'保存优先级调整'}).click()
   await expect(page.getByRole('status')).toContainText('工单优先级已调整')
-  await expect(page.getByText('较高',{exact:true})).toBeVisible()
+  await expect(page.locator('.report-facts').getByText('较高',{exact:true})).toBeVisible()
 
   await page.getByLabel('新的目标工单').selectOption(targetOrderId)
   await page.getByLabel('纠正原因').fill('浏览器人工验收：复核后确认报告应关联到既有的独立故障工单。')
