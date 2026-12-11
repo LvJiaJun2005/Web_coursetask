@@ -43,6 +43,9 @@ SELECT to_regclass('app.work_order_repair_safety_items') IS NOT NULL
    WHERE table_schema='app' AND table_name='work_order_repair_attachments' AND column_name='evidence_type')
  AND (SELECT count(*) FROM app.work_order_repair_safety_items WHERE active)=4
  AND (SELECT count(*) FROM app.work_order_repair_safety_assessments)=0
+ AND (SELECT count(*) FROM app.work_order_repair_attachments WHERE evidence_type='REPAIR_RESULT')=1
+ AND EXISTS(SELECT 1 FROM app.work_order_repair_attachments
+   WHERE original_file_name='legacy-v13.png' AND status='AVAILABLE' AND evidence_type='REPAIR_RESULT')
  AND NOT EXISTS(SELECT 1 FROM app.work_order_repair_attachments WHERE evidence_type IS DISTINCT FROM 'REPAIR_RESULT')
  AND EXISTS(SELECT 1 FROM pg_constraint
    WHERE conrelid='app.work_order_repair_attachments'::regclass
