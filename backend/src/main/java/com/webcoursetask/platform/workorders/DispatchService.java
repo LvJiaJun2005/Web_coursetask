@@ -322,6 +322,9 @@ public class DispatchService {
             String expiryMessage = "工单 " + order.workOrderNo() + " 的派单确认已超时，工单已退回待派发。";
             notifications.notifyAssignmentOutcome(workOrderId, assignmentId, assignment.assignedBy(),
                 order.regionId(), "ASSIGNMENT_EXPIRED", "维修派单已超时", expiryMessage);
+            notifications.notifyUser(assignment.assignedTo(),"ASSIGNMENT_EXPIRED","派单确认已超时",
+                "工单 " + order.workOrderNo() + " 的确认期限已过，本次派单已结束。请留意后续派单。",
+                "WORK_ORDER_ASSIGNMENT",assignmentId,"assignment:"+assignmentId+":expired:technician");
             long failuresAfterExpiry = normalFailureCount(workOrderId);
             if ("NORMAL".equals(assignment.assignmentMode()) && failuresAfterExpiry >= 3)
                 notifications.notifyFailureThreshold(workOrderId, order.regionId(), order.workOrderNo(), failuresAfterExpiry);
