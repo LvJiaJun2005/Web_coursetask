@@ -25,6 +25,13 @@ public class WorkOrderController {
         return Map.of("data", workOrders.duplicateCandidates(actor, reportId));
     }
 
+    @GetMapping("/work-order-assignees")
+    @PreAuthorize("hasRole('BUSINESS_ADMIN')")
+    public Object availableAcceptors(@AuthenticationPrincipal AppUserPrincipal actor,
+        @RequestParam long regionId) {
+        return Map.of("data", workOrders.availableAcceptors(actor, regionId));
+    }
+
     @GetMapping("/work-orders")
     @PreAuthorize("hasRole('BUSINESS_ADMIN')")
     public Object list(@AuthenticationPrincipal AppUserPrincipal actor,
