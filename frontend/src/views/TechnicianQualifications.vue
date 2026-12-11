@@ -28,7 +28,6 @@ const submission=ref({qualificationId:'',regionId:'',credentialNumber:'',validFr
 const selectedQualification=computed(()=>catalog.value.find(x=>String(x.id)===submission.value.qualificationId))
 const activeCatalog=computed(()=>catalog.value.filter(x=>x.status==='ACTIVE'))
 const statusNames:Record<string,string>={PENDING:'待审核',VERIFIED:'已核验',REJECTED:'未通过',REVOKED:'已撤销'}
-function date(value:string|null|undefined){return value?new Date(value).toLocaleString():'—'}
 function localError(e:unknown){return errorMessage(e)}
 async function loadCatalog(){
   catalog.value=(await technicianQualifications.catalog()).data
