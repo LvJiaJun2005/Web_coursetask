@@ -87,8 +87,8 @@ async function downloadRepairEvidence(roundId:number,item:RepairAttachment){
     const blob=await repairs.downloadAttachment(roundId,item.id)
     const url=URL.createObjectURL(blob)
     const link=document.createElement('a')
-    link.href=url;link.download=item.fileName;link.click()
-    URL.revokeObjectURL(url)
+    link.href=url;link.download=item.fileName;document.body.appendChild(link);link.click();link.remove()
+    window.setTimeout(()=>URL.revokeObjectURL(url),1000)
   }catch(e){repairError.value=localError(e)}
 }
 async function openDetail(id:number){
