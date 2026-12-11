@@ -75,9 +75,10 @@ export function errorMessage(error: unknown, login = false): string {
   if (error.status === 409) return '记录已变更或存在冲突，请刷新列表后重试。'
   if (error.status === 428) return '缺少记录版本，请刷新列表后重试。'
   if (error.status === 429) return login ? '登录请求过于频繁，请稍后重试。' : '请求过于频繁，请稍后重试。'
-  if (error.status === 413) return 'Excel 文件超过上传大小限制。'
-  if (error.status === 422) return error.detail || 'Excel 内容或结构不符合导入要求。'
+  if (error.status === 413) return '上传文件超过大小限制。'
+  if (error.status === 422) return error.detail || '文件内容或格式不符合要求。'
   if (error.status === 400) return '输入不符合要求，请检查表单。'
+  if (error.code === 'ATTACHMENT_STORAGE_UNAVAILABLE') return '附件存储暂不可用，请稍后重试。'
   if (error.code === 'CSRF_UNAVAILABLE') return '无法初始化安全令牌，请刷新页面后重试。'
   return '操作未完成（HTTP ' + error.status + '），请核对后重试。'
 }
