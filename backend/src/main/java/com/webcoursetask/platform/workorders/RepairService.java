@@ -58,7 +58,7 @@ public class RepairService {
                 Timestamp submitted=rs.getTimestamp("submittedAt");
                 item.put("submittedAt",submitted==null?null:submitted.toInstant().toString());
                 item.put("rowVersion",rs.getLong("rowVersion"));
-                item.put("records",records(actor,rs.getLong("id")));
+                item.put("records",recordList(rs.getLong("id")));
                 item.put("submission",submission(rs.getLong("id")));
                 return item;
             },workOrderId);
@@ -105,6 +105,11 @@ public class RepairService {
             """,Long.class,workOrderId,next,assignmentId,actor.id(),key,digest);
         event(workOrderId,"REPAIR_ROUND_STARTED",actor.id(),Map.of(
             "repairRoundId",roundId,"assignmentId",assignmentId,"roundNo",next));
+        int changed=jdbc.update("""
+            UPDATE app.work_orders SET status='IN_PROGRESS',row_version=row_version+1,updated_at=clock_timestamp()
+            WHERE id=? AND status='DISPATCHED' AND current_technician_user_id=? AND row_version=?
+            """,workOrderId,actor.id(),expected);
+        if(changed!=1)throw new RepairConflictException();
         String startRecordKey="start-record-"+sha256(key);
         jdbc.update("""
             INSERT INTO app.work_order_repair_records(
@@ -112,11 +117,6 @@ public class RepairService {
             ) VALUES (?,?,'STARTED','维修人员已开始本轮维修。','{}'::jsonb,?,?,?)
             """,workOrderId,roundId,actor.id(),startRecordKey,
             fingerprint(List.of(roundId,"STARTED",actor.id())));
-        int changed=jdbc.update("""
-            UPDATE app.work_orders SET status='IN_PROGRESS',row_version=row_version+1,updated_at=clock_timestamp()
-            WHERE id=? AND status='DISPATCHED' AND current_technician_user_id=? AND row_version=?
-            """,workOrderId,actor.id(),expected);
-        if(changed!=1)throw new RepairConflictException();
         audit(actor.id(),"WORK_ORDER_REPAIR_START",roundId,Map.of(
             "workOrderId",workOrderId,"assignmentId",assignmentId,"roundNo",next));
         return roundDetail(roundId);
@@ -234,10 +234,10 @@ public class RepairService {
         authorization.assertCurrentActor(actor);
         RoundState round=round(roundId,false);authorizeRead(actor,new OrderState(
             round.workOrderId(),round.regionId(),"",round.technicianId(),0));
-        return records(actor,roundId);
+        return recordList(roundId);
     }
 
-    private List<Map<String,Object>> records(AppUserPrincipal actor,long roundId) {
+    private List<Map<String,Object>> recordList(long roundId) {
         return jdbc.query("""
             SELECT id,record_type AS "recordType",content,metadata::text AS metadata,
               corrects_record_id AS "correctsRecordId",correction_reason AS "correctionReason",
@@ -270,7 +270,7 @@ public class RepairService {
                 Timestamp submitted=rs.getTimestamp("submittedAt");
                 item.put("submittedAt",submitted==null?null:submitted.toInstant().toString());
                 item.put("rowVersion",rs.getLong("rowVersion"));
-                item.put("records",records(null,roundId));item.put("submission",submission(roundId));return item;
+                item.put("records",recordList(roundId));item.put("submission",submission(roundId));return item;
             },roundId);
     }
 
