@@ -92,13 +92,13 @@ SQL
 # A report cannot be marked linked without an active association, even by direct runtime SQL.
 query <<'SQL'
 DO $$
-DECLARE report_id BIGINT;
+DECLARE v_report_id BIGINT;
 BEGIN
- SELECT id INTO STRICT report_id FROM app.fault_reports
+ SELECT id INTO STRICT v_report_id FROM app.fault_reports
  WHERE description='V7 populated report preserved by V8';
  BEGIN
    UPDATE app.fault_report_state SET status='LINKED_TO_WORK_ORDER',row_version=row_version+1
-   WHERE report_id=report_id;
+   WHERE report_id=v_report_id;
    RAISE EXCEPTION 'A report without an active work-order link was marked linked';
  EXCEPTION WHEN OTHERS THEN
    IF SQLERRM='A report without an active work-order link was marked linked' THEN RAISE; END IF;
