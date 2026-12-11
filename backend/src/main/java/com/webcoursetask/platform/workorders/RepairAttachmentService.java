@@ -39,23 +39,24 @@ public class RepairAttachmentService {
         this.jdbc=jdbc;this.authorization=authorization;this.sanitizer=sanitizer;this.storage=storage;this.json=json;
     }
 
-    public record AttachmentView(long id,long repairRoundId,String fileName,String mediaType,int byteSize,
-        int width,int height,Instant createdAt) {}
+    public record AttachmentView(long id,long repairRoundId,String evidenceType,String fileName,String mediaType,
+        int byteSize,int width,int height,Instant createdAt) {}
     public record AttachmentContent(String fileName,String mediaType,byte[] bytes) {}
     private record Existing(long id,long roundId,String digest) {}
-    private record Stored(long id,long workOrderId,long roundId,long uploaderId,UUID storageKey,
+    private record Stored(long id,long workOrderId,long roundId,long uploaderId,String evidenceType,UUID storageKey,
         String fileName,String mediaType,int byteSize,String sha256,int width,int height,String status,Instant createdAt) {}
     private record RoundOwner(long workOrderId,long regionId,long technicianId,String roundStatus,String workOrderStatus,long currentTechnicianId) {}
 
     @Transactional
-    public long upload(AppUserPrincipal actor,long roundId,String idempotencyKey,MultipartFile file) {
+    public long upload(AppUserPrincipal actor,long roundId,String evidenceType,String idempotencyKey,MultipartFile file) {
         authorization.assertCurrentActor(actor);requireTechnician(actor);
+        String purpose=upper(evidenceType);
         String key=validKey(idempotencyKey);
         if(file==null||file.isEmpty()||file.getSize()>FaultReportImageSanitizer.MAX_INPUT_BYTES)
             throw new FaultReportImageSanitizer.AttachmentRejectedException("图片为空或超过 10 MiB。");
         byte[] input=readBounded(file);
         FaultReportImageSanitizer.SanitizedImage image=sanitizer.sanitize(input,file.getOriginalFilename());
-        String digest=sha256(roundId+"|"+image.sha256()+"|"+image.fileName());
+        String digest=sha256(roundId+"|"+purpose+"|"+image.sha256()+"|"+image.fileName());
         authorization.lockIdentityWrites();authorization.assertCurrentActor(actor);requireTechnician(actor);
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",rs->null,
             "repair-attachment:"+actor.id()+":"+key);
@@ -72,6 +73,8 @@ public class RepairAttachmentService {
             ||!"IN_PROGRESS".equals(owner.roundStatus())||!"IN_PROGRESS".equals(owner.workOrderStatus()))
             throw new RepairAttachmentNotFoundException();
         if(!coversRegion(actor.id(),owner.regionId()))throw new RegionAuthorizationService.RegionScopeDeniedException();
+        if("REPAIR_RESULT".equals(purpose)&&!hasClearedSafetyAssessment(roundId))
+            throw new RepairBusinessRuleException("A cleared safety assessment is required before uploading repair-result evidence.");
         Long count=jdbc.queryForObject("SELECT count(*) FROM app.work_order_repair_attachments WHERE repair_round_id=?",
             Long.class,roundId);
         Long bytes=jdbc.queryForObject("SELECT COALESCE(sum(byte_size),0) FROM app.work_order_repair_attachments WHERE repair_round_id=?",
@@ -89,14 +92,14 @@ public class RepairAttachmentService {
         storage.stage(storageKey,image.bytes());
         registerAfterCompletion(()->{},()->storage.deleteStage(storageKey));
         Long id=jdbc.queryForObject("""
-            INSERT INTO app.work_order_repair_attachments(work_order_id,repair_round_id,uploader_user_id,
+            INSERT INTO app.work_order_repair_attachments(work_order_id,repair_round_id,uploader_user_id,evidence_type,
               storage_key,original_file_name,media_type,byte_size,sha256,width,height,idempotency_key,request_digest)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id
-            """,Long.class,owner.workOrderId(),roundId,actor.id(),storageKey,image.fileName(),image.mediaType(),
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id
+            """,Long.class,owner.workOrderId(),roundId,actor.id(),purpose,storageKey,image.fileName(),image.mediaType(),
             image.bytes().length,image.sha256(),image.width(),image.height(),key,digest);
         audit(actor.id(),"WORK_ORDER_REPAIR_ATTACHMENT_UPLOAD",id,
-            Map.of("workOrderId",owner.workOrderId(),"repairRoundId",roundId,"mediaType",image.mediaType(),
-                "byteSize",image.bytes().length));
+            Map.of("workOrderId",owner.workOrderId(),"repairRoundId",roundId,"evidenceType",purpose,
+                "mediaType",image.mediaType(),"byteSize",image.bytes().length));
         return id;
     }
 
@@ -124,15 +127,15 @@ public class RepairAttachmentService {
         audit(actor.id(),"WORK_ORDER_REPAIR_ATTACHMENT_PUBLISH",attachmentId,
             Map.of("workOrderId",attachment.workOrderId(),"repairRoundId",roundId));
         return view(new Stored(attachment.id(),attachment.workOrderId(),attachment.roundId(),attachment.uploaderId(),
-            attachment.storageKey(),attachment.fileName(),attachment.mediaType(),attachment.byteSize(),
-            attachment.sha256(),attachment.width(),attachment.height(),"AVAILABLE",attachment.createdAt()));
+            attachment.evidenceType(),attachment.storageKey(),attachment.fileName(),attachment.mediaType(),
+            attachment.byteSize(),attachment.sha256(),attachment.width(),attachment.height(),"AVAILABLE",attachment.createdAt()));
     }
 
     @Transactional(readOnly=true)
     public List<AttachmentView> list(AppUserPrincipal actor,long roundId) {
         RoundOwner owner=roundOwner(roundId,false);authorizeRead(actor,owner);
         return jdbc.query("""
-            SELECT id,work_order_id,repair_round_id,uploader_user_id,storage_key,original_file_name,
+            SELECT id,work_order_id,repair_round_id,uploader_user_id,evidence_type,storage_key,original_file_name,
               media_type,byte_size,sha256,width,height,status,created_at
             FROM app.work_order_repair_attachments
             WHERE repair_round_id=? AND status='AVAILABLE'
@@ -180,7 +183,7 @@ public class RepairAttachmentService {
 
     private Stored stored(long roundId,long attachmentId,Long uploaderId,boolean lock) {
         String sql="""
-            SELECT id,work_order_id,repair_round_id,uploader_user_id,storage_key,original_file_name,
+            SELECT id,work_order_id,repair_round_id,uploader_user_id,evidence_type,storage_key,original_file_name,
               media_type,byte_size,sha256,width,height,status,created_at
             FROM app.work_order_repair_attachments WHERE repair_round_id=? AND id=?
             """+(uploaderId==null?"":" AND uploader_user_id=?")+(lock?" FOR UPDATE":"");
@@ -190,13 +193,14 @@ public class RepairAttachmentService {
 
     private Stored map(ResultSet rs)throws SQLException {
         return new Stored(rs.getLong("id"),rs.getLong("work_order_id"),rs.getLong("repair_round_id"),
-            rs.getLong("uploader_user_id"),rs.getObject("storage_key",UUID.class),rs.getString("original_file_name"),
-            rs.getString("media_type"),rs.getInt("byte_size"),rs.getString("sha256"),rs.getInt("width"),
+            rs.getLong("uploader_user_id"),rs.getString("evidence_type"),rs.getObject("storage_key",UUID.class),
+            rs.getString("original_file_name"),rs.getString("media_type"),rs.getInt("byte_size"),
+            rs.getString("sha256"),rs.getInt("width"),
             rs.getInt("height"),rs.getString("status"),rs.getTimestamp("created_at").toInstant());
     }
 
     private AttachmentView view(Stored attachment) {
-        return new AttachmentView(attachment.id(),attachment.roundId(),attachment.fileName(),
+        return new AttachmentView(attachment.id(),attachment.roundId(),attachment.evidenceType(),attachment.fileName(),
             attachment.mediaType(),attachment.byteSize(),attachment.width(),attachment.height(),attachment.createdAt());
     }
 
@@ -238,6 +242,21 @@ public class RepairAttachmentService {
         if(key==null||!key.matches("[A-Za-z0-9._:-]{8,64}"))throw new IllegalArgumentException("A valid Idempotency-Key is required.");
         return key;
     }
+    private String upper(String value) {
+        if(value==null)throw new IllegalArgumentException("Evidence type is required.");
+        String normalized=value.trim().toUpperCase(java.util.Locale.ROOT);
+        if(!java.util.Set.of("ARRIVAL","REPAIR_RESULT").contains(normalized))
+            throw new IllegalArgumentException("Invalid repair evidence type.");
+        return normalized;
+    }
+    private boolean hasClearedSafetyAssessment(long roundId) {
+        return Boolean.TRUE.equals(jdbc.query("""
+            SELECT EXISTS(SELECT 1 FROM app.work_order_repair_safety_assessments s
+              WHERE s.repair_round_id=? AND s.assessment_status='CLEARED'
+                AND s.assessment_no=(SELECT max(latest.assessment_no)
+                  FROM app.work_order_repair_safety_assessments latest WHERE latest.repair_round_id=?))
+            """,rs->rs.next()&&rs.getBoolean(1),roundId,roundId));
+    }
     private String extension(String mediaType){return "image/jpeg".equals(mediaType)?".jpg":".png";}
     private String sha256(String value) {
         try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}
@@ -254,6 +273,9 @@ public class RepairAttachmentService {
         });
     }
 
+    public static class RepairBusinessRuleException extends RuntimeException {
+        public RepairBusinessRuleException(String message){super(message);}
+    }
     public static class RepairAttachmentConflictException extends RuntimeException {}
     public static class RepairAttachmentNotFoundException extends RuntimeException {}
     public static class RepairAttachmentQuotaException extends RuntimeException {}
