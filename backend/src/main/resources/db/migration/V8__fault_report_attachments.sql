@@ -86,6 +86,9 @@ END $attachment_guard$;
 CREATE TRIGGER fault_report_attachment_update_guard
  BEFORE UPDATE ON app.fault_report_attachments
  FOR EACH ROW EXECUTE FUNCTION app.protect_fault_report_attachment();
+CREATE TRIGGER fault_report_attachment_delete_guard
+ BEFORE DELETE ON app.fault_report_attachments
+ FOR EACH ROW EXECUTE FUNCTION app.protect_fault_report_attachment();
 
 -- Runtime can append and read attachment metadata, but cannot rewrite or delete it.
 REVOKE UPDATE,DELETE ON app.fault_report_attachments FROM app_runtime;
