@@ -26,7 +26,7 @@ test('real backend: administrator manually reviews candidates, creates a work or
   await expect(row).toBeVisible()
   await row.getByRole('button',{name:'查看详情'}).click()
   await expect(page.getByRole('heading',{name:'重复故障候选与工单决策'})).toBeVisible()
-  await expect(page.getByText(targetOrderNo,{exact:false})).toBeVisible()
+  await expect(page.getByText(targetOrderNo,{exact:true})).toBeVisible()
   await expect(page.getByLabel('当前验收责任人')).toBeVisible()
   await page.getByLabel('创建依据').fill('浏览器人工验收：确认该报告是独立部件上的另一项故障事件。')
   await page.getByRole('button',{name:'确认并创建工单'}).click()
