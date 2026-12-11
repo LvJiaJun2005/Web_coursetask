@@ -3,6 +3,7 @@ package com.webcoursetask.platform.reports;
 import com.webcoursetask.platform.auth.AppUserPrincipal;
 import com.webcoursetask.platform.auth.RegionAuthorizationService;
 import com.webcoursetask.platform.auth.RoleCode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,13 +35,16 @@ public class FaultReportAttachmentService {
     private final RegionAuthorizationService authorization;
     private final FaultReportImageSanitizer sanitizer;
     private final PrivateAttachmentStorage storage;
+    private final ObjectMapper json;
 
     public FaultReportAttachmentService(JdbcTemplate jdbc, RegionAuthorizationService authorization,
-                                        FaultReportImageSanitizer sanitizer, PrivateAttachmentStorage storage) {
+                                        FaultReportImageSanitizer sanitizer, PrivateAttachmentStorage storage,
+                                        ObjectMapper json) {
         this.jdbc = jdbc;
         this.authorization = authorization;
         this.sanitizer = sanitizer;
         this.storage = storage;
+        this.json = json;
     }
 
     public record AttachmentView(long id, String fileName, String mediaType, int byteSize,
@@ -120,7 +124,10 @@ public class FaultReportAttachmentService {
         authorization.assertCurrentActor(actor);
         requireCampusUser(actor);
         Stored attachment = stored(reportId, attachmentId, actor.id(), true);
-        if ("AVAILABLE".equals(attachment.status())) return view(attachment);
+        if ("AVAILABLE".equals(attachment.status())) {
+            storage.deleteStage(attachment.storageKey());
+            return view(attachment);
+        }
         String extension = extension(attachment.mediaType());
         boolean created = storage.promote(attachment.storageKey(), extension, attachment.sha256());
         registerAfterCompletion(() -> storage.deleteStage(attachment.storageKey()),
@@ -196,18 +203,13 @@ public class FaultReportAttachmentService {
     }
 
     private ReportOwner reportForUpload(long reportId) {
-        return jdbc.query("""
+        ReportOwner owner = jdbc.query("""
             SELECT r.reporter_user_id,s.status FROM app.fault_reports r
             JOIN app.fault_report_state s ON s.report_id=r.id WHERE r.id=? FOR UPDATE OF s
             """, rs -> rs.next() ? new ReportOwner(rs.getLong("reporter_user_id"), rs.getString("status")) : null,
-            reportId) == null ? throwNotFound() : jdbc.query("""
-                SELECT r.reporter_user_id,s.status FROM app.fault_reports r
-                JOIN app.fault_report_state s ON s.report_id=r.id WHERE r.id=? FOR UPDATE OF s
-                """, rs -> { rs.next(); return new ReportOwner(rs.getLong("reporter_user_id"), rs.getString("status")); }, reportId);
-    }
-
-    private ReportOwner throwNotFound() {
-        throw new AttachmentNotFoundException();
+            reportId);
+        if (owner == null) throw new AttachmentNotFoundException();
+        return owner;
     }
 
     private Stored stored(long reportId, long attachmentId, Long uploaderId, boolean lock) {
@@ -258,9 +260,8 @@ public class FaultReportAttachmentService {
         try {
             jdbc.update("""
                 INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-                VALUES (?,?,'FAULT_REPORT','?','SUCCESS',?::jsonb)
-                """.replace("'?'", "?"), actorId, action, Long.toString(reportId),
-                new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(details));
+                VALUES (?,?,'FAULT_REPORT',?,'SUCCESS',?::jsonb)
+                """, actorId, action, Long.toString(reportId), json.writeValueAsString(details));
         } catch (Exception e) {
             throw new IllegalStateException("Could not record attachment audit event.", e);
         }
@@ -310,8 +311,8 @@ public class FaultReportAttachmentService {
         });
     }
 
-    private static class AttachmentConflictException extends RuntimeException {}
-    private static class AttachmentNotFoundException extends RuntimeException {}
+    public static class AttachmentConflictException extends RuntimeException {}
+    public static class AttachmentNotFoundException extends RuntimeException {}
     public static class AttachmentQuotaException extends RuntimeException {}
     public static class AttachmentRateLimitException extends RuntimeException {}
 }
