@@ -215,7 +215,8 @@ export interface WorkOrderCandidate {
 }
 export interface WorkOrderPage {
   items:{id:number;workOrderNo:string;facilityId:number;facilityNo:string;facilityName:string;
-    regionId:number;regionName:string;faultCategoryId:number;faultCategoryCode:string;
+    regionId:number;regionName:string;facilityCategoryId:number;facilityCategoryName:string;
+    faultCategoryId:number;faultCategoryCode:string;faultCategoryName:string;
     priority:'NORMAL'|'HIGH'|'URGENT';status:string;acceptanceUserId:number;
     linkedReportCount:number;createdAt:string;updatedAt:string;rowVersion:number}[];
   total:number;page:number;size:number
@@ -228,7 +229,7 @@ export interface WorkOrderLinkView {
 }
 export interface WorkOrderDetail {
   id:number;workOrderNo:string;facilityId:number;facilityNo:string;facilityName:string;
-  regionId:number;regionName:string;facilityCategoryId:number;faultCategoryId:number;
+  regionId:number;regionName:string;facilityCategoryId:number;facilityCategoryName:string;faultCategoryId:number;
   faultCategoryCode:string;faultCategoryName:string;globalCategoryVersionId:number;
   regionCategoryVersionId:number|null;eventDescription:string;priority:'NORMAL'|'HIGH'|'URGENT';
   status:string;createdBy:number;createdByName:string;technicianUserId:number|null;technicianName:string|null;
