@@ -120,6 +120,47 @@ request campus POST "/api/fault-reports/$report_id/supplements" 201 '{"content":
 [[ "$(uid)" == "$supplement_id" ]]
 request campus POST "/api/fault-reports/$report_id/supplements" 409 '{"content":"different content"}' "" d23-supplement-001
 
+# D2-4: upload is content-sniffed, normalized, private and idempotent.
+python3 scripts/tests/make-fault-image-fixtures.py "$work/images"
+campus_jar="$work/campus.cookies"
+campus_csrf=$(awk '$6=="XSRF-TOKEN"{print $7}' "$campus_jar" | tail -1)
+upload_file() {
+  local filename="$1" file="$2" expected="$3" key="$4" status
+  status=$(curl -sS --max-time 30 -b "$campus_jar" -c "$campus_jar" \
+    -H "X-XSRF-TOKEN: $campus_csrf" -H "Idempotency-Key: $key" \
+    -F "file=@$file;filename=$filename;type=text/html" \
+    -o "$work/response.json" -w '%{http_code}' \
+    "$base/api/fault-reports/$report_id/attachments")
+  if [[ "$status" != "$expected" ]]; then
+    printf 'FAIL attachment upload %s: expected %s, received %s; response=%s\n' "$filename" "$expected" "$status" "$(cat "$work/response.json")" >&2
+    if [[ -f /tmp/backend.log ]]; then tail -n 180 /tmp/backend.log >&2; fi
+    exit 1
+  fi
+  count=$((count+1))
+}
+upload_file evidence.png "$work/images/evidence.png" 201 d24-attachment-001
+attachment_id=$(uid)
+check '.data.fileName=="evidence.png" and .data.mediaType=="image/png" and .data.width==1 and .data.height==1'
+upload_file evidence.png "$work/images/evidence.png" 201 d24-attachment-001
+[[ "$(uid)" == "$attachment_id" ]]
+upload_file other.png "$work/images/other.png" 409 d24-attachment-001
+upload_file fake.png "$work/images/fake.png" 422 d24-fake-image-001
+upload_file mismatch.jpg "$work/images/mismatch.jpg" 422 d24-extension-mismatch
+upload_file svg.png "$work/images/svg.png" 422 d24-svg-rejected
+upload_file polyglot.png "$work/images/polyglot.png" 201 d24-polyglot-001
+request campus GET "/api/fault-reports/$report_id/attachments" 200
+check --argjson id "$attachment_id" 'any(.data[];.id==$id and .fileName=="evidence.png" and .mediaType=="image/png") and all(.data[];(has("sha256")|not) and (has("storageKey")|not))'
+download_status=$(curl -sS --max-time 30 -b "$campus_jar" -D "$work/download.headers" \
+  -o "$work/download.png" -w '%{http_code}' \
+  "$base/api/fault-reports/$report_id/attachments/$attachment_id/content")
+[[ "$download_status" == 200 ]]
+grep -qi '^Content-Type: image/png' "$work/download.headers"
+grep -qi '^Content-Disposition: attachment;' "$work/download.headers"
+grep -qi '^X-Content-Type-Options: nosniff' "$work/download.headers"
+grep -qi '^Cache-Control: no-store' "$work/download.headers"
+! grep -a -q '<script>' "$work/download.png"
+count=$((count+1))
+
 # A selected public facility derives its region and facility category from the server.
 facility_report_body=$(jq -nc --argjson f "$facility_id" --argjson rv "$regional_leaf_version" --arg observed "$observed" \
   '{facilityId:$f,regionId:null,facilityCategoryId:null,globalCategoryVersionId:null,regionCategoryVersionId:$rv,observedAt:$observed,locationText:null,description:"D2-3 report against a selected public facility"}')
