@@ -31,8 +31,11 @@ async function signOut() {
         <RouterLink to="/admin/regions">区域与分类</RouterLink>
         <RouterLink to="/admin/facilities">设施档案</RouterLink>
         <RouterLink to="/admin/facilities/imports">批量导入</RouterLink>
+        <RouterLink to="/admin/fault-categories">故障分类</RouterLink>
+        <RouterLink to="/admin/fault-reports">故障报告</RouterLink>
       </template>
       <RouterLink :to="auth.session.roleCode==='CAMPUS_USER'?'/user/facilities':homes[auth.session.roleCode]+'/public-facilities'">公开设施</RouterLink>
+      <RouterLink v-if="auth.session.roleCode==='CAMPUS_USER'" to="/user/reports">故障上报</RouterLink>
     </nav>
     <main class="main">
       <p v-if="!auth.ready" role="status">正在恢复服务器会话…</p>
