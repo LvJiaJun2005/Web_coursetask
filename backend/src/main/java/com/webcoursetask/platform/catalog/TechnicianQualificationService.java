@@ -251,7 +251,9 @@ public class TechnicianQualificationService {
         if((List.of("APPROVE","REJECT").contains(decision)&&!"PENDING".equals(status))
             ||("REVOKE".equals(decision)&&!"VERIFIED".equals(status)))
             throw new CatalogConflictException();
-        LocalDate validUntil=(LocalDate)current.get("validUntil");
+        Object validUntilValue=current.get("validUntil");
+        LocalDate validUntil=validUntilValue instanceof java.sql.Date date?date.toLocalDate()
+            :validUntilValue instanceof LocalDate date?date:null;
         if("APPROVE".equals(decision)&&validUntil!=null&&validUntil.isBefore(LocalDate.now(ZoneOffset.UTC)))
             throw new IllegalArgumentException("An expired credential cannot be approved.");
         jdbc.update("""
