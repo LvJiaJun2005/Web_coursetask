@@ -71,7 +71,7 @@ check '.data.status=="ACCEPTED"'
 request technician POST "/api/work-orders/$order_id/repair-rounds/current/start" 201 "" "$start_version" d4-repair-start-001
 round_id=$(jq -er '.data.id' "$work/response.json")
 check '.data.roundNo==1 and .data.status=="IN_PROGRESS" and any(.data.records[];.recordType=="TASK_ACCEPTED") and any(.data.records[];.recordType=="STARTED")'
-request technician POST "/api/work-orders/$order_id/repair-rounds/current/start" 201 "" 1 d4-repair-start-001
+request technician POST "/api/work-orders/$order_id/repair-rounds/current/start" 201 "" "$start_version" d4-repair-start-001
 [[ "$(jq -er '.data.id' "$work/response.json")" == "$round_id" ]]
 
 # An unrelated technician cannot inspect this round; malformed manual arrival is rejected.
