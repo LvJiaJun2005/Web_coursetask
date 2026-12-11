@@ -185,6 +185,9 @@ export interface FaultReportSummary {
   verifiedRegionCategoryVersionId:number|null
 }
 export interface FaultReportPage {items:FaultReportSummary[];total:number;page:number;size:number}
+export interface FaultReportAttachment {
+  id:number;fileName:string;mediaType:'image/jpeg'|'image/png';byteSize:number;width:number;height:number;createdAt:string
+}
 export interface FaultReportDetail extends FaultReportSummary {
   reporterDisplayName?:string;
   supplements:{id:number;content:string;createdAt:string;actorDisplayName?:string}[];
@@ -209,6 +212,22 @@ export const faultReports={
   create:(body:FaultReportCreate,key:string)=>request<DataEnvelope<{id:number;reportNo:string}>>('/fault-reports','POST',body,undefined,false,key),
   supplement:(id:number,content:string,key:string)=>request<DataEnvelope<{id:number}>>('/fault-reports/'+id+'/supplements','POST',{content},undefined,false,key),
   review:(id:number,version:number,body:FaultReportReview,key:string)=>request<DataEnvelope<{id:number;status:FaultReportStatus;rowVersion:number}>>('/fault-reports/'+id+'/reviews','POST',body,version,false,key),
+  attachments:(id:number)=>request<DataEnvelope<FaultReportAttachment[]>>('/fault-reports/'+id+'/attachments'),
+  uploadAttachment:(id:number,file:File,key:string)=>{
+    const form=new FormData();form.append('file',file)
+    return request<DataEnvelope<FaultReportAttachment>>('/fault-reports/'+id+'/attachments','POST',form,undefined,false,key)
+  },
+  async downloadAttachment(reportId:number,attachmentId:number):Promise<Blob>{
+    const response=await fetch('/api/fault-reports/'+reportId+'/attachments/'+attachmentId+'/content',{
+      credentials:'same-origin',cache:'no-store',headers:{Accept:'image/jpeg,image/png'}
+    })
+    if(!response.ok){
+      const data=await response.json().catch(()=>null)
+      if(response.status===401)onUnauthorized()
+      throw new ApiError(response.status,data?.error?.code||'HTTP_ERROR',data?.error?.message)
+    }
+    return response.blob()
+  },
   managedGlobal:()=>request<DataEnvelope<FaultCategoryManaged[]>>('/admin/fault-categories/global'),
   managedRegional:(regionId:number)=>request<DataEnvelope<FaultCategoryManaged[]>>('/admin/regions/'+regionId+'/fault-categories'),
   createGlobal:(body:unknown,key:string)=>request<DataEnvelope<{id:number}>>('/admin/fault-categories/global','POST',body,undefined,false,key),
