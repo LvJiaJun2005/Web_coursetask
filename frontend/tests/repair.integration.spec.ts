@@ -14,9 +14,8 @@ test('real backend: technician records arrival, repair timeline, evidence and su
   const password=process.env.D4_REPAIR_TECHNICIAN_PASSWORD
   const workOrderId=process.env.D4_REPAIR_BROWSER_WORK_ORDER_ID
   const roundId=process.env.D4_REPAIR_BROWSER_ROUND_ID
-  const roundVersion=process.env.D4_REPAIR_BROWSER_ROUND_VERSION
   const imageBase64=process.env.D4_REPAIR_EVIDENCE_BASE64
-  if(!adminUsername||!adminPassword||!username||!password||!workOrderId||!roundId||!roundVersion||!imageBase64)
+  if(!adminUsername||!adminPassword||!username||!password||!workOrderId||!roundId||!imageBase64)
     throw new Error('D4 repair browser test requires administrator, technician, work order and image fixtures.')
 
   await login(page,username,password)
@@ -66,43 +65,41 @@ test('real backend: technician records arrival, repair timeline, evidence and su
     actionTaken:'重新紧固接线端子，检查绝缘状态并完成通电测试。',
     resultSummary:'设备恢复正常运行，连续测试通过，现场已清理。'
   }
-  // Race two independent authenticated sessions with the same request key and payload.
+  // A second independent browser session sees the same round and evidence before racing the submit button.
   const raceContext=await browser.newContext()
   const racePage=await raceContext.newPage()
   await login(racePage,username,password)
   await expect(racePage).toHaveURL(/\\/technician$/)
-  const submitThroughSession=async(targetPage:import('@playwright/test').Page)=>{
-    return targetPage.evaluate(async ({roundId,roundVersion,body})=>{
-      const raw=document.cookie.split(';').map(value=>value.trim()).find(value=>value.startsWith('XSRF-TOKEN='))
-      if(!raw)throw new Error('CSRF cookie is missing from a technician session.')
-      const csrf=decodeURIComponent(raw.slice('XSRF-TOKEN='.length))
-      const response=await fetch('/api/repair-rounds/'+roundId+'/submissions',{
-        method:'POST',
-        credentials:'same-origin',
-        cache:'no-store',
-        headers:{
-          Accept:'application/json',
-          'Content-Type':'application/json',
-          'X-XSRF-TOKEN':csrf,
-          'Idempotency-Key':'d4-repair-submit-race-001',
-          'If-Match':'"'+roundVersion+'"'
-        },
-        body:JSON.stringify(body)
-      })
-      const responseText=await response.text()
-      let payload:any
-      try{payload=JSON.parse(responseText)}catch{payload={raw:responseText}}
-      return {status:response.status,payload}
-    },{roundId,roundVersion,body:submissionBody})
+  await racePage.goto('/technician/repairs?workOrderId='+encodeURIComponent(workOrderId))
+  await expect(racePage.getByRole('heading',{name:'我的维修任务'})).toBeVisible()
+  await expect(racePage.getByText('第 1 轮维修')).toBeVisible()
+
+  for(const targetPage of [page,racePage]){
+    await targetPage.getByLabel('故障诊断').fill(submissionBody.diagnosis)
+    await targetPage.getByLabel('处理措施').fill(submissionBody.actionTaken)
+    await targetPage.getByLabel('结果说明').fill(submissionBody.resultSummary)
+    // Pin the UI-generated request key so both real UI submissions race as the same idempotent command.
+    await targetPage.evaluate((key)=>{
+      Object.defineProperty(window.crypto,'randomUUID',{configurable:true,value:()=>key})
+    },'d4-repair-submit-race-001')
   }
-  const [firstSubmission,secondSubmission]=await Promise.all([
-    submitThroughSession(page),
-    submitThroughSession(racePage)
+  const submissionPath='/api/repair-rounds/'+roundId+'/submissions'
+  const firstResponsePromise=page.waitForResponse(response=>
+    response.url().includes(submissionPath)&&response.request().method()==='POST')
+  const secondResponsePromise=racePage.waitForResponse(response=>
+    response.url().includes(submissionPath)&&response.request().method()==='POST')
+  await Promise.all([
+    page.getByRole('button',{name:'提交维修结果'}).click(),
+    racePage.getByRole('button',{name:'提交维修结果'}).click()
   ])
-  expect(firstSubmission.status).toBe(201)
-  expect(secondSubmission.status).toBe(201)
-  expect(firstSubmission.payload.data.id).toBe(secondSubmission.payload.data.id)
-  await page.reload()
+  const [firstResponse,secondResponse]=await Promise.all([firstResponsePromise,secondResponsePromise])
+  expect(firstResponse.status()).toBe(201)
+  expect(secondResponse.status()).toBe(201)
+  const [firstSubmission,secondSubmission]=await Promise.all([firstResponse.json(),secondResponse.json()])
+  expect(firstSubmission.data.id).toBeTruthy()
+  expect(firstSubmission.data.id).toBe(secondSubmission.data.id)
+  await expect(page.getByRole('status')).toContainText('维修结果已提交')
+  await expect(racePage.getByRole('status')).toContainText('维修结果已提交')
   await expect(page.getByText('待验收',{exact:true})).toBeVisible()
   await expect(page.getByText(submissionBody.resultSummary)).toBeVisible()
   await raceContext.close()
