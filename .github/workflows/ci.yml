@@ -350,6 +350,7 @@ jobs:
           D2_REPORTS_CI=1 bash scripts/tests/d2-fault-reports.sh
           D4_DISPATCH_CI=1 bash scripts/tests/d4-dispatch.sh
           D4_QUALIFICATIONS_CI=1 bash scripts/tests/d4-qualifications.sh
+          D4_REPAIR_CI=1 bash scripts/tests/d4-repair.sh
 
       - name: Verify populated V3 to V4 upgrade in separate database
         run: D1_SECURITY_CI=1 bash scripts/tests/d1-v4-upgrade.sh
