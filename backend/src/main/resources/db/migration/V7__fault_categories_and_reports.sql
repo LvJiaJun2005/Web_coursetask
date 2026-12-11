@@ -174,27 +174,50 @@ CREATE TRIGGER region_fault_category_version_guard
  BEFORE INSERT ON app.region_fault_category_versions
  FOR EACH ROW EXECUTE FUNCTION app.validate_fault_category_version();
 
-CREATE FUNCTION app.protect_fault_category_identity() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION app.protect_fault_category_identity() RETURNS trigger LANGUAGE plpgsql AS $
 BEGIN
  IF NEW.code IS DISTINCT FROM OLD.code OR NEW.level IS DISTINCT FROM OLD.level
     OR NEW.parent_id IS DISTINCT FROM OLD.parent_id THEN
    RAISE EXCEPTION 'Fault category identity is immutable';
  END IF;
+ IF NEW.current_version IS DISTINCT FROM OLD.current_version
+    OR NEW.status IS DISTINCT FROM OLD.status OR NEW.row_version IS DISTINCT FROM OLD.row_version THEN
+   IF NEW.current_version<>OLD.current_version+1 OR NEW.row_version<>OLD.row_version+1
+      OR NOT EXISTS(SELECT 1 FROM app.fault_category_versions v
+        WHERE v.category_id=OLD.id AND v.version=NEW.current_version AND v.status=NEW.status) THEN
+     RAISE EXCEPTION 'Fault category pointer and row version must advance together to an existing version';
+   END IF;
+   IF NEW.status='DISABLED' AND EXISTS(
+      SELECT 1 FROM app.fault_categories child WHERE child.parent_id=OLD.id AND child.status='ACTIVE'
+   ) THEN RAISE EXCEPTION 'Disable active child categories before disabling their parent'; END IF;
+ END IF;
  RETURN NEW;
-END $$;
+END $;
 
 CREATE TRIGGER fault_category_identity_guard
  BEFORE UPDATE ON app.fault_categories
  FOR EACH ROW EXECUTE FUNCTION app.protect_fault_category_identity();
 
-CREATE FUNCTION app.protect_region_fault_category_identity() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION app.protect_region_fault_category_identity() RETURNS trigger LANGUAGE plpgsql AS $
 BEGIN
  IF NEW.region_id IS DISTINCT FROM OLD.region_id OR NEW.code IS DISTINCT FROM OLD.code
     OR NEW.level IS DISTINCT FROM OLD.level OR NEW.parent_id IS DISTINCT FROM OLD.parent_id THEN
    RAISE EXCEPTION 'Regional fault category identity is immutable';
  END IF;
+ IF NEW.current_version IS DISTINCT FROM OLD.current_version
+    OR NEW.status IS DISTINCT FROM OLD.status OR NEW.row_version IS DISTINCT FROM OLD.row_version THEN
+   IF NEW.current_version<>OLD.current_version+1 OR NEW.row_version<>OLD.row_version+1
+      OR NOT EXISTS(SELECT 1 FROM app.region_fault_category_versions v
+        WHERE v.category_id=OLD.id AND v.version=NEW.current_version AND v.status=NEW.status) THEN
+     RAISE EXCEPTION 'Regional category pointer and row version must advance together to an existing version';
+   END IF;
+   IF NEW.status='DISABLED' AND EXISTS(
+      SELECT 1 FROM app.region_fault_categories child WHERE child.parent_id=OLD.id
+        AND child.region_id=OLD.region_id AND child.status='ACTIVE'
+   ) THEN RAISE EXCEPTION 'Disable active regional child categories before disabling their parent'; END IF;
+ END IF;
  RETURN NEW;
-END $$;
+END $;
 
 CREATE TRIGGER region_fault_category_identity_guard
  BEFORE UPDATE ON app.region_fault_categories
@@ -323,6 +346,70 @@ CREATE TABLE app.fault_report_state (
  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE FUNCTION app.validate_fault_report_state_insert() RETURNS trigger LANGUAGE plpgsql AS $
+DECLARE original_facility BIGINT;
+BEGIN
+ SELECT original_facility_id INTO original_facility FROM app.fault_reports WHERE id=NEW.report_id;
+ IF NEW.row_version<>0 OR NEW.verified_facility_id IS NOT NULL OR NEW.verified_region_id IS NOT NULL
+    OR NEW.verified_region_category_version_id IS NOT NULL
+    OR (original_facility IS NULL AND NEW.status<>'PENDING_FACILITY_VERIFICATION')
+    OR (original_facility IS NOT NULL AND NEW.status<>'PENDING_REVIEW') THEN
+   RAISE EXCEPTION 'Fault report initial state must be derived from original report facts';
+ END IF;
+ RETURN NEW;
+END $;
+
+CREATE TRIGGER fault_report_state_insert_guard
+ BEFORE INSERT ON app.fault_report_state
+ FOR EACH ROW EXECUTE FUNCTION app.validate_fault_report_state_insert();
+
+CREATE FUNCTION app.validate_fault_report_state_update() RETURNS trigger LANGUAGE plpgsql AS $
+DECLARE
+ original_region BIGINT;
+ original_category BIGINT;
+ original_region_category_version BIGINT;
+BEGIN
+ IF NEW.row_version<>OLD.row_version+1 THEN
+   RAISE EXCEPTION 'Fault report state version must increase by exactly one';
+ END IF;
+ IF NOT (
+   (OLD.status='PENDING_FACILITY_VERIFICATION' AND NEW.status IN ('PENDING_REVIEW','REJECTED')) OR
+   (OLD.status='PENDING_REVIEW' AND NEW.status IN ('UNDER_REVIEW','REJECTED')) OR
+   (OLD.status='UNDER_REVIEW' AND NEW.status='REJECTED')
+ ) THEN
+   RAISE EXCEPTION 'Invalid fault report state transition';
+ END IF;
+ IF OLD.status='PENDING_FACILITY_VERIFICATION' AND NEW.status='PENDING_REVIEW' THEN
+   SELECT original_region_id,facility_category_id,original_region_category_version_id
+     INTO original_region,original_category,original_region_category_version
+     FROM app.fault_reports WHERE id=NEW.report_id;
+   IF NEW.verified_facility_id IS NULL OR NEW.verified_region_id IS DISTINCT FROM original_region
+      OR NEW.verified_region_category_version_id IS DISTINCT FROM original_region_category_version
+      OR NOT EXISTS(
+        SELECT 1 FROM app.facilities f
+        JOIN app.facility_categories fc ON fc.id=f.category_id AND fc.status='ACTIVE'
+        JOIN app.active_region_ancestry a ON a.region_id=f.region_id
+        WHERE f.id=NEW.verified_facility_id AND f.region_id=original_region
+          AND f.category_id=original_category AND f.status='ACTIVE' AND f.public_visible
+          AND NOT EXISTS(SELECT 1 FROM app.regions child
+            WHERE child.parent_id=f.region_id AND child.status='ACTIVE')
+      ) THEN
+     RAISE EXCEPTION 'Facility verification must reference a matching active public facility in the original region';
+   END IF;
+ ELSE
+   IF NEW.verified_facility_id IS DISTINCT FROM OLD.verified_facility_id
+      OR NEW.verified_region_id IS DISTINCT FROM OLD.verified_region_id
+      OR NEW.verified_region_category_version_id IS DISTINCT FROM OLD.verified_region_category_version_id THEN
+     RAISE EXCEPTION 'Only facility verification may change verified report fields';
+   END IF;
+ END IF;
+ RETURN NEW;
+END $;
+
+CREATE TRIGGER fault_report_state_update_guard
+ BEFORE UPDATE ON app.fault_report_state
+ FOR EACH ROW EXECUTE FUNCTION app.validate_fault_report_state_update();
+
 CREATE TABLE app.fault_report_supplements (
  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  report_id BIGINT NOT NULL REFERENCES app.fault_reports(id),
@@ -355,6 +442,23 @@ CREATE TABLE app.fault_report_reviews (
 
 CREATE INDEX ix_fault_report_reviews_history ON app.fault_report_reviews(report_id,created_at,id);
 CREATE INDEX ix_fault_report_supplements_history ON app.fault_report_supplements(report_id,created_at,id);
+
+CREATE FUNCTION app.require_fault_report_review_for_state_update() RETURNS trigger LANGUAGE plpgsql AS $
+BEGIN
+ IF NOT EXISTS(
+   SELECT 1 FROM app.fault_report_reviews h
+   WHERE h.report_id=NEW.report_id AND h.old_status=OLD.status AND h.new_status=NEW.status
+     AND h.created_at>=transaction_timestamp()
+ ) THEN
+   RAISE EXCEPTION 'Every fault report state transition requires an append-only review record';
+ END IF;
+ RETURN NULL;
+END $;
+
+CREATE CONSTRAINT TRIGGER fault_report_state_requires_review
+ AFTER UPDATE ON app.fault_report_state
+ DEFERRABLE INITIALLY DEFERRED
+ FOR EACH ROW EXECUTE FUNCTION app.require_fault_report_review_for_state_update();
 
 -- Runtime may append but cannot rewrite source facts, idempotency receipts or review history.
 REVOKE UPDATE,DELETE ON app.fault_category_versions,app.region_fault_category_versions,
