@@ -116,9 +116,6 @@ BEGIN
    RAISE EXCEPTION 'Work order creator must be active admin and acceptance user must be active and assigned to the work-order region';
  END IF;
  IF NOT EXISTS(
-   SELECT 1 FROM app.facilities f WHERE f.id=NEW.facility_id
-     AND f.region_id=NEW.region_id_snapshot AND f.category_id=NEW.facility_category_id
- ) OR NOT EXISTS(
    SELECT 1 FROM app.fault_category_versions v
    WHERE v.id=NEW.global_category_version_id AND v.category_id=NEW.fault_category_id
  ) OR (NEW.region_category_version_id IS NOT NULL AND NOT EXISTS(
@@ -126,7 +123,7 @@ BEGIN
    WHERE rv.id=NEW.region_category_version_id AND rv.region_id=NEW.region_id_snapshot
      AND rv.global_category_version_id=NEW.global_category_version_id
  )) THEN
-   RAISE EXCEPTION 'Work order facility or immutable fault-category snapshot is inconsistent';
+   RAISE EXCEPTION 'Work order immutable fault-category snapshot is inconsistent';
  END IF;
  RETURN NEW;
 END $work_order_insert$;
