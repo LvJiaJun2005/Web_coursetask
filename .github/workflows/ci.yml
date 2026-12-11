@@ -333,6 +333,8 @@ jobs:
         run: D1_SECURITY_CI=1 bash scripts/tests/d2-v5-upgrade.sh
       - name: Verify populated V5 to V6 upgrade in separate database
         run: D1_SECURITY_CI=1 bash scripts/tests/d2-v6-upgrade.sh
+      - name: Verify populated V6 to V7 upgrade in separate database
+        run: D1_SECURITY_CI=1 bash scripts/tests/d2-v7-upgrade.sh
       - name: Stop PostGIS
         if: always() && hashFiles('.env') != ''
         run: docker compose down -v
