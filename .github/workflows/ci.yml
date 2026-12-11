@@ -92,6 +92,7 @@ jobs:
           BOOTSTRAP_ADMIN_USERNAME=ci-admin
           BOOTSTRAP_ADMIN_PASSWORD=BootstrapAdmin-2026-Strong!
           BOOTSTRAP_ADMIN_DISPLAY_NAME=CI-Bootstrap-Admin
+          ATTACHMENT_STORAGE_ROOT=${GITHUB_WORKSPACE}/var/private-attachments
           EOF
       - name: Start PostGIS
         run: docker compose up -d db
