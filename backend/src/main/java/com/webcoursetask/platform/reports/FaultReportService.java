@@ -154,7 +154,7 @@ public class FaultReportService {
         if (regionId != null) {
             if (actor.roleCode() == RoleCode.BUSINESS_ADMIN && !canAdminReadRegion(actor, regionId))
                 throw new RegionAuthorizationService.RegionScopeDeniedException();
-            where.append(" AND r.original_region_id=?");
+            where.append(" AND EXISTS(SELECT 1 FROM app.active_region_ancestry a WHERE a.region_id=r.original_region_id AND a.ancestor_id=?)");
             args.add(regionId);
         }
         if (status != null && !status.isBlank()) {
