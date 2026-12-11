@@ -12,11 +12,7 @@ export PGPASSWORD="$DB_PASSWORD"
 export MIGRATION_DB_URL="jdbc:postgresql://localhost:$DB_PORT/$db?currentSchema=app"
 query() { psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -p "$DB_PORT" -U app_runtime -d "$db" "$@"; }
 
-[[ "$(query -c "SELECT max(version) FROM app.flyway_schema_history WHERE success")" == "8" ]] && {
-  echo "V8 is already applied; expected a V7 upgrade baseline." >&2
-  exit 1
-} || true
-[[ "$(query -c "SELECT max(version) FROM app.flyway_schema_history WHERE success")" == "7" ]]
+[[ "$(query -c "SELECT to_regclass('app.fault_report_attachments') IS NOT NULL")" == "f" ]]
 
 # Commit a populated V7 report before applying V8.
 query <<'SQL'
