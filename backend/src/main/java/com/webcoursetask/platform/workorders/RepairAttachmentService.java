@@ -41,6 +41,17 @@ public class RepairAttachmentService {
 
     public record AttachmentView(long id,long repairRoundId,String evidenceType,String fileName,String mediaType,
         int byteSize,int width,int height,Instant createdAt) {}
+
+    /**
+     * Upload and publish within one database transaction. If promotion fails, the
+     * metadata insert rolls back and the registered storage callback removes staging data.
+     */
+    @Transactional
+    public AttachmentView uploadAndPublish(AppUserPrincipal actor,long roundId,String evidenceType,
+        String idempotencyKey,MultipartFile file) {
+        long id=upload(actor,roundId,evidenceType,idempotencyKey,file);
+        return publish(actor,roundId,id);
+    }
     public record AttachmentContent(String fileName,String mediaType,byte[] bytes) {}
     private record Existing(long id,long roundId,String digest) {}
     private record Stored(long id,long workOrderId,long roundId,long uploaderId,String evidenceType,UUID storageKey,
