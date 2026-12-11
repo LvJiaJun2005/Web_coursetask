@@ -194,7 +194,8 @@ BEGIN
  SELECT EXISTS(
    SELECT 1 FROM app.fault_category_versions v
    JOIN app.fault_categories c ON c.id=v.category_id
-   WHERE v.id=NEW.original_global_category_version_id AND v.version=c.current_version
+   WHERE v.id=NEW.original_global_category_version_id
+     AND (NEW.original_region_category_version_id IS NOT NULL OR v.version=c.current_version)
      AND v.status='ACTIVE' AND c.status='ACTIVE' AND c.level IN (1,2)
  ) INTO global_version_valid;
  IF NOT global_version_valid THEN
