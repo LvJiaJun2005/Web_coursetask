@@ -204,11 +204,19 @@ BEGIN
       WHERE id=NEW.work_order_id AND status='IN_PROGRESS' AND current_technician_user_id=NEW.actor_id) THEN
    RAISE EXCEPTION 'Repair records require the current technician and an active repair round';
  END IF;
- IF NEW.record_type IN ('TASK_ACCEPTED','STARTED') THEN
-   RAISE EXCEPTION 'System lifecycle records cannot be forged as technician notes';
+ IF NEW.record_type='TASK_ACCEPTED' THEN
+   RAISE EXCEPTION 'Task acceptance is represented by the dispatch history';
+ END IF;
+ IF NEW.record_type='STARTED' AND NOT EXISTS(
+   SELECT 1 FROM app.work_order_events e
+   WHERE e.work_order_id=NEW.work_order_id AND e.event_code='REPAIR_ROUND_STARTED'
+     AND e.actor_id=NEW.actor_id AND e.details->>'repairRoundId'=NEW.repair_round_id::text
+     AND e.created_at>=transaction_timestamp()
+ ) THEN
+   RAISE EXCEPTION 'A start record requires a matching repair-start event';
  END IF;
  IF NEW.record_type='ARRIVAL_CONFIRMED' AND (
-   NEW.metadata->>'arrivalMethod' NOT IN ('GPS','MANUAL')
+   COALESCE(NEW.metadata->>'arrivalMethod','') NOT IN ('GPS','MANUAL')
    OR (NEW.metadata->>'arrivalMethod'='MANUAL' AND length(btrim(COALESCE(NEW.metadata->>'arrivalExplanation','')))=0)
  ) THEN
    RAISE EXCEPTION 'Arrival confirmation requires GPS or an explained manual confirmation';
