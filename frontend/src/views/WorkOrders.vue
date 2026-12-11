@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { ApiError, catalog, errorMessage, workOrders, type DispatchCandidateResult, type RegionEntry,
-  type WorkOrderAssignment, type WorkOrderCandidate, type WorkOrderDetail, type WorkOrderPage } from '../api'
+import { ApiError, catalog, errorMessage, repairs, workOrders, type DispatchCandidateResult, type RegionEntry,
+  type RepairAttachment, type RepairRound, type WorkOrderAssignment, type WorkOrderCandidate,
+  type WorkOrderDetail, type WorkOrderPage } from '../api'
 
 const regions=ref<RegionEntry[]>([])
 const items=ref<WorkOrderPage['items']>([])
@@ -17,6 +18,9 @@ const correctionBusy=ref<number|null>(null)
 const correctionKeys=ref<Record<number,{signature:string;key:string}>>({})
 const dispatchSummary=ref<DispatchCandidateResult|null>(null)
 const dispatchHistory=ref<WorkOrderAssignment[]>([])
+const repairRounds=ref<RepairRound[]>([])
+const repairEvidence=ref<Record<number,RepairAttachment[]>>({})
+const repairError=ref('')
 const selectedTechnician=ref('')
 const assignmentMode=ref<'NORMAL'|'FORCED'>('NORMAL')
 const assignmentNote=ref('')
@@ -67,6 +71,26 @@ async function loadDispatch(id:number){
     dispatchHistory.value=history.data.items
   }catch(e){dispatchError.value=localError(e)}
 }
+const repairRecordNames:Record<string,string>={STARTED:'开始维修',ARRIVAL_CONFIRMED:'到场确认',INSPECTION:'现场检查',MEASURE:'测量记录',NOTE:'维修备注',CORRECTION:'记录更正'}
+async function loadRepairRounds(id:number){
+  repairRounds.value=[];repairEvidence.value={};repairError.value=''
+  try{
+    const result=await repairs.rounds(id)
+    repairRounds.value=result.data.items
+    const evidence=await Promise.all(repairRounds.value.map(async round=>
+      [round.id,(await repairs.attachments(round.id)).data] as const))
+    repairEvidence.value=Object.fromEntries(evidence)
+  }catch(e){repairError.value=localError(e)}
+}
+async function downloadRepairEvidence(roundId:number,item:RepairAttachment){
+  try{
+    const blob=await repairs.downloadAttachment(roundId,item.id)
+    const url=URL.createObjectURL(blob)
+    const link=document.createElement('a')
+    link.href=url;link.download=item.fileName;link.click()
+    URL.revokeObjectURL(url)
+  }catch(e){repairError.value=localError(e)}
+}
 async function openDetail(id:number){
   detail.value=null;correctionCandidates.value={};correctionTargets.value={};correctionReasons.value={}
   dispatchSummary.value=null;dispatchHistory.value=[];dispatchError.value=''
@@ -82,6 +106,8 @@ async function openDetail(id:number){
       catch{return [link.linkId,[]] as const}
     }))
     correctionCandidates.value=Object.fromEntries(loaded)
+    if(['IN_PROGRESS','PENDING_ACCEPTANCE','REWORKING'].includes(result.data.status))
+      await loadRepairRounds(id)
     if(['PENDING_DISPATCH','DISPATCHED'].includes(result.data.status)){
       selectedTechnician.value=''
       assignmentMode.value='NORMAL'
@@ -275,6 +301,38 @@ onMounted(async()=>{
         </li>
         <li v-if="!dispatchHistory.length">暂无派单记录。</li>
       </ul>
+    </section>
+
+    <section v-if="['IN_PROGRESS','PENDING_ACCEPTANCE','REWORKING'].includes(detail.status)" class="editor-inner">
+      <h3>维修过程与结果</h3>
+      <p v-if="repairError" class="error" role="alert">{{repairError}}</p>
+      <article v-for="round in repairRounds" :key="round.id" class="repair-round-admin">
+        <div class="section-head"><strong>第 {{round.roundNo}} 轮维修 · {{round.status==='IN_PROGRESS'?'维修中':round.status==='SUBMITTED'?'待验收':round.status}}</strong>
+          <span class="muted">开始：{{date(round.startedAt)}}{{round.submittedAt?' · 提交：'+date(round.submittedAt):''}}</span></div>
+        <ul class="report-timeline">
+          <li v-for="record in round.records" :key="record.id">
+            <time>{{date(record.createdAt)}}</time><strong>{{repairRecordNames[record.recordType]||record.recordType}}</strong>
+            <p>{{record.content}}</p>
+            <small v-if="record.correctsRecordId">更正记录 #{{record.correctsRecordId}} · {{record.correctionReason}}</small>
+            <small v-if="record.metadata?.arrivalMethod">到场方式：{{record.metadata.arrivalMethod==='MANUAL'?'手动确认':'定位辅助'}}</small>
+          </li>
+        </ul>
+        <div v-if="repairEvidence[round.id]?.length" class="evidence-list">
+          <strong>维修图片证据</strong>
+          <ul><li v-for="item in repairEvidence[round.id]" :key="item.id">
+            {{item.fileName}} · {{Math.round(item.byteSize/1024)}} KiB
+            <button type="button" class="secondary" @click="downloadRepairEvidence(round.id,item)">下载查看</button>
+          </li></ul>
+        </div>
+        <div v-if="round.submission" class="submission-detail">
+          <strong>维修结果</strong>
+          <p>故障诊断：{{round.submission.diagnosis}}</p>
+          <p>处理措施：{{round.submission.actionTaken}}</p>
+          <p>结果说明：{{round.submission.resultSummary}}</p>
+          <small>提交时间：{{date(round.submission.submittedAt)}}</small>
+        </div>
+      </article>
+      <p v-if="!repairRounds.length&&!repairError" class="muted">暂无维修轮次。</p>
     </section>
 
     <section class="editor-inner">
