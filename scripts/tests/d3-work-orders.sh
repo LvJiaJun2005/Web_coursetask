@@ -208,4 +208,16 @@ login technician d2-public-TECHNICIAN "$fixture_password"
 request technician GET /api/work-orders 403
 request technician GET "/api/fault-reports/$report_one/duplicate-candidates" 403
 
-printf 'D3 integration passed: %s HTTP checks; candidate snapshots, manual association, new-event confirmation, idempotency, correction history, priority versioning, region scope and concurrent create protection verified.\n' "$count"
+# Real browser acceptance of the new D3 admin UI, backed by the same isolated CI database.
+browser_description="D3 browser acceptance: independent fault event on a separate component"
+browser_report=$(create_report "$browser_description" d3-report-browser)
+repo_root=$(git rev-parse --show-toplevel)
+(
+  cd "$repo_root/frontend"
+  D3_BROWSER_DESCRIPTION="$browser_description" \
+  D3_BROWSER_TARGET_WORK_ORDER_ID="$order_two" \
+  D3_BROWSER_TARGET_WORK_ORDER_NO="$order_two_no" \
+  npx playwright test tests/work-orders.integration.spec.ts
+)
+
+printf 'D3 integration passed: %s HTTP checks plus real-browser work-order decision, priority and correction coverage.\\n' "$count"
