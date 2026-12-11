@@ -34,7 +34,7 @@ test('real backend: administrator dispatches a work order and technician refuses
   await expect(technicianOption).toHaveCount(1)
   const technicianId=await technicianOption.getAttribute('value')
   if(!technicianId)throw new Error('D4 technician candidate option has no value.')
-  await adminPage.getByLabel('维修人员').selectOption(technicianId)
+  await technicianSelect.selectOption(technicianId)
   await adminPage.getByLabel('派单方式').selectOption('NORMAL')
   await adminPage.getByLabel('派单备注（可选）').fill('浏览器联调：请核对现场并确认是否接单。')
   await adminPage.getByRole('button',{name:'创建派单'}).click()
