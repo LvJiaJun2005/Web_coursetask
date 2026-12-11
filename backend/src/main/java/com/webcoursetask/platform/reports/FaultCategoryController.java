@@ -1,6 +1,7 @@
 package com.webcoursetask.platform.reports;
 
 import com.webcoursetask.platform.auth.AppUserPrincipal;
+import com.webcoursetask.platform.catalog.FaultCategoryService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
