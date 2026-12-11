@@ -158,7 +158,7 @@ public class FaultReportService {
             args.add(regionId);
         }
         if (status != null && !status.isBlank()) {
-            if (!List.of("PENDING_FACILITY_VERIFICATION","PENDING_REVIEW","UNDER_REVIEW","REJECTED").contains(status))
+            if (!List.of("PENDING_FACILITY_VERIFICATION","PENDING_REVIEW","UNDER_REVIEW","LINKED_TO_WORK_ORDER","REJECTED").contains(status))
                 throw new IllegalArgumentException("Invalid report status.");
             where.append(" AND s.status=?");
             args.add(status);
@@ -225,6 +225,21 @@ public class FaultReportService {
                 """, reportId);
         result.put("supplements", supplements);
         result.put("reviews", reviews);
+        Map<String,Object> linkedWorkOrder = jdbc.query("""
+            SELECT w.id,w.work_order_no AS "workOrderNo",w.status,w.priority,w.created_at AS "createdAt"
+            FROM app.work_order_report_links l JOIN app.work_orders w ON w.id=l.work_order_id
+            WHERE l.report_id=? AND l.status='ACTIVE'
+            """, rs -> {
+                if (!rs.next()) return null;
+                Map<String,Object> workOrder = new LinkedHashMap<>();
+                workOrder.put("id",rs.getLong("id"));
+                workOrder.put("workOrderNo",rs.getString("workOrderNo"));
+                workOrder.put("status",rs.getString("status"));
+                workOrder.put("priority",rs.getString("priority"));
+                workOrder.put("createdAt",rs.getTimestamp("createdAt").toInstant());
+                return workOrder;
+            }, reportId);
+        result.put("workOrder", linkedWorkOrder);
         return result;
     }
 
