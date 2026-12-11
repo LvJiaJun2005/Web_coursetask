@@ -244,11 +244,13 @@ export interface WorkOrderDetail {
 export interface AcceptanceAssignee {id:number;displayName:string}
 export interface DispatchCandidate {
   id:number;username:string;displayName:string;status:'ACTIVE';activeTaskCount:number;
-  qualificationAssessment:'NOT_CONFIGURED'|string
+  qualificationAssessment:'NOT_REQUIRED'|'MATCHED'|'MISSING'|'NOT_CONFIGURED'|string;
+  requiredQualificationCount:number;matchedRequiredQualificationCount:number;
+  preferredQualificationCount:number;matchedPreferredQualificationCount:number
 }
 export interface DispatchCandidateResult {
   workOrderId:number;workOrderNo:string;status:string;normalFailureCount:number;
-  forceDispatchRecommended:boolean;qualificationAssessmentConfigured:boolean;candidates:DispatchCandidate[]
+  forceDispatchRecommended:boolean;qualificationAssessmentConfigured:boolean;qualificationRequirementSetId:number|null;candidates:DispatchCandidate[]
 }
 export interface WorkOrderAssignment {
   id:number;assignmentNo:number;assignmentMode:'NORMAL'|'FORCED';status:'PENDING_RESPONSE'|'ACCEPTED'|'DECLINED'|'EXPIRED'|'REVOKED';
@@ -268,6 +270,28 @@ export interface DispatchAssignmentResult {
   id:number;workOrderId:number;assignmentNo:number;assignmentMode:'NORMAL'|'FORCED';status:string;
   technicianUserId:number;responseDeadline:string|null;respondedAt:string|null;responseReason:string|null;
   workOrderNo:string;workOrderStatus:string;normalFailureCount:number;forceDispatchRecommended:boolean;rowVersion?:number
+}
+export interface TechnicianQualificationCatalogItem {
+  id:number;code:string;type:'SKILL'|'CERTIFICATE';name:string;description:string|null;
+  requiresExpiry:boolean;status:'ACTIVE'|'DISABLED';rowVersion:number
+}
+export interface TechnicianServiceRegion {id:number;code:string;name:string}
+export interface TechnicianQualificationRecord {
+  id:number;technicianUserId:number;technicianUsername:string;technicianName:string;
+  qualificationId:number;qualificationCode:string;qualificationName:string;qualificationType:'SKILL'|'CERTIFICATE';
+  regionId:number;regionName:string;credentialNumber:string|null;validFrom:string;validUntil:string|null;
+  evidenceDescription:string;status:'PENDING'|'VERIFIED'|'REJECTED'|'REVOKED';rowVersion:number;submittedAt:string;
+  lastDecision:'APPROVE'|'REJECT'|'REVOKE'|null;lastReviewReason:string|null;lastReviewedAt:string|null
+}
+export interface QualificationRequirement {
+  qualificationId:number;qualificationCode:string;name:string;qualificationType:'SKILL'|'CERTIFICATE';
+  requirementLevel:'REQUIRED'|'PREFERRED';requiresExpiry:boolean
+}
+export interface QualificationRequirementSet {
+  globalCategoryVersionId:number;categoryId:number;categoryCode:string;categoryVersion:number;
+  categoryVersionStatus?:string;currentCategoryVersion?:number;categoryStatus?:string;
+  setId:number|null;setVersion:number;setStatus?:'CURRENT'|'RETIRED';status?:'CURRENT'|'RETIRED';
+  setReason?:string|null;reason?:string;createdAt?:string;requirements:QualificationRequirement[]
 }
 export interface NotificationItem {
   id:number;categoryCode:'WORK_ORDER_PROGRESS'|'SYSTEM';notificationCode:string;title:string;message:string;
@@ -310,6 +334,26 @@ export const notifications={
     request<DataEnvelope<NotificationPage>>('/notifications?unreadOnly='+unreadOnly+'&page='+page+'&size='+size),
   markRead:(id:number)=>
     request<DataEnvelope<NotificationItem>>('/notifications/'+id+'/read','POST',{}),
+}
+
+export const technicianQualifications={
+  catalog:()=>request<DataEnvelope<TechnicianQualificationCatalogItem[]>>('/technician-qualifications'),
+  createCatalog:(body:{code:string;type:'SKILL'|'CERTIFICATE';name:string;description:string|null;requiresExpiry:boolean},key:string)=>
+    request<DataEnvelope<{id:number}>>('/technician-qualifications','POST',body,undefined,false,key),
+  disableCatalog:(id:number,version:number,body:{reason:string;confirmed:boolean},key:string)=>
+    request<DataEnvelope<TechnicianQualificationCatalogItem>>('/technician-qualifications/'+id+'/status-changes','POST',body,version,false,key),
+  serviceRegions:(technicianId:number)=>request<DataEnvelope<TechnicianServiceRegion[]>>('/technicians/'+technicianId+'/service-regions'),
+  records:(technicianId:number)=>request<DataEnvelope<TechnicianQualificationRecord[]>>('/technicians/'+technicianId+'/qualifications'),
+  submit:(technicianId:number,body:{qualificationId:number;regionId:number;credentialNumber:string|null;validFrom:string;validUntil:string|null;evidenceDescription:string},key:string)=>
+    request<DataEnvelope<TechnicianQualificationRecord>>('/technicians/'+technicianId+'/qualifications','POST',body,undefined,false,key),
+  pending:(regionId?:number)=>request<DataEnvelope<TechnicianQualificationRecord[]>>(
+    '/technician-qualification-records/pending'+(regionId===undefined?'':'?regionId='+regionId)),
+  review:(id:number,version:number,body:{decision:'APPROVE'|'REJECT'|'REVOKE';reason:string},key:string)=>
+    request<DataEnvelope<TechnicianQualificationRecord>>('/technician-qualification-records/'+id+'/reviews','POST',body,version,false,key),
+  requirements:(globalCategoryVersionId:number)=>
+    request<DataEnvelope<QualificationRequirementSet>>('/fault-category-versions/'+globalCategoryVersionId+'/qualification-requirements'),
+  replaceRequirements:(globalCategoryVersionId:number,version:number,body:{reason:string;requirements:{qualificationId:number;requirementLevel:'REQUIRED'|'PREFERRED'}[]},key:string)=>
+    request<DataEnvelope<QualificationRequirementSet>>('/fault-category-versions/'+globalCategoryVersionId+'/qualification-requirements','PUT',body,version,false,key),
 }
 
 export const workOrders={
