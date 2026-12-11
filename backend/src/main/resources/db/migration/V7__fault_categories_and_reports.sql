@@ -437,7 +437,15 @@ CREATE TABLE app.fault_report_reviews (
  request_digest CHAR(64) NOT NULL CHECK(request_digest ~ '^[0-9a-f]{64}$'),
  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
  UNIQUE(actor_id,idempotency_key),
- CHECK(decision<>'REJECT' OR (new_status='REJECTED' AND public_reject_reason IS NOT NULL))
+ CHECK(
+   (decision='VERIFY_FACILITY' AND old_status='PENDING_FACILITY_VERIFICATION'
+     AND new_status='PENDING_REVIEW' AND after_values->>'verifiedFacilityId' IS NOT NULL
+     AND public_reject_reason IS NULL) OR
+   (decision='BEGIN_REVIEW' AND old_status='PENDING_REVIEW'
+     AND new_status='UNDER_REVIEW' AND public_reject_reason IS NULL) OR
+   (decision='REJECT' AND old_status IN ('PENDING_FACILITY_VERIFICATION','PENDING_REVIEW','UNDER_REVIEW')
+     AND new_status='REJECTED' AND public_reject_reason IS NOT NULL)
+ )
 );
 
 CREATE INDEX ix_fault_report_reviews_history ON app.fault_report_reviews(report_id,created_at,id);
