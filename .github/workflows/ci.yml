@@ -124,6 +124,13 @@ jobs:
             exit 1
           fi
           echo "Runtime DML access and DDL denial verified."
+      - name: Verify D2-3 taxonomy and report schema invariants
+        shell: bash
+        run: |
+          set -a
+          source .env
+          set +a
+          D2_FAULT_REPORT_CI=1 bash scripts/tests/d2-fault-report-schema.sh
       - name: Verify Spring Boot authentication and session lifecycle
         shell: bash
         run: |
@@ -319,6 +326,7 @@ jobs:
           npx playwright test tests/import.integration.spec.ts
           cd ..
           D1_SECURITY_CI=1 bash scripts/tests/d2-import-assertions.sh
+          D2_REPORTS_CI=1 bash scripts/tests/d2-fault-reports.sh
 
       - name: Verify populated V3 to V4 upgrade in separate database
         run: D1_SECURITY_CI=1 bash scripts/tests/d1-v4-upgrade.sh
@@ -326,6 +334,8 @@ jobs:
         run: D1_SECURITY_CI=1 bash scripts/tests/d2-v5-upgrade.sh
       - name: Verify populated V5 to V6 upgrade in separate database
         run: D1_SECURITY_CI=1 bash scripts/tests/d2-v6-upgrade.sh
+      - name: Verify populated V6 to V7 upgrade in separate database
+        run: D1_SECURITY_CI=1 bash scripts/tests/d2-v7-upgrade.sh
       - name: Stop PostGIS
         if: always() && hashFiles('.env') != ''
         run: docker compose down -v

@@ -10,6 +10,6 @@ const auth = useAuth()
     <p>当前角色：{{ auth.session.roleCode ? roleNames[auth.session.roleCode] : '未知' }}</p>
     <p>账号 ID：{{ auth.session.userId }}</p>
     <button class="secondary" @click="auth.restore()">检查当前会话</button>
-    <p class="muted">D1-4 仅提供身份与管理入口，报修、维修、验收等业务尚未开放。菜单不代表实际授权，所有操作以服务器判断为准。</p>
+    <p class="muted">当前已开放身份认证、设施目录、故障分类与故障报告基础流程。维修派单、维修过程、公众验收等后续业务仍按阶段建设；所有操作以服务器权限判断为准。</p>
   </section>
 </template>
