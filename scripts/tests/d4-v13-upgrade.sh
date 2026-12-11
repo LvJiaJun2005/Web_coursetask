@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify a populated V12 database upgrades to V13 without changing D0-D4-2 business history.
+# Verify a populated V12 database upgrades through V14 without changing D0-D4-2 business history.
 set -Eeuo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${D1_SECURITY_CI:-}" == 1 ]]
 cd "$(dirname "$0")/../.."
@@ -31,15 +31,13 @@ snapshot() {
   query -c "SELECT md5(string_agg(row_to_json(e)::text,'|' ORDER BY id)) FROM app.work_order_events e"
 }
 before="$(snapshot)"
-mvn -B -pl backend flyway:migrate -Dflyway.target=13
+mvn -B -pl backend flyway:migrate -Dflyway.target=14
 [[ "$(snapshot)" == "$before" ]]
 
 query <<'SQL' | grep -qx t
 SELECT to_regclass('app.work_order_repair_rounds') IS NOT NULL
  AND to_regclass('app.work_order_repair_records') IS NOT NULL
  AND to_regclass('app.work_order_repair_attachments') IS NOT NULL
- AND to_regclass('app.work_order_repair_safety_items') IS NOT NULL
- AND to_regclass('app.work_order_repair_safety_assessments') IS NOT NULL
  AND to_regclass('app.work_order_repair_submissions') IS NOT NULL
  AND to_regclass('app.work_order_repair_safety_items') IS NOT NULL
  AND to_regclass('app.work_order_repair_safety_assessments') IS NOT NULL
@@ -62,7 +60,6 @@ SELECT to_regclass('app.work_order_repair_rounds') IS NOT NULL
  AND has_column_privilege('app_runtime','app.work_order_repair_records','content','INSERT')
  AND NOT has_table_privilege('app_runtime','app.work_order_repair_records','UPDATE')
  AND NOT has_table_privilege('app_runtime','app.work_order_repair_records','DELETE')
- AND has_column_privilege('app_runtime','app.work_order_repair_attachments','evidence_type','INSERT')
  AND has_column_privilege('app_runtime','app.work_order_repair_attachments','storage_key','INSERT')
  AND has_column_privilege('app_runtime','app.work_order_repair_attachments','evidence_type','INSERT')
  AND NOT has_column_privilege('app_runtime','app.work_order_repair_attachments','evidence_type','UPDATE')
