@@ -78,7 +78,7 @@ expect_migrator_rejection() {
   fi
 }
 [[ "$(sql_migrator "SELECT current_user")" == "$MIGRATOR_USERNAME" ]]
-[[ "$(sql_migrator "SELECT has_table_privilege(current_user,'app.work_order_repair_records','INSERT') AND has_table_privilege(current_user,'app.work_order_repair_safety_assessments','INSERT')")" == "t" ]]
+[[ "$(sql_migrator "SELECT has_table_privilege(current_user,'app.work_order_repair_records','INSERT') AND has_table_privilege(current_user,'app.work_order_repair_safety_assessments','INSERT') AND has_table_privilege(current_user,'app.work_order_repair_submissions','INSERT')")" == "t" ]]
 uid() { jq -er '.data.id' "$work/response.json"; }
 
 login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
@@ -126,6 +126,14 @@ request technician POST "/api/repair-rounds/$round_id/safety-assessments" 422 "$
 check '.error.code=="BUSINESS_RULE_VIOLATION"'
 expect_migrator_rejection "Arrival must be confirmed before the safety assessment" \
   "INSERT INTO app.work_order_repair_safety_assessments(work_order_id,repair_round_id,technician_user_id,assessment_no,checks,idempotency_key,request_digest) VALUES ($order_id,$round_id,$tech_id,1,'[{\"itemCode\":\"AREA_CONTROL\",\"outcome\":\"PASS\"},{\"itemCode\":\"PPE_CONFIRMED\",\"outcome\":\"PASS\"},{\"itemCode\":\"HAZARD_CONTROL\",\"outcome\":\"PASS\"},{\"itemCode\":\"SPECIAL_PERMIT\",\"outcome\":\"NOT_APPLICABLE\",\"explanation\":\"No special work.\"}]'::jsonb,'d4-repair-safety-db-no-arrival',repeat('b',64))"
+
+# Repair submission is independently gated by arrival, safety clearance and result evidence.
+prearrival_version=$(sql "SELECT row_version FROM app.work_order_repair_rounds WHERE id=$round_id")
+prearrival_submit_body='{"diagnosis":"未到场时的诊断测试","actionTaken":"不得开始维修","resultSummary":"该请求必须被拒绝。"}'
+request technician POST "/api/repair-rounds/$round_id/submissions" 422 "$prearrival_submit_body" "$prearrival_version" d4-repair-submit-before-arrival
+check '.error.code=="BUSINESS_RULE_VIOLATION"'
+expect_migrator_rejection "Repair submission requires arrival confirmation, a cleared safety assessment and available post-repair image evidence" \
+  "INSERT INTO app.work_order_repair_submissions(work_order_id,repair_round_id,technician_user_id,diagnosis,action_taken,result_summary,submitted_at,idempotency_key,request_digest) VALUES ($order_id,$round_id,$tech_id,'未到场诊断','未执行措施','未到场结果',clock_timestamp(),'d4-repair-submit-no-arrival',repeat('c',64))"
 png='iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGOs2HKHgYGBiYGBgYGBAQAYJgIMiYqd0gAAAABJRU5ErkJggg=='
 printf '%s' "$png" | base64 -d > "$work/arrival-before.png"
 upload_attachment technician "$round_id" "$work/arrival-before.png" ARRIVAL 201 d4-repair-arrival-photo-001
