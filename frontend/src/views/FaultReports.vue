@@ -21,7 +21,7 @@ const supplementText=ref('')
 const reviewDecision=ref<'VERIFY_FACILITY'|'BEGIN_REVIEW'|'REJECT'>('BEGIN_REVIEW')
 const reviewReason=ref(''),internalNote=ref(''),publicRejectReason=ref(''),verifiedFacilityId=ref('')
 const reviewFacilities=ref<Facility[]>([])
-let createKey='',createSignature='',supplementKey='',supplementSignature='',reviewKey='',reviewSignature=''
+let createKey='',createSignature='',supplementKey='',supplementSignature='',reviewKey='',reviewSignature='',contextToken=0
 
 const statusText:Record<FaultReportStatus,string>={
   PENDING_FACILITY_VERIFICATION:'待核实设施',PENDING_REVIEW:'待审核',UNDER_REVIEW:'审核中',REJECTED:'已驳回'
@@ -31,7 +31,6 @@ const leafCategories=computed(()=>{
   const parents=new Set(categoryOptions.value.map(x=>x.parentId).filter((x):x is number=>x!==null))
   return categoryOptions.value.filter(x=>!parents.has(x.id))
 })
-const selectedFacility=computed(()=>facilities.value.find(x=>String(x.id)===form.value.facilityId))
 const selectedCategory=computed(()=>leafCategories.value.find(x=>String(x.categoryVersionId)===form.value.categoryVersionId))
 const reviewChoices=computed(()=>{
   if(!detail.value||detail.value.status==='REJECTED')return []
@@ -47,12 +46,14 @@ async function loadRegions(){
   else regions.value=(await faultReports.regions()).data
 }
 async function loadRegionContext(region:string){
+  const token=++contextToken
   categoryOptions.value=[];facilities.value=[]
   if(!region||isAdmin.value)return
   const params=new URLSearchParams({view:'public',regionId:region,page:'1',size:'100'})
   const [options,facilityPage,cats]=await Promise.all([
     faultReports.options(Number(region)),catalog.facilities(params),catalog.categories()
   ])
+  if(token!==contextToken)return
   categoryOptions.value=options.data
   facilities.value=facilityPage.items
   facilityCategories.value=cats
@@ -90,14 +91,15 @@ async function createReport(){
   if(busy.value)return
   error.value='';notice.value=''
   const f=form.value
-  if(!f.regionId)throw new Error('请选择上报区域。')
-  if(!f.categoryVersionId)throw new Error('请选择故障分类末级节点。')
   const selected=selectedCategory.value
-  if(!selected)throw new Error('分类已变化，请重新选择。')
   const usingFacility=f.facilityMode==='facility'
-  if(usingFacility&&!f.facilityId)throw new Error('请选择公开设施，或切换为无法定位设施。')
-  if(!usingFacility&&!f.facilityCategoryId)throw new Error('请选择设施类型。')
-  if(!usingFacility&&!f.locationText.trim())throw new Error('请填写文字位置。')
+  if(!f.regionId){error.value='请选择上报区域。';return}
+  if(!f.categoryVersionId||!selected){error.value='请选择有效的故障分类末级节点。';return}
+  if(usingFacility&&!f.facilityId){error.value='请选择公开设施，或切换为无法定位设施。';return}
+  if(!usingFacility&&!f.facilityCategoryId){error.value='请选择设施类型。';return}
+  if(!usingFacility&&!f.locationText.trim()){error.value='请填写文字位置。';return}
+  if(!f.observedAt||Number.isNaN(Date.parse(f.observedAt))){error.value='请填写有效的发现时间。';return}
+  if(!f.description.trim()){error.value='请填写故障描述。';return}
   const body:FaultReportCreate={
     facilityId:usingFacility?Number(f.facilityId):null,
     regionId:usingFacility?null:Number(f.regionId),
@@ -123,7 +125,7 @@ async function openDetail(id:number){
   error.value='';detail.value=null
   try{
     const result=await faultReports.detail(id);detail.value=result.data
-    reviewDecision.value=detail.value.status==='PENDING_FACILITY_VERIFICATION'?'VERIFY_FACILITY':'BEGIN_REVIEW'
+    reviewDecision.value=detail.value.status==='PENDING_FACILITY_VERIFICATION'?'VERIFY_FACILITY':detail.value.status==='UNDER_REVIEW'?'REJECT':'BEGIN_REVIEW'
     reviewReason.value='';internalNote.value='';publicRejectReason.value='';verifiedFacilityId.value=''
     reviewFacilities.value=[];reviewKey='';reviewSignature=''
   }catch(e){error.value=localError(e)}
@@ -131,7 +133,7 @@ async function openDetail(id:number){
 async function addSupplement(){
   if(!detail.value||busy.value)return
   const content=supplementText.value.trim()
-  if(!content)throw new Error('请填写补充说明。')
+  if(!content){error.value='请填写补充说明。';return}
   const signature=JSON.stringify({reportId:detail.value.id,content})
   if(signature!==supplementSignature){supplementSignature=signature;supplementKey=crypto.randomUUID()}
   busy.value=true;error.value=''
@@ -153,9 +155,9 @@ async function loadReviewFacilities(){
 async function submitReview(){
   if(!detail.value||busy.value)return
   const d=detail.value
-  if(!reviewReason.value.trim())throw new Error('请填写审核原因。')
-  if(reviewDecision.value==='VERIFY_FACILITY'&&!verifiedFacilityId.value)throw new Error('请选择同区域、同设施类型的公开设施。')
-  if(reviewDecision.value==='REJECT'&&!publicRejectReason.value.trim())throw new Error('驳回时必须填写面向上报人的原因。')
+  if(!reviewReason.value.trim()){error.value='请填写审核原因。';return}
+  if(reviewDecision.value==='VERIFY_FACILITY'&&!verifiedFacilityId.value){error.value='请选择同区域、同设施类型的公开设施。';return}
+  if(reviewDecision.value==='REJECT'&&!publicRejectReason.value.trim()){error.value='驳回时必须填写面向上报人的原因。';return}
   const body:FaultReportReview={
     decision:reviewDecision.value,reason:reviewReason.value.trim(),internalNote:internalNote.value.trim()||null,
     publicRejectReason:reviewDecision.value==='REJECT'?publicRejectReason.value.trim():null,
