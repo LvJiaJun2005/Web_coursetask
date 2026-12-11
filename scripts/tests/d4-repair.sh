@@ -211,6 +211,18 @@ upload_attachment technician "$round_id" "$work/arrival-before.png" ARRIVAL 404 
 attachment_id=$(sql "SELECT id FROM app.work_order_repair_attachments WHERE repair_round_id=$round_id AND status='AVAILABLE' ORDER BY id LIMIT 1")
 login other d4-technician-one "$fixture_password"
 request other GET "/api/repair-rounds/$round_id/attachments/$attachment_id/content" 404
+# A business administrator scoped only to a sibling region cannot list or download this round's evidence.
+login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
+outside_region_id=$(sql "SELECT id FROM app.regions WHERE region_code='D2_B1'")
+[[ -n "$outside_region_id" && "$outside_region_id" != "$region_id" ]]
+outside_admin_body=$(jq -nc --arg p "$fixture_password" --argjson r "$outside_region_id" \
+  '{username:"d4-outsider-admin",displayName:"D4 Outsider Admin",password:$p,roleCode:"BUSINESS_ADMIN",regionIds:[$r],permissionCodes:["WORK_ORDER_READ_SCOPED"],email:"d4-outsider-admin@example.invalid"}')
+request root POST /api/users 201 "$outside_admin_body"
+login outside-admin d4-outsider-admin "$fixture_password"
+request outside-admin GET "/api/repair-rounds/$round_id/attachments" 404
+check '.error.code=="REGION_SCOPE_DENIED"'
+request outside-admin GET "/api/repair-rounds/$round_id/attachments/$attachment_id/content" 404
+check '.error.code=="REGION_SCOPE_DENIED"'
 record_id=$(sql "SELECT id FROM app.work_order_repair_records WHERE repair_round_id=$round_id AND record_type='NOTE' ORDER BY id LIMIT 1")
 if sql "UPDATE app.work_order_repair_records SET content='tampered' WHERE id=$record_id" >/dev/null 2>&1; then
   echo "FAIL: app_runtime unexpectedly modified append-only repair records." >&2; exit 1
