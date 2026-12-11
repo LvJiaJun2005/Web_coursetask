@@ -50,12 +50,12 @@ async function submit(){
   const f=form.value
   try{
     if(mode.value==='globalCreate'){
-      await faultReports.createGlobal({code:f.code.trim(),name:f.name.trim(),...(f.parentId?{parentId:Number(f.parentId)}:{}),severityReference:f.severityReference.trim()||null,reason:f.reason.trim()},key)
+      await faultReports.createGlobal({code:f.code.trim(),name:f.name.trim(),root:!f.parentId,...(f.parentId?{parentId:Number(f.parentId)}:{}),severityReference:f.severityReference.trim()||null,reason:f.reason.trim()},key)
     }else if(mode.value==='globalVersion'&&selected.value){
       await faultReports.publishGlobal(selected.value.id,selected.value.rowVersion,{name:f.name.trim(),severityReference:f.severityReference.trim()||null,status:f.status,reason:f.reason.trim(),confirmed:f.confirmed},key)
     }else if(mode.value==='regionalCreate'){
       if(!regionId.value)throw new Error('请先选择有管理权限的区域。')
-      await faultReports.createRegional(Number(regionId.value),{code:f.code.trim(),name:f.name.trim(),...(f.parentId?{parentId:Number(f.parentId)}:{}),globalCategoryVersionId:Number(f.globalCategoryVersionId),reason:f.reason.trim()},key)
+      await faultReports.createRegional(Number(regionId.value),{code:f.code.trim(),name:f.name.trim(),root:!f.parentId,...(f.parentId?{parentId:Number(f.parentId)}:{}),globalCategoryVersionId:Number(f.globalCategoryVersionId),reason:f.reason.trim()},key)
     }else if(mode.value==='regionalVersion'&&selected.value){
       if(!regionId.value)throw new Error('请先选择区域。')
       await faultReports.publishRegional(Number(regionId.value),selected.value.id,selected.value.rowVersion,
