@@ -70,10 +70,10 @@ login campus d2-public-CAMPUS_USER "$fixture_password"
 login regional d3-regional-admin "$fixture_password"
 
 create_report() {
-  local description="$1" key="$2" id
+  local description="$1" key="$2" facility="${3:-$facility_id}" id
   local observed body
   observed=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  body=$(jq -nc --argjson f "$facility_id" --argjson rv "$regional_leaf_version" --arg observed "$observed" --arg desc "$description" \
+  body=$(jq -nc --argjson f "$facility" --argjson rv "$regional_leaf_version" --arg observed "$observed" --arg desc "$description" \
     '{facilityId:$f,regionId:null,facilityCategoryId:null,globalCategoryVersionId:null,regionCategoryVersionId:$rv,observedAt:$observed,locationText:null,componentText:"D3 test component",description:$desc}')
   request campus POST /api/fault-reports 201 "$body" "" "$key"
   id=$(uid)
@@ -170,10 +170,18 @@ bad_assignee=$(jq -nc --argjson r "$report_four" --argjson a "$acceptor_b1" \
   '{reportId:$r,priority:"NORMAL",acceptanceUserId:$a,reason:"This must fail because the assignee belongs to B1.",reviewedCandidateIds:[]}')
 request root POST /api/work-orders 422 "$bad_assignee" 1 d3-bad-assignee
 
-# A pair of concurrent new-event decisions sees the same initial candidate snapshot.
+# A pair of concurrent new-event decisions starts on a separate facility with no active candidates.
 # The facility/category advisory lock forces the second transaction to recheck candidates and return 409.
-report_five=$(create_report "D3 concurrency report A" d3-report-005)
-report_six=$(create_report "D3 concurrency report B" d3-report-006)
+race_facility_body=$(jq -nc --argjson c "$facility_category" --argjson r "$region_a1" \
+  '{name:"D3 concurrency test facility",categoryId:$c,regionId:$r,locationText:"D3 isolated concurrency fixture",installedOn:"2026-01-01",responsibleDepartment:"D3 CI",internalNote:null,publicVisible:true,location:null,reason:"Isolated D3 concurrent-create test fixture"}')
+request root POST /api/facilities 201 "$race_facility_body" "" d3-race-facility
+race_facility_id=$(uid)
+report_five=$(create_report "D3 concurrency report A" d3-report-005 "$race_facility_id")
+report_six=$(create_report "D3 concurrency report B" d3-report-006 "$race_facility_id")
+request root GET "/api/fault-reports/$report_five/duplicate-candidates" 200
+check '(.data|length)==0'
+request root GET "/api/fault-reports/$report_six/duplicate-candidates" 200
+check '(.data|length)==0'
 root_jar="$work/root.cookies"
 root_csrf=$(awk '$6=="XSRF-TOKEN"{print $7}' "$root_jar" | tail -1)
 race_body_a=$(jq -nc --argjson r "$report_five" --argjson a "$acceptor_id" \
