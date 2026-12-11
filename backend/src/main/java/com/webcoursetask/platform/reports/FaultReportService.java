@@ -420,7 +420,10 @@ public class FaultReportService {
                 SELECT v.global_category_version_id
                 FROM app.region_fault_category_versions v
                 JOIN app.region_fault_categories c ON c.id=v.category_id
+                JOIN app.fault_category_versions gv ON gv.id=v.global_category_version_id
+                JOIN app.fault_categories gc ON gc.id=gv.category_id
                 WHERE v.id=? AND c.region_id=? AND c.status='ACTIVE' AND v.status='ACTIVE'
+                  AND gv.status='ACTIVE' AND gc.status='ACTIVE'
                   AND v.version=c.current_version
                   AND NOT EXISTS(SELECT 1 FROM app.region_fault_categories child
                     WHERE child.parent_id=c.id AND child.status='ACTIVE')
