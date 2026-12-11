@@ -111,6 +111,7 @@ public class RepairAttachmentService {
         if(owner.technicianId()!=actor.id()||owner.currentTechnicianId()!=actor.id()
             ||!"IN_PROGRESS".equals(owner.roundStatus())||!"IN_PROGRESS".equals(owner.workOrderStatus()))
             throw new RepairAttachmentNotFoundException();
+        if(!coversRegion(actor.id(),owner.regionId()))throw new RegionAuthorizationService.RegionScopeDeniedException();
         String extension=extension(attachment.mediaType());
         boolean created=storage.promote(attachment.storageKey(),extension,attachment.sha256());
         registerAfterCompletion(()->storage.deleteStage(attachment.storageKey()),
@@ -154,11 +155,11 @@ public class RepairAttachmentService {
         authorization.assertCurrentActor(actor);
         if(actor.roleCode()==RoleCode.TECHNICIAN){
             requireTechnician(actor);
-            if(owner.technicianId()!=actor.id())throw new RepairAttachmentNotFoundException();
+            if(owner.technicianId()!=actor.id()||!coversRegion(actor.id(),owner.regionId()))
+                throw new RepairAttachmentNotFoundException();
             return;
         }
         if(actor.roleCode()!=RoleCode.BUSINESS_ADMIN
-            ||!authorization.canAccessRegion(actor.id(),owner.regionId(),"WORK_ORDER_REPAIR_READ")
             ||!authorization.canAccessRegion(actor.id(),owner.regionId(),"WORK_ORDER_READ_SCOPED"))
             throw new RegionAuthorizationService.RegionScopeDeniedException();
     }
