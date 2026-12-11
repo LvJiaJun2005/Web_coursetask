@@ -131,7 +131,7 @@ BEGIN
    RAISE EXCEPTION 'A start record requires a matching repair-start event';
  END IF;
  IF NEW.record_type='ARRIVAL_CONFIRMED' AND (
-   COALESCE(NEW.metadata->>'arrivalMethod','') NOT IN ('GPS','MANUAL')
+   COALESCE(NEW.metadata->>'arrivalMethod','')<>'MANUAL'
    OR (NEW.metadata->>'arrivalMethod'='MANUAL' AND (
        length(btrim(COALESCE(NEW.metadata->>'arrivalExplanation','')))=0
        OR COALESCE(NEW.metadata->>'arrivalEvidenceAttachmentId','') !~ '^[0-9]+$'

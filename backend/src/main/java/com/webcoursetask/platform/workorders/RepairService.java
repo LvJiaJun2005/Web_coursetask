@@ -188,7 +188,7 @@ public class RepairService {
         String correctionReason=optional(body.correctionReason(),1000);
         Map<String,Object> metadata=new LinkedHashMap<>();
         if("ARRIVAL_CONFIRMED".equals(type)){
-            String method=upper(body.arrivalMethod(),Set.of("GPS","MANUAL"),"arrival method");
+            String method=upper(body.arrivalMethod(),Set.of("MANUAL"),"arrival method");
             metadata.put("arrivalMethod",method);
             if("MANUAL".equals(method)){
                 metadata.put("arrivalExplanation",required(body.arrivalExplanation(),1000));

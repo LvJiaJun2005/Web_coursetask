@@ -80,6 +80,8 @@ request other GET "/api/work-orders/$order_id/repair-rounds" 404
 login technician d4-qualification-tech "$fixture_password"
 request technician POST "/api/repair-rounds/$round_id/records" 400   '{"recordType":"ARRIVAL_CONFIRMED","content":"现场到达","arrivalMethod":"MANUAL","arrivalExplanation":"已到场，但没有上传照片。"}' "" d4-repair-arrival-invalid
 check '.error.code=="VALIDATION_FAILED"'
+request technician POST "/api/repair-rounds/$round_id/records" 400 '{"recordType":"ARRIVAL_CONFIRMED","content":"GPS arrival without captured coordinates","arrivalMethod":"GPS"}' "" d4-repair-arrival-gps-unverified
+check '.error.code=="VALIDATION_FAILED"'
 
 # Every safety item is exposed, critical items cannot be skipped, and optional N/A needs a reason.
 request technician GET "/api/repair-rounds/$round_id/safety-checklist" 200

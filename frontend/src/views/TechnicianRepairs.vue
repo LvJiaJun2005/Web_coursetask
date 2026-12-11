@@ -247,7 +247,7 @@ onMounted(load)
         <template v-if="isInProgress">
           <section class="subsection">
             <h3>到场确认</h3>
-            <p class="muted">定位仅作为辅助。定位不可用时，可手动确认到场，但必须先上传现场照片并填写说明。</p>
+            <p class="muted">当前版本采用人工到场确认；GPS 辅助验证尚未接入。确认到场前必须先上传现场照片并填写说明。</p>
             <label>现场说明<textarea v-model="arrivalExplanation" maxlength="1000" placeholder="例如：已到达设施现场，完成现场位置和设备外观核对。"></textarea></label>
             <label class="file-field">到场现场照片
               <input aria-label="到场现场照片" type="file" accept="image/jpeg,image/png" :disabled="uploading||hasArrival" @change="event=>uploadEvidence(event,'ARRIVAL')">
