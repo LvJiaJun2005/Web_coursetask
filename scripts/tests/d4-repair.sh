@@ -68,11 +68,11 @@ sql_migrator() {
 expect_migrator_rejection() {
   local expected_message="$1" statement="$2" output="$work/sql-trigger-rejection.log"
   if sql_migrator "$statement" >"$output" 2>&1; then
-    printf 'FAIL: database accepted a statement that should be rejected by a trigger: %s\\n' "$expected_message" >&2
+    printf 'FAIL: database accepted a statement that should be rejected by a trigger: %s\n' "$expected_message" >&2
     exit 1
   fi
   if ! grep -Fq "$expected_message" "$output"; then
-    printf 'FAIL: expected trigger message "%s"; actual database output:\\n' "$expected_message" >&2
+    printf 'FAIL: expected trigger message "%s"; actual database output:\n' "$expected_message" >&2
     cat "$output" >&2
     exit 1
   fi
