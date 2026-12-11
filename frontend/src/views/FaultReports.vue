@@ -50,7 +50,8 @@ const reviewChoices=computed(()=>{
   if(!detail.value||detail.value.status==='REJECTED')return []
   if(detail.value.status==='PENDING_FACILITY_VERIFICATION')return ['VERIFY_FACILITY','REJECT'] as const
   if(detail.value.status==='PENDING_REVIEW')return ['BEGIN_REVIEW','REJECT'] as const
-  return ['REJECT'] as const
+  if(detail.value.status==='UNDER_REVIEW')return ['REJECT'] as const
+  return []
 })
 function localError(e:unknown){return e instanceof Error&&!(e instanceof ApiError)&&!(e instanceof TypeError)?e.message:errorMessage(e)}
 function date(value:string|null|undefined){return value?new Date(value).toLocaleString():'—'}
