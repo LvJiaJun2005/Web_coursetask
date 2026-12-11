@@ -67,9 +67,11 @@ public class FaultCategoryService {
     }
 
     @Transactional
-    public Map<String,Long> createGlobal(AppUserPrincipal actor, GlobalCreate body) {
+    public Map<String,Long> createGlobal(AppUserPrincipal actor, GlobalCreate body, String key) {
         access.write(actor,"FAULT_CATEGORY_MANAGE");
         access.campus(actor,"FAULT_CATEGORY_MANAGE");
+        String fp=access.fingerprint(body); Long replay=access.replay(actor,"FAULT_CATEGORY_CREATE_GLOBAL",key,fp);
+        if(replay!=null){global(replay);return access.receipt(replay);}
         String code=CatalogAccess.code(body.code());
         String name=CatalogAccess.required(body.name(),120);
         String reason=CatalogAccess.required(body.reason(),1000);
@@ -86,13 +88,17 @@ public class FaultCategoryService {
             """,id,parent==null?null:parentVersion,name,CatalogAccess.optional(body.severityReference(),40),
             "ACTIVE",reason,actor.id());
         access.audit(actor,"FAULT_CATEGORY_CREATE","FAULT_CATEGORY",id,reason);
+        access.remember(actor,"FAULT_CATEGORY_CREATE_GLOBAL",key,fp,id);
         return access.receipt(id);
     }
 
     @Transactional
-    public Map<String,Long> publishGlobal(AppUserPrincipal actor,long id,String ifMatch,GlobalVersion body) {
+    public Map<String,Long> publishGlobal(AppUserPrincipal actor,long id,String ifMatch,String key,GlobalVersion body) {
         access.write(actor,"FAULT_CATEGORY_MANAGE");
         access.campus(actor,"FAULT_CATEGORY_MANAGE");
+        String fp=access.fingerprint(List.of(id,ifMatch==null?"":ifMatch,body));
+        Long replay=access.replay(actor,"FAULT_CATEGORY_PUBLISH_GLOBAL",key,fp);
+        if(replay!=null){global(replay);return access.receipt(replay);}
         GlobalIdentity current=global(id);
         CatalogAccess.compare(current.rowVersion(),ifMatch);
         String status=body.status();
@@ -102,6 +108,7 @@ public class FaultCategoryService {
             """,Boolean.class,id)) throw new CatalogConflictException();
         String reason=CatalogAccess.required(body.reason(),1000);
         long next=current.currentVersion()+1;
+        if(current.parentId()!=null && !"ACTIVE".equals(global(current.parentId()).status())) throw new CatalogConflictException();
         Long parentVersion=current.parentId()==null?null:global(current.parentId()).currentVersion();
         jdbc.update("""
             INSERT INTO app.fault_category_versions(category_id,version,parent_category_version_id,name,
@@ -113,14 +120,17 @@ public class FaultCategoryService {
             UPDATE app.fault_categories SET current_version=?,status=?,row_version=row_version+1 WHERE id=?
             """,next,status,id);
         access.audit(actor,"FAULT_CATEGORY_VERSION_PUBLISH","FAULT_CATEGORY",id,reason);
+        access.remember(actor,"FAULT_CATEGORY_PUBLISH_GLOBAL",key,fp,id);
         return access.receipt(id);
     }
 
     @Transactional
-    public Map<String,Long> createRegional(AppUserPrincipal actor,long regionId,RegionalCreate body) {
+    public Map<String,Long> createRegional(AppUserPrincipal actor,long regionId,RegionalCreate body,String key) {
         access.write(actor,"FAULT_CATEGORY_MANAGE");
         access.region(actor,regionId,"FAULT_CATEGORY_MANAGE");
         if (!access.authorization.isValidRegion(regionId)) throw new CatalogNotFoundException();
+        String fp=access.fingerprint(List.of(regionId,body)); Long replay=access.replay(actor,"FAULT_CATEGORY_CREATE_REGIONAL",key,fp);
+        if(replay!=null){regional(regionId,replay);return access.receipt(replay);}
         String code=CatalogAccess.code(body.code());
         String name=CatalogAccess.required(body.name(),120);
         String reason=CatalogAccess.required(body.reason(),1000);
@@ -137,13 +147,17 @@ public class FaultCategoryService {
             """,id,regionId,body.parentId()==null?null:parentVersion,body.globalCategoryVersionId(),
             name,reason,actor.id());
         access.audit(actor,"REGION_FAULT_CATEGORY_CREATE","REGION_FAULT_CATEGORY",id,reason);
+        access.remember(actor,"FAULT_CATEGORY_CREATE_REGIONAL",key,fp,id);
         return access.receipt(id);
     }
 
     @Transactional
-    public Map<String,Long> publishRegional(AppUserPrincipal actor,long regionId,long id,String ifMatch,RegionalVersion body) {
+    public Map<String,Long> publishRegional(AppUserPrincipal actor,long regionId,long id,String ifMatch,String key,RegionalVersion body) {
         access.write(actor,"FAULT_CATEGORY_MANAGE");
         access.region(actor,regionId,"FAULT_CATEGORY_MANAGE");
+        String fp=access.fingerprint(List.of(regionId,id,ifMatch==null?"":ifMatch,body));
+        Long replay=access.replay(actor,"FAULT_CATEGORY_PUBLISH_REGIONAL",key,fp);
+        if(replay!=null){regional(regionId,replay);return access.receipt(replay);}
         RegionalIdentity current=regional(regionId,id);
         CatalogAccess.compare(current.rowVersion(),ifMatch);
         String status=body.status();
@@ -154,6 +168,7 @@ public class FaultCategoryService {
             """,Boolean.class,id)) throw new CatalogConflictException();
         String reason=CatalogAccess.required(body.reason(),1000);
         long next=current.currentVersion()+1;
+        if(current.parentId()!=null && !"ACTIVE".equals(regional(regionId,current.parentId()).status())) throw new CatalogConflictException();
         Long parentVersion=current.parentId()==null?null:regional(regionId,current.parentId()).currentVersion();
         jdbc.update("""
             INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
@@ -165,6 +180,7 @@ public class FaultCategoryService {
             UPDATE app.region_fault_categories SET current_version=?,status=?,row_version=row_version+1 WHERE id=?
             """,next,status,id);
         access.audit(actor,"REGION_FAULT_CATEGORY_VERSION_PUBLISH","REGION_FAULT_CATEGORY",id,reason);
+        access.remember(actor,"FAULT_CATEGORY_PUBLISH_REGIONAL",key,fp,id);
         return access.receipt(id);
     }
 
