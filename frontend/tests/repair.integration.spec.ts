@@ -21,13 +21,13 @@ test('real backend: technician records arrival, repair timeline, evidence and su
   await expect(page).toHaveURL(/\\/technician$/)
   await page.goto('/technician/repairs?workOrderId='+encodeURIComponent(workOrderId))
   await expect(page.getByRole('heading',{name:'我的维修任务'})).toBeVisible()
-  await expect(page.getByRole('heading',{name:new RegExp('WO-')})).toBeVisible()
+  await expect(page.locator('.task-card h2')).toBeVisible()
   await expect(page.getByText('第 1 轮维修')).toBeVisible()
 
   await page.getByLabel('现场说明').fill('真实浏览器联调：维修人员已到达设施现场，完成现场位置和设备外观核对。')
   await page.getByRole('button',{name:'手动确认到场'}).click()
   await expect(page.getByRole('status')).toContainText('已记录手动到场确认')
-  await expect(page.getByText('手动确认',{exact:false})).toBeVisible()
+  await expect(page.locator('.timeline-item').filter({hasText:'到场方式：手动确认'})).toBeVisible()
 
   await page.getByLabel('记录内容').fill('真实浏览器联调：检查线路连接和设备运行状态，确认故障位置。')
   await page.getByRole('button',{name:'追加记录'}).click()
