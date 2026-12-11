@@ -179,7 +179,7 @@ CREATE TABLE app.fault_reports (
 CREATE INDEX ix_fault_reports_reporter ON app.fault_reports(reporter_user_id,submitted_at DESC,id DESC);
 CREATE INDEX ix_fault_reports_region ON app.fault_reports(original_region_id,submitted_at DESC,id DESC);
 
-CREATE FUNCTION app.validate_fault_report_facts() RETURNS trigger LANGUAGE plpgsql AS $
+CREATE FUNCTION app.validate_fault_report_facts() RETURNS trigger LANGUAGE plpgsql AS $fault_report$
 DECLARE
  mapped_global_version BIGINT;
  regional_version_region BIGINT;
@@ -206,7 +206,7 @@ BEGIN
    END IF;
  END IF;
  RETURN NEW;
-END $;
+END $fault_report$;
 CREATE TRIGGER fault_report_facts_guard BEFORE INSERT ON app.fault_reports
  FOR EACH ROW EXECUTE FUNCTION app.validate_fault_report_facts();
 
