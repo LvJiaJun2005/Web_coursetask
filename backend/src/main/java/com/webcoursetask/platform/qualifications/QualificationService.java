@@ -186,6 +186,7 @@ public class QualificationService {
     }
 
     @Transactional
+    @Transactional
     public Map<String,Object> submitOwnById(AppUserPrincipal actor,long technicianId,String idempotencyKey,
         Long qualificationId,SubmitRecordRequest body) {
         authorization.assertCurrentActor(actor);
