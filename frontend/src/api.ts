@@ -74,6 +74,7 @@ export function errorMessage(error: unknown, login = false): string {
   if (error.status === 404) return '资源不存在或不在授权范围内。'
   if (error.code === 'ATTACHMENT_QUOTA_EXCEEDED') return '每份报告最多 5 张图片，累计不超过 25 MiB。'
   if (error.code === 'ATTACHMENT_CONFLICT') return '附件请求与已有记录冲突，或报告已驳回；请刷新详情后重试。'
+  if (error.code === 'DISPATCH_RESPONSE_EXPIRED') return '接收时限已过，派单已标记超时并退回待派发。'
   if (error.status === 409) return '记录已变更或存在冲突，请刷新列表后重试。'
   if (error.status === 428) return '缺少记录版本，请刷新列表后重试。'
   if (error.status === 429) return login ? '登录请求过于频繁，请稍后重试。' : '请求过于频繁，请稍后重试。'
@@ -241,6 +242,33 @@ export interface WorkOrderDetail {
   events:{id:number;eventCode:string;details:Record<string,unknown>;createdAt:string;actorName:string}[]
 }
 export interface AcceptanceAssignee {id:number;displayName:string}
+export interface DispatchCandidate {
+  id:number;username:string;displayName:string;status:'ACTIVE';activeTaskCount:number;
+  qualificationAssessment:'NOT_CONFIGURED'|string
+}
+export interface DispatchCandidateResult {
+  workOrderId:number;workOrderNo:string;status:string;normalFailureCount:number;
+  forceDispatchRecommended:boolean;qualificationAssessmentConfigured:boolean;candidates:DispatchCandidate[]
+}
+export interface WorkOrderAssignment {
+  id:number;assignmentNo:number;assignmentMode:'NORMAL'|'FORCED';status:'PENDING_RESPONSE'|'ACCEPTED'|'DECLINED'|'EXPIRED'|'REVOKED';
+  assignedAt:string;responseDeadline:string|null;respondedAt:string|null;responseReason:string|null;
+  resolvedAt:string|null;resolutionReason:string|null;note:string|null;assignedByName:string;assignedToName:string
+}
+export interface WorkOrderAssignmentHistory {
+  workOrderId:number;normalFailureCount:number;forceDispatchRecommended:boolean;items:WorkOrderAssignment[]
+}
+export interface TechnicianAssignment {
+  assignmentId:number;workOrderId:number;assignmentNo:number;assignmentMode:'NORMAL'|'FORCED';
+  assignmentStatus:'PENDING_RESPONSE'|'ACCEPTED';assignedAt:string;responseDeadline:string|null;note:string|null;
+  workOrderNo:string;workOrderStatus:string;priority:'NORMAL'|'HIGH'|'URGENT';eventDescription:string;
+  facilityNo:string;facilityName:string;regionName:string
+}
+export interface DispatchAssignmentResult {
+  id:number;workOrderId:number;assignmentNo:number;assignmentMode:'NORMAL'|'FORCED';status:string;
+  technicianUserId:number;responseDeadline:string|null;respondedAt:string|null;responseReason:string|null;
+  workOrderNo:string;workOrderStatus:string;normalFailureCount:number;forceDispatchRecommended:boolean;rowVersion?:number
+}
 export const faultReports={
   regions:()=>request<DataEnvelope<ReportRegion[]>>('/report-options/regions'),
   options:(regionId?:number)=>request<DataEnvelope<FaultCategoryOption[]>>('/fault-categories'+(regionId===undefined?'':'?regionId='+regionId)),
@@ -285,4 +313,11 @@ export const workOrders={
     request<DataEnvelope<{id:number;reportId:number;sourceWorkOrderId:number;targetWorkOrderId:number}>>('/work-order-report-links/'+linkId+'/corrections','POST',body,version,false,key),
   changePriority:(id:number,body:{newPriority:string;reason:string},version:number,key:string)=>
     request<DataEnvelope<{id:number;workOrderId:number;oldPriority:string;newPriority:string;rowVersion:number}>>('/work-orders/'+id+'/priority-changes','POST',body,version,false,key),
+  dispatchCandidates:(id:number)=>request<DataEnvelope<DispatchCandidateResult>>('/work-orders/'+id+'/dispatch-candidates'),
+  assignments:(id:number)=>request<DataEnvelope<WorkOrderAssignmentHistory>>('/work-orders/'+id+'/assignments'),
+  createAssignment:(id:number,body:{technicianUserId:number;assignmentMode:'NORMAL'|'FORCED';note:string|null;reason:string|null;responseDeadline?:string|null},version:number,key:string)=>
+    request<DataEnvelope<DispatchAssignmentResult>>('/work-orders/'+id+'/assignments','POST',body,version,false,key),
+  myAssignments:()=>request<DataEnvelope<TechnicianAssignment[]>>('/technician/assignments'),
+  respond:(workOrderId:number,assignmentId:number,body:{decision:'ACCEPT'|'DECLINE';reason?:string|null},key:string)=>
+    request<DataEnvelope<DispatchAssignmentResult>>('/work-orders/'+workOrderId+'/assignments/'+assignmentId+'/response','POST',body,undefined,false,key),
 }
