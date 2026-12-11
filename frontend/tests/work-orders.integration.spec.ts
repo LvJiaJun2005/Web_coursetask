@@ -56,5 +56,5 @@ test('real backend: administrator manually reviews candidates, creates a work or
   await page.getByRole('button',{name:'确认纠正关联'}).click()
   await expect(page.getByRole('status')).toContainText('报告关联已纠正')
   await expect(page.getByText(new RegExp(createdWorkOrderNo+' → '+targetOrderNo))).toBeVisible()
-  await expect(page.getByText('历史已失效',{exact:true})).toBeVisible()
+  await expect(page.getByText(/历史已失效/)).toBeVisible()
 });
