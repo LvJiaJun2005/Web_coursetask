@@ -107,6 +107,7 @@ public class RepairService {
             long roundId=((Number)item.get("id")).longValue();
             item.put("records",recordList(roundId));
             item.put("submission",submission(roundId));
+            item.put("safetyAssessment",latestSafetyAssessment(roundId));
         }
         Map<String,Object> result=new LinkedHashMap<>();
         result.put("workOrderId",workOrderId);result.put("workOrderStatus",order.status());
@@ -360,6 +361,7 @@ public class RepairService {
         if(rows.isEmpty())throw new RepairNotFoundException();
         Map<String,Object> item=rows.get(0);
         item.put("records",recordList(roundId));item.put("submission",submission(roundId));
+        item.put("safetyAssessment",latestSafetyAssessment(roundId));
         return item;
     }
 
