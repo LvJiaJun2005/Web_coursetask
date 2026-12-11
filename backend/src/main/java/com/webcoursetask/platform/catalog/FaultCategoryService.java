@@ -56,14 +56,20 @@ public class FaultCategoryService {
         if (parentId == null) return 0;
         GlobalIdentity parent = global(parentId);
         if (parent.level()!=1 || !"ACTIVE".equals(parent.status())) throw new CatalogConflictException();
-        return parent.currentVersion();
+        return jdbc.queryForObject("""
+            SELECT id FROM app.fault_category_versions
+            WHERE category_id=? AND version=? AND status='ACTIVE'
+            """,Long.class,parentId,parent.currentVersion());
     }
 
     private long regionalParentVersion(long regionId,Long parentId) {
         if (parentId == null) return 0;
         RegionalIdentity parent = regional(regionId,parentId);
         if (parent.level()<1 || parent.level()>=3 || !"ACTIVE".equals(parent.status())) throw new CatalogConflictException();
-        return parent.currentVersion();
+        return jdbc.queryForObject("""
+            SELECT id FROM app.region_fault_category_versions
+            WHERE category_id=? AND region_id=? AND version=? AND status='ACTIVE'
+            """,Long.class,parentId,regionId,parent.currentVersion());
     }
 
     @Transactional
@@ -126,7 +132,7 @@ public class FaultCategoryService {
         String reason=CatalogAccess.required(body.reason(),1000);
         long next=current.currentVersion()+1;
         if(current.parentId()!=null && !"ACTIVE".equals(global(current.parentId()).status())) throw new CatalogConflictException();
-        Long parentVersion=current.parentId()==null?null:global(current.parentId()).currentVersion();
+        Long parentVersion=current.parentId()==null?null:globalParentVersion(current.parentId());
         jdbc.update("""
             INSERT INTO app.fault_category_versions(category_id,version,parent_category_version_id,name,
               severity_reference,status,reason,actor_id)
@@ -206,7 +212,7 @@ public class FaultCategoryService {
         String reason=CatalogAccess.required(body.reason(),1000);
         long next=current.currentVersion()+1;
         if(current.parentId()!=null && !"ACTIVE".equals(regional(regionId,current.parentId()).status())) throw new CatalogConflictException();
-        Long parentVersion=current.parentId()==null?null:regional(regionId,current.parentId()).currentVersion();
+        Long parentVersion=current.parentId()==null?null:regionalParentVersion(regionId,current.parentId());
         jdbc.update("""
             INSERT INTO app.region_fault_category_versions(category_id,region_id,version,parent_category_version_id,
               global_category_version_id,name,status,reason,actor_id)
