@@ -133,6 +133,16 @@ BEGIN
    RAISE EXCEPTION 'D2-4 attachment metadata privileges are not restricted to one-way publication';
  END IF;
 
+   BEGIN
+     INSERT INTO app.fault_report_attachments(report_id,uploader_user_id,storage_key,original_file_name,
+       media_type,byte_size,sha256,width,height,status,idempotency_key,request_digest)
+     VALUES(report_id,actor,gen_random_uuid(),'forged-available.png','image/png',64,repeat('f',64),1,1,
+       'AVAILABLE','d24-schema-forged-01',repeat('f',64));
+     RAISE EXCEPTION 'Runtime was allowed to insert an AVAILABLE attachment';
+   EXCEPTION WHEN insufficient_privilege THEN
+     NULL;
+   END;
+
    INSERT INTO app.fault_report_attachments(report_id,uploader_user_id,storage_key,original_file_name,
      media_type,byte_size,sha256,width,height,idempotency_key,request_digest)
    VALUES(report_id,actor,gen_random_uuid(),'schema-evidence.png','image/png',64,repeat('d',64),1,1,
