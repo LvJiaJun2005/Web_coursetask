@@ -40,7 +40,10 @@ SELECT to_regclass('app.technician_qualifications') IS NOT NULL
      AND tgname='fault_category_qualification_requirement_append_only')
  AND EXISTS(SELECT 1 FROM pg_trigger
    WHERE tgrelid='app.work_orders'::regclass
-     AND tgname='work_order_qualification_snapshot_guard');
+     AND tgname='work_order_qualification_snapshot_guard')
+ AND EXISTS(SELECT 1 FROM pg_trigger
+   WHERE tgrelid='app.work_order_assignments'::regclass
+     AND tgname='work_order_assignment_qualification_guard');
 SQL
 
 query <<'SQL' | grep -qx t
