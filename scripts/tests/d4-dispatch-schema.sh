@@ -62,6 +62,8 @@ SELECT to_regclass('app.user_notifications') IS NOT NULL
        WHERE p.role_code=r.role_code AND p.permission_code='NOTIFICATION_READ'))
  AND EXISTS(SELECT 1 FROM pg_indexes
    WHERE schemaname='app' AND indexname='ix_user_notifications_unread')
+ AND EXISTS(SELECT 1 FROM pg_indexes
+   WHERE schemaname='app' AND indexname='ix_work_order_assignments_expiry_scan')
  AND EXISTS(SELECT 1 FROM pg_trigger
    WHERE tgrelid='app.user_notifications'::regclass AND tgname='user_notification_insert_guard')
  AND EXISTS(SELECT 1 FROM pg_trigger
