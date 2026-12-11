@@ -174,7 +174,8 @@ public class WorkOrderService {
             SELECT l.id AS "linkId",l.report_id AS "reportId",r.report_no AS "reportNo",
               r.reporter_user_id AS "reporterUserId",u.display_name AS "reporterName",
               r.submitted_at AS "submittedAt",r.observed_at AS "observedAt",r.description,
-              s.status AS "reportStatus",l.link_type AS "linkType",l.status AS "linkStatus",
+              s.status AS "reportStatus",s.row_version AS "reportRowVersion",
+              l.link_type AS "linkType",l.status AS "linkStatus",
               l.link_reason AS "linkReason",l.linked_at AS "linkedAt",linked.display_name AS "linkedByName",
               l.revoked_at AS "revokedAt",l.revoke_reason AS "revokeReason"
             FROM app.work_order_report_links l
