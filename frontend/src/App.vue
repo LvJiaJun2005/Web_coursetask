@@ -29,6 +29,7 @@ async function signOut() {
       <RouterLink v-if="auth.session.roleCode === 'ACCEPTOR'" to="/acceptor/notifications">消息中心</RouterLink>
       <template v-if="auth.session.roleCode === 'TECHNICIAN'">
         <RouterLink to="/technician/assignments">我的派单</RouterLink>
+        <RouterLink to="/technician/repairs">维修执行</RouterLink>
         <RouterLink to="/technician/qualifications">技能与资质</RouterLink>
         <RouterLink to="/technician/notifications">消息中心</RouterLink>
       </template>
