@@ -58,11 +58,35 @@ public class WorkOrderService {
     public List<Map<String,Object>> duplicateCandidates(AppUserPrincipal actor, long reportId) {
         authorize(actor, "WORK_ORDER_READ_SCOPED");
         ReportState report = report(reportId, false);
-        if (!"UNDER_REVIEW".equals(report.status())) throw new CatalogAccess.CatalogConflictException();
+        if (!List.of("UNDER_REVIEW","LINKED_TO_WORK_ORDER").contains(report.status()))
+            throw new CatalogAccess.CatalogConflictException();
         requireRegion(actor, report.regionId(), "WORK_ORDER_READ_SCOPED");
         requireRegion(actor, report.regionId(), "FAULT_REPORT_READ");
         if (report.facilityId() == null) return List.of();
-        return candidateRows(report);
+        List<Map<String,Object>> candidates = candidateRows(report);
+        if ("LINKED_TO_WORK_ORDER".equals(report.status())) {
+            Long currentOrderId = jdbc.query("""
+                SELECT work_order_id FROM app.work_order_report_links
+                WHERE report_id=? AND status='ACTIVE'
+                """, rs -> rs.next() ? rs.getLong(1) : null, reportId);
+            if (currentOrderId != null) candidates = candidates.stream()
+                .filter(row -> ((Number)row.get("workOrderId")).longValue() != currentOrderId).toList();
+        }
+        return candidates;
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<Map<String,Object>> availableAcceptors(AppUserPrincipal actor, long regionId) {
+        authorize(actor, "WORK_ORDER_CREATE");
+        requireRegion(actor, regionId, "WORK_ORDER_CREATE");
+        return jdbc.queryForList("""
+            SELECT DISTINCT u.id,u.display_name AS "displayName"
+            FROM app.users u
+            JOIN app.user_region_memberships m ON m.user_id=u.id AND m.membership_type='SERVICE_AREA'
+            JOIN app.active_region_ancestry a ON a.region_id=? AND a.ancestor_id=m.region_id
+            WHERE u.role_code='ACCEPTOR' AND u.status='ACTIVE'
+            ORDER BY u.display_name,u.id
+            """, regionId);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
