@@ -85,19 +85,19 @@ request root POST "/api/admin/regions/$region_a1/fault-categories" 201 "$regiona
 request root GET "/api/admin/regions/$region_a1/fault-categories" 200
 check --argjson leaf "$regional_leaf" 'any(.data[];.id==$leaf and .level==3)'
 request root GET "/api/fault-categories?regionId=$region_a1" 200
-check 'length==1 or (.data|length)>=4'
+check '(.data|length)>=4'
 check '([.data[].level]|index(3))!=null and (all(.data[];has("reason")|not))'
 request root GET /api/report-options/regions 200
 check --argjson a1 "$region_a1" 'any(.data[];.id==$a1)'
 
+observed="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # Regional configuration prevents a client from silently falling back to the global taxonomy.
 global_fallback_a=$(jq -nc --argjson g "$global_root_version" --argjson r "$region_a1" --argjson fc "$facility_category" \
-  '{facilityId:null,regionId:$r,facilityCategoryId:$fc,globalCategoryVersionId:$g,regionCategoryVersionId:null,observedAt:"2026-12-11T03:00:00Z",locationText:"A1 test site",description:"Global fallback must be rejected when regional taxonomy exists"}')
+  '{facilityId:null,regionId:$r,facilityCategoryId:$fc,globalCategoryVersionId:$g,regionCategoryVersionId:null,observedAt:$observed,locationText:"A1 test site",description:"Global fallback must be rejected when regional taxonomy exists"}')
 login campus d2-public-CAMPUS_USER "$fixture_password"
 request campus POST /api/fault-reports 409 "$global_fallback_a" "" d23-fallback-denied
 
 # Report with no facility: region/type/location are explicit; reporter and status are server-derived.
-observed="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 report_body=$(jq -nc --argjson r "$region_a1" --argjson fc "$facility_category" --argjson rv "$regional_leaf_version" --arg observed "$observed" \
   '{facilityId:null,regionId:$r,facilityCategoryId:$fc,globalCategoryVersionId:null,regionCategoryVersionId:$rv,observedAt:$observed,locationText:"A1 north entrance",componentText:"Lamp post 12",description:"D2-3 integration report requiring facility verification"}')
 request campus POST /api/fault-reports 201 "$report_body" "" d23-report-create-001
@@ -152,6 +152,7 @@ request regional GET "/api/fault-reports?regionId=$region_a1" 200
 check '.data.total>=2'
 request regional GET "/api/fault-reports?regionId=$region_b1" 404
 request regional GET "/api/fault-reports/$global_report_id" 404
+request regional POST "/api/fault-reports/$global_report_id/reviews" 404 '{"decision":"REJECT","reason":"cross-region review must fail","publicRejectReason":"not allowed"}' 0 d23-cross-region-review
 request regional GET "/api/admin/regions/$region_a1/fault-categories" 200
 request regional GET /api/admin/fault-categories/global 403
 
