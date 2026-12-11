@@ -56,7 +56,7 @@ snapshot() {
 }
 [[ "$(query -c 'SELECT count(*) FROM app.fault_reports') " == "1 " ]]
 before="$(snapshot)"
-mvn -B -pl backend flyway:migrate
+mvn -B -pl backend flyway:migrate -Dflyway.target=8
 [[ "$(snapshot)" == "$before" ]]
 
 query <<'SQL' | grep -qx t
