@@ -137,7 +137,7 @@ D4-2 已新增 V11、V12 两个向前兼容迁移，并完成以下后端与前�
 **验证状态：**
 - V13/V14 迁移、服务、控制器、前端页面和测试脚本已提交到开发分支；重复的 V14 迁移文件已删除，当前 V10—V14 版本号唯一。
 - V14 已增加安全检查字典名称非空约束，并拒绝空的活动安全检查清单；保留的迁移支持记录关键项未通过（BLOCKED）并在整改后追加复检（CLEARED）。
-- D4-3 API、数据库、存量升级和真实浏览器测试尚未执行。最新 CI Run #365 的 backend、frontend、database-integration 三个 Job 均在 Runner 分配前失败，GitHub 返回 `runner_id=0`、空 Runner 名称和空 Steps；不能将其记为代码测试失败，也不能记为测试通过。
+- D4-3 API、数据库、存量升级和真实浏览器测试尚未执行。CI Run #370 的 backend、frontend、database-integration 三个 Job 均在 Runner 分配前失败；另建的最小 Runner Probe（仅 `ubuntu-latest` + `echo runner-assigned`，无 checkout、密钥或外部依赖）也在 Run #1 失败。两类 Job 均返回 `runner_id=0`、空 Runner 名称和空 Steps，说明阻塞不是 D4 构建/测试步骤导致；但现有证据仍不能区分私有仓库/账户 Actions 额度或权限限制与 GitHub 后端问题。GitHub Status 在检查时显示 Actions Operational，Dec 11 16:47 UTC 没有对应公开事故。需要进一步查看 Run Summary annotations、个人 Billing & licensing → Usage/Budgets、仓库 Actions 策略；若额度和策略正常，应向 GitHub Support 提交 Run #370 与 Probe Run #1。
 - D4-3 尚未进行人工验收；尤其需要验证图片净化、附件发布失败回滚、并发开始/提交、区域管理员下载权限和 V12→V14 存量升级。
 - 维修开始后的人员转交、延期审批与 D5 验收/返修闭环仍未实现；本期按 D4 已确认范围暂不提前实现转交和延期。
 
@@ -168,7 +168,7 @@ D4 至少覆盖 V1.5 的 T32—T41：
 - 强制派单 15 分钟超时只提醒，不自动接单；
 - 连续失败三次时有醒目的管理提醒；
 - 维修人员只能看到当前有效派发给自己的任务；
-- 到场确认可在定位不可用时手动完成；
+- 当前版本仅开放人工到场确认，必须上传本轮现场照片并填写说明；GPS 辅助验证尚未接入，后端拒绝无坐标采集与校验链路的 GPS 到场声明；
 - 维修时间轴只追加，附件权限与维修轮次绑定；
 - 维修结果提交后进入待验收，不能直接结单；
 - 人工验收未做时单独标记待办，不以 CI 通过代替人工验收。
