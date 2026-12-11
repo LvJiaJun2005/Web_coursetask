@@ -88,6 +88,23 @@ public class ApiExceptionHandler {
     public ResponseEntity<Map<String,Object>> workOrderBusinessRule() {
         return response(HttpStatus.UNPROCESSABLE_ENTITY,"BUSINESS_RULE_VIOLATION","The requested report or work order does not satisfy the linking rules.");
     }
+    @ExceptionHandler(com.webcoursetask.platform.workorders.DispatchService.DispatchNotFoundException.class)
+    public ResponseEntity<Map<String,Object>> dispatchNotFound() {
+        return response(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND","The requested dispatch assignment is unavailable.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.workorders.DispatchService.DispatchPreconditionException.class)
+    public ResponseEntity<Map<String,Object>> dispatchPrecondition() {
+        return response(HttpStatus.PRECONDITION_REQUIRED,"PRECONDITION_REQUIRED","If-Match is required.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.workorders.DispatchService.DispatchConflictException.class)
+    public ResponseEntity<Map<String,Object>> dispatchConflict() {
+        return response(HttpStatus.CONFLICT,"STATE_CONFLICT","The dispatch assignment or work-order version has changed. Reload and retry.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.workorders.DispatchService.DispatchBusinessRuleException.class)
+    public ResponseEntity<Map<String,Object>> dispatchBusinessRule(com.webcoursetask.platform.workorders.DispatchService.DispatchBusinessRuleException e) {
+        return response(HttpStatus.UNPROCESSABLE_ENTITY,"BUSINESS_RULE_VIOLATION",e.getMessage());
+    }
+
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String,Object>> invalidJson() {
         return response(HttpStatus.BAD_REQUEST,"VALIDATION_FAILED","Invalid request body.");
