@@ -62,6 +62,21 @@ public class RepairController {
             .body(Map.of("data",repairs.addRecord(actor,roundId,key,body)));
     }
 
+    @GetMapping("/repair-rounds/{roundId}/safety-checklist")
+    @PreAuthorize("hasAnyRole('TECHNICIAN','BUSINESS_ADMIN')")
+    public Object safetyChecklist(@AuthenticationPrincipal AppUserPrincipal actor,@PathVariable long roundId) {
+        return Map.of("data",repairs.safetyChecklist(actor,roundId));
+    }
+
+    @PostMapping("/repair-rounds/{roundId}/safety-assessments")
+    @PreAuthorize("hasRole('TECHNICIAN')")
+    public ResponseEntity<?> submitSafetyAssessment(@AuthenticationPrincipal AppUserPrincipal actor,
+        @PathVariable long roundId,@RequestHeader(value="Idempotency-Key",required=false) String key,
+        @RequestBody RepairService.SafetyAssessmentRequest body) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(Map.of("data",repairs.submitSafetyAssessment(actor,roundId,key,body)));
+    }
+
     @GetMapping("/repair-rounds/{roundId}/attachments")
     @PreAuthorize("hasAnyRole('TECHNICIAN','BUSINESS_ADMIN')")
     public Object listAttachments(@AuthenticationPrincipal AppUserPrincipal actor,@PathVariable long roundId) {
@@ -72,9 +87,10 @@ public class RepairController {
     @PostMapping(value="/repair-rounds/{roundId}/attachments",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasRole('TECHNICIAN')")
     public ResponseEntity<?> uploadAttachment(@AuthenticationPrincipal AppUserPrincipal actor,
-        @PathVariable long roundId,@RequestPart("file") MultipartFile file,
+        @PathVariable long roundId,@RequestParam("evidenceType") String evidenceType,
+        @RequestPart("file") MultipartFile file,
         @RequestHeader(value="Idempotency-Key",required=false) String key) {
-        long id=attachments.upload(actor,roundId,key,file);
+        long id=attachments.upload(actor,roundId,evidenceType,key,file);
         RepairAttachmentService.AttachmentView published=attachments.publish(actor,roundId,id);
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("data",published));
     }
