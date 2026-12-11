@@ -164,4 +164,4 @@ cd frontend
 npx playwright test tests/dispatch.integration.spec.ts
 cd ..
 
-printf 'D4-1 integration passed: %s HTTP checks plus database and browser assertions for ordinary/forced dispatch, refusal, idempotency, reassignment, expiry and ownership.\n' "$count"
+printf 'D4-1 integration passed: ordinary/forced dispatch, refusal, idempotency, reassignment, expiry, database ownership and real-browser workflows verified.\n'
