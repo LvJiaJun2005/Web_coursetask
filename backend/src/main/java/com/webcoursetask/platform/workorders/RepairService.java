@@ -404,7 +404,11 @@ public class RepairService {
             Boolean own=jdbc.query("""
                 SELECT EXISTS(SELECT 1 FROM app.work_order_repair_rounds
                  WHERE work_order_id=? AND technician_user_id=?)
-                """,rs->rs.next()&&rs.getBoolean(1),order.id(),actor.id());
+                 OR EXISTS(SELECT 1 FROM app.work_order_assignments a
+                   JOIN app.work_orders w ON w.id=a.work_order_id
+                   WHERE a.work_order_id=? AND a.assigned_to=? AND a.status='ACCEPTED'
+                     AND w.status='DISPATCHED' AND w.current_technician_user_id=?)
+                """,rs->rs.next()&&rs.getBoolean(1),order.id(),actor.id(),order.id(),actor.id(),actor.id());
             if(!Boolean.TRUE.equals(own))throw new RepairNotFoundException();
             return;
         }
