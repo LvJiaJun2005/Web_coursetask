@@ -91,6 +91,9 @@ public class DispatchExpiryScheduler {
         notifications.notifyAssignmentOutcome(item.workOrderId(),item.assignmentId(),item.dispatcherId(),
             item.regionId(),"ASSIGNMENT_EXPIRED","维修派单已超时",
             "工单 " + item.workOrderNo() + " 的派单确认已超时，工单已退回待派发。");
+        notifications.notifyUser(item.technicianId(),"ASSIGNMENT_EXPIRED","派单确认已超时",
+            "工单 " + item.workOrderNo() + " 的确认期限已过，本次派单已结束。",
+            "WORK_ORDER_ASSIGNMENT",item.assignmentId(),"assignment:"+item.assignmentId()+":expired:technician");
 
         if ("NORMAL".equals(item.assignmentMode())) {
             Long failures = jdbc.queryForObject("""
