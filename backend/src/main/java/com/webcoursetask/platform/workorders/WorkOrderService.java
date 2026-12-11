@@ -210,8 +210,8 @@ public class WorkOrderService {
             """, workOrderId, workOrderId));
         result.put("events", jdbc.queryForList("""
             SELECT e.id,e.event_code AS "eventCode",e.details,e.created_at AS "createdAt",
-              u.display_name AS "actorName"
-            FROM app.work_order_events e JOIN app.users u ON u.id=e.actor_id
+              COALESCE(u.display_name,'系统') AS "actorName"
+            FROM app.work_order_events e LEFT JOIN app.users u ON u.id=e.actor_id
             WHERE e.work_order_id=? ORDER BY e.created_at,e.id
             """, workOrderId));
         return result;
