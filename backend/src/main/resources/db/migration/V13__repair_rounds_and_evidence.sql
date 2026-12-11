@@ -2,13 +2,11 @@
 -- V1-V12 remain immutable. Runtime writes are narrowly granted and transition guards remain authoritative.
 
 INSERT INTO app.permissions(permission_code,description) VALUES
- ('TECHNICIAN_REPAIR_EXECUTE','Start and record repair work for the current accepted assignment'),
- ('WORK_ORDER_REPAIR_READ','Read repair rounds and evidence within the administrator regional scope')
+ ('TECHNICIAN_REPAIR_EXECUTE','Start and record repair work for the current accepted assignment')
 ON CONFLICT(permission_code) DO NOTHING;
 
 INSERT INTO app.role_permissions(role_code,permission_code)
-VALUES ('TECHNICIAN','TECHNICIAN_REPAIR_EXECUTE'),
-       ('BUSINESS_ADMIN','WORK_ORDER_REPAIR_READ')
+VALUES ('TECHNICIAN','TECHNICIAN_REPAIR_EXECUTE')
 ON CONFLICT DO NOTHING;
 
 ALTER TABLE app.work_order_events DROP CONSTRAINT ck_work_order_events_event_code;
