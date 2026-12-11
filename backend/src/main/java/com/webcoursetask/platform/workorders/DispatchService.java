@@ -256,7 +256,8 @@ public class DispatchService {
 
     @Transactional
     public Map<String, Object> respond(
-        AppUserPrincipal actor, long assignmentId, String idempotencyKey, AssignmentResponseRequest body
+        AppUserPrincipal actor, long expectedWorkOrderId, long assignmentId,
+        String idempotencyKey, AssignmentResponseRequest body
     ) {
         authorization.lockIdentityWrites();
         authorizeTechnician(actor);
@@ -280,6 +281,7 @@ public class DispatchService {
         }
 
         long workOrderId = assignmentWorkOrderId(assignmentId);
+        if (workOrderId != expectedWorkOrderId) throw new DispatchNotFoundException();
         DispatchOrder order = order(workOrderId, true);
         AssignmentRow assignment = assignment(assignmentId, true);
         if (assignment.assignedTo() != actor.id()
