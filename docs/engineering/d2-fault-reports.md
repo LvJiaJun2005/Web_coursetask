@@ -110,6 +110,8 @@ Vue /user/reports/new、/user/reports、/user/reports/:id、/admin/reports、/ad
 - 数据库保存 `original_global_category_version_id` 与 `original_region_category_version_id`，提交后不随分类目录更新而改写。
 - `fault_report_idempotency`、`fault_report_supplements` 与 `fault_report_reviews` 保存幂等摘要和追加式记录。
 
+全局分类管理要求全校范围的 `FAULT_CATEGORY_MANAGE` 授权；区域分类管理要求目标区域的同一权限。仅持有区域授权的业务管理员不能读取或修改全局分类。该边界由服务端授权查询执行，不以页面菜单或客户端传入的区域 ID 作为授权依据。
+
 ### 11.3 状态机与数据库防护
 
 报告状态迁移为：
