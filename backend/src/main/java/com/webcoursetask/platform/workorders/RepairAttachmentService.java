@@ -259,14 +259,6 @@ public class RepairAttachmentService {
             throw new IllegalArgumentException("Invalid repair evidence type.");
         return normalized;
     }
-    private boolean hasClearedSafetyAssessment(long roundId) {
-        return Boolean.TRUE.equals(jdbc.query("""
-            SELECT EXISTS(SELECT 1 FROM app.work_order_repair_safety_assessments s
-              WHERE s.repair_round_id=? AND s.assessment_status='CLEARED'
-                AND s.assessment_no=(SELECT max(latest.assessment_no)
-                  FROM app.work_order_repair_safety_assessments latest WHERE latest.repair_round_id=?))
-            """,rs->rs.next()&&rs.getBoolean(1),roundId,roundId));
-    }
     private String extension(String mediaType){return "image/jpeg".equals(mediaType)?".jpg":".png";}
     private String sha256(String value) {
         try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}
