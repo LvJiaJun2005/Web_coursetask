@@ -78,8 +78,19 @@ request technician POST "/api/work-orders/$order_id/repair-rounds/current/start"
 login other d4-technician-one "$fixture_password"
 request other GET "/api/work-orders/$order_id/repair-rounds" 404
 login technician d4-qualification-tech "$fixture_password"
-request technician POST "/api/repair-rounds/$round_id/records" 400   '{"recordType":"ARRIVAL_CONFIRMED","content":"现场到达","arrivalMethod":"MANUAL"}' "" d4-repair-arrival-invalid
+request technician POST "/api/repair-rounds/$round_id/records" 400   '{"recordType":"ARRIVAL_CONFIRMED","content":"现场到达","arrivalMethod":"MANUAL","arrivalExplanation":"已到场，但没有上传照片。"}' "" d4-repair-arrival-invalid
 check '.error.code=="VALIDATION_FAILED"'
+
+# A critical item cannot be skipped, and a non-critical N/A requires an explanation.
+invalid_safety='{"checks":[{"itemCode":"AREA_CONTROL","outcome":"NOT_APPLICABLE"},{"itemCode":"PPE_CONFIRMED","outcome":"PASS"},{"itemCode":"HAZARD_CONTROL","outcome":"PASS"},{"itemCode":"SPECIAL_PERMIT","outcome":"NOT_APPLICABLE","explanation":"No special work."}]}'
+request technician POST "/api/repair-rounds/$round_id/safety-assessments" 400 "$invalid_safety" "" d4-repair-safety-invalid-critical
+check '.error.code=="VALIDATION_FAILED"'
+missing_reason_safety='{"checks":[{"itemCode":"AREA_CONTROL","outcome":"PASS"},{"itemCode":"PPE_CONFIRMED","outcome":"PASS"},{"itemCode":"HAZARD_CONTROL","outcome":"PASS"},{"itemCode":"SPECIAL_PERMIT","outcome":"NOT_APPLICABLE"}]}'
+request technician POST "/api/repair-rounds/$round_id/safety-assessments" 400 "$missing_reason_safety" "" d4-repair-safety-missing-reason
+check '.error.code=="VALIDATION_FAILED"'
+valid_safety='{"checks":[{"itemCode":"AREA_CONTROL","outcome":"PASS"},{"itemCode":"PPE_CONFIRMED","outcome":"PASS"},{"itemCode":"HAZARD_CONTROL","outcome":"PASS"},{"itemCode":"SPECIAL_PERMIT","outcome":"NOT_APPLICABLE","explanation":"This routine repair does not involve special work requiring a permit."}]}'
+request technician POST "/api/repair-rounds/$round_id/safety-assessments" 201 "$valid_safety" "" d4-repair-safety-valid
+check '.data.assessmentStatus=="CLEARED"'
 
 # Append a normal note twice with the same key; a different payload under that key must conflict.
 note_body='{"recordType":"NOTE","content":"API integration: inspected the supply cable and confirmed the fault location."}'
@@ -108,7 +119,10 @@ cd ..
 [[ "$(sql "SELECT status FROM app.work_orders WHERE id=$order_id")" == "PENDING_ACCEPTANCE" ]]
 [[ "$(sql "SELECT status FROM app.work_order_repair_rounds WHERE id=$round_id")" == "SUBMITTED" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_repair_submissions WHERE repair_round_id=$round_id")" == "1" ]]
-[[ "$(sql "SELECT count(*) FROM app.work_order_repair_attachments WHERE repair_round_id=$round_id AND status='AVAILABLE'")" -ge 1 ]]
+[[ "$(sql "SELECT count(*) FROM app.work_order_repair_attachments WHERE repair_round_id=$round_id AND status='AVAILABLE'")" -ge 2 ]]
+[[ "$(sql "SELECT count(*) FROM app.work_order_repair_attachments WHERE repair_round_id=$round_id AND evidence_type='ARRIVAL' AND status='AVAILABLE'")" -ge 1 ]]
+[[ "$(sql "SELECT count(*) FROM app.work_order_repair_attachments WHERE repair_round_id=$round_id AND evidence_type='REPAIR_RESULT' AND status='AVAILABLE'")" -ge 1 ]]
+[[ "$(sql "SELECT assessment_status FROM app.work_order_repair_safety_assessments WHERE repair_round_id=$round_id ORDER BY assessment_no DESC LIMIT 1")" == "CLEARED" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_repair_records WHERE repair_round_id=$round_id AND record_type='ARRIVAL_CONFIRMED'")" == "1" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_repair_records WHERE repair_round_id=$round_id AND record_type='STARTED'")" == "1" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_events WHERE work_order_id=$order_id AND event_code='REPAIR_SUBMITTED'")" == "1" ]]
@@ -138,8 +152,15 @@ fi
 if sql "DELETE FROM app.work_order_repair_submissions WHERE id=$submission_id" >/dev/null 2>&1; then
   echo "FAIL: app_runtime unexpectedly deleted repair submissions." >&2; exit 1
 fi
+safety_id=$(sql "SELECT id FROM app.work_order_repair_safety_assessments WHERE repair_round_id=$round_id ORDER BY assessment_no DESC LIMIT 1")
+if sql "UPDATE app.work_order_repair_safety_assessments SET assessment_status='BLOCKED' WHERE id=$safety_id" >/dev/null 2>&1; then
+  echo "FAIL: app_runtime unexpectedly modified append-only safety assessments." >&2; exit 1
+fi
+if sql "DELETE FROM app.work_order_repair_safety_assessments WHERE id=$safety_id" >/dev/null 2>&1; then
+  echo "FAIL: app_runtime unexpectedly deleted safety assessments." >&2; exit 1
+fi
 if sql "UPDATE app.work_order_repair_rounds SET status='ACCEPTED',row_version=row_version+1 WHERE id=$round_id" >/dev/null 2>&1; then
   echo "FAIL: app_runtime unexpectedly performed a D5 acceptance transition." >&2; exit 1
 fi
 
-printf 'D4-3 repair integration passed: %s HTTP checks plus real-browser repair start, arrival, timeline, private evidence, result submission and append-only database assertions.\n' "$count"
+printf 'D4-3 repair integration passed: %s HTTP checks plus real-browser repair start, arrival photo, mandatory safety checklist, timeline, purpose-bound evidence, result submission and append-only database assertions.\n' "$count"
