@@ -45,5 +45,9 @@ class PrivateAttachmentStorageTest {
     @Test void rejectsStorageRootsInsideWebServedDirectories() {
         Path webRoot = Path.of("frontend", "public", "uploads").toAbsolutePath().normalize();
         assertThrows(IllegalStateException.class, () -> new PrivateAttachmentStorage(webRoot.toString()));
+        Path frontendDist = Path.of("frontend", "dist", "uploads").toAbsolutePath().normalize();
+        assertThrows(IllegalStateException.class, () -> new PrivateAttachmentStorage(frontendDist.toString()));
+        Path springStatic = Path.of("backend", "target", "classes", "static", "uploads").toAbsolutePath().normalize();
+        assertThrows(IllegalStateException.class, () -> new PrivateAttachmentStorage(springStatic.toString()));
     }
 }
