@@ -382,7 +382,7 @@ public class FaultReportService {
     private FacilitySnapshot publicFacility(long facilityId) {
         return jdbc.query("""
             SELECT f.id,f.region_id,f.category_id,f.location_text
-            FROM app.facilities f
+            FROM app.facilities f JOIN app.facility_categories fc ON fc.id=f.category_id AND fc.status='ACTIVE'
             WHERE f.id=? AND f.status='ACTIVE' AND f.public_visible
               AND EXISTS(SELECT 1 FROM app.active_region_ancestry a WHERE a.region_id=f.region_id)
             """, rs -> {
@@ -463,6 +463,7 @@ public class FaultReportService {
     private void verifyFacility(long facilityId, State report) {
         Boolean valid = jdbc.query("""
             SELECT EXISTS(SELECT 1 FROM app.facilities f
+              JOIN app.facility_categories fc ON fc.id=f.category_id AND fc.status='ACTIVE'
               WHERE f.id=? AND f.region_id=? AND f.category_id=? AND f.status='ACTIVE' AND f.public_visible
                 AND EXISTS(SELECT 1 FROM app.active_region_ancestry a WHERE a.region_id=f.region_id)
                 AND NOT EXISTS(SELECT 1 FROM app.regions child WHERE child.parent_id=f.region_id AND child.status='ACTIVE'))
