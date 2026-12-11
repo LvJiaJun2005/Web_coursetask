@@ -141,6 +141,8 @@ arrival_attachment_id=$(uid)
 arrival_body=$(jq -nc --argjson id "$arrival_attachment_id" '{recordType:"ARRIVAL_CONFIRMED",content:"API integration: technician arrived and inspected the site.",arrivalMethod:"MANUAL",arrivalExplanation:"现场照片已上传，已到达设施位置并完成外观核对。",arrivalEvidenceAttachmentId:$id}')
 request technician POST "/api/repair-rounds/$round_id/records" 201 "$arrival_body" "" d4-repair-arrival-valid
 check '.data.recordType=="ARRIVAL_CONFIRMED"'
+expect_migrator_rejection "Every active safety checklist item must be answered exactly once" \
+  "INSERT INTO app.work_order_repair_safety_assessments(work_order_id,repair_round_id,technician_user_id,assessment_no,checks,idempotency_key,request_digest) VALUES ($order_id,$round_id,$tech_id,1,'[]'::jsonb,'d4-repair-safety-empty-array',repeat('f',64))"
 
 # Every safety item is exposed, critical items cannot be skipped, and optional N/A needs a reason.
 request technician GET "/api/repair-rounds/$round_id/safety-checklist" 200
@@ -172,6 +174,9 @@ request technician POST "/api/repair-rounds/$round_id/submissions" 422   '{"diag
 check '.error.code=="BUSINESS_RULE_VIOLATION"'
 [[ "$(sql "SELECT status FROM app.work_orders WHERE id=$order_id")" == "IN_PROGRESS" ]]
 
+# Keep a pending evidence row to prove the database refuses publication after round completion.
+pending_attachment_id=$(sql_migrator "INSERT INTO app.work_order_repair_attachments(work_order_id,repair_round_id,uploader_user_id,evidence_type,storage_key,original_file_name,media_type,byte_size,sha256,width,height,status,idempotency_key,request_digest) VALUES ($order_id,$round_id,$tech_id,'REPAIR_RESULT',gen_random_uuid(),'pending-guard.png','image/png',1,repeat('d',64),1,1,'PENDING_STORAGE','d4-repair-pending-guard',repeat('e',64)) RETURNING id")
+
 # The UI now completes safety, timeline, safe image upload and result submission against the real backend.
 export D4_REPAIR_TECHNICIAN_USERNAME=d4-qualification-tech
 export D4_REPAIR_TECHNICIAN_PASSWORD="$fixture_password"
@@ -195,6 +200,9 @@ cd ..
 acceptance_user_id=$(sql "SELECT current_acceptance_user_id FROM app.work_orders WHERE id=$order_id")
 [[ "$(sql "SELECT count(*) FROM app.user_notifications WHERE recipient_user_id=$acceptance_user_id AND notification_code='REPAIR_SUBMITTED' AND resource_id=$order_id")" == "1" ]]
 [[ "$(sql "SELECT count(*) FROM app.user_notifications WHERE notification_code='REPAIR_SUBMITTED' AND resource_type='WORK_ORDER' AND resource_id=$order_id")" -ge 2 ]]
+# A pending object cannot be published after the repair round is submitted.
+expect_migrator_rejection "Repair evidence can only be published by the current technician in an active repair round" \
+  "UPDATE app.work_order_repair_attachments SET status='AVAILABLE' WHERE id=$pending_attachment_id"
 # The original technician may replay their own record receipt after submission, subject to round read authorization.
 request technician POST "/api/repair-rounds/$round_id/records" 201 "$note_body" "" d4-repair-note-001
 [[ "$(uid)" == "$note_id" ]]

@@ -60,8 +60,10 @@ BEGIN
    RAISE EXCEPTION 'Arrival must be confirmed before the safety assessment';
  END IF;
  SELECT count(*) INTO item_count FROM app.work_order_repair_safety_items WHERE active;
- IF item_count=0 OR NEW.checks IS NULL OR jsonb_typeof(NEW.checks)<>'array'
-    OR jsonb_array_length(NEW.checks)<>item_count THEN
+ IF item_count=0 OR NEW.checks IS NULL OR jsonb_typeof(NEW.checks)<>'array' THEN
+   RAISE EXCEPTION 'Every active safety checklist item must be answered exactly once';
+ END IF;
+ IF jsonb_array_length(NEW.checks)<>item_count THEN
    RAISE EXCEPTION 'Every active safety checklist item must be answered exactly once';
  END IF;
  SELECT count(DISTINCT submitted.value->>'itemCode') INTO distinct_count
@@ -172,6 +174,21 @@ DECLARE round_work_order BIGINT; round_technician BIGINT; round_status VARCHAR(2
         existing_count INTEGER; existing_bytes BIGINT; recent_count INTEGER;
 BEGIN
  IF NEW.status<>'PENDING_STORAGE' THEN RAISE EXCEPTION 'New repair evidence must begin in PENDING_STORAGE'; END IF;
+ SELECT work_order_id,technician_user_id,status
+ INTO round_work_order,round_technician,round_status
+ FROM app.work_order_repair_rounds WHERE id=NEW.repair_round_id FOR UPDATE;
+ IF round_work_order IS NULL OR round_work_order<>NEW.work_order_id
+    OR round_technician<>NEW.uploader_user_id OR round_status<>'IN_PROGRESS'
+    OR NOT EXISTS(SELECT 1 FROM app.work_orders
+      WHERE id=NEW.work_order_id AND status='IN_PROGRESS' AND current_technician_user_id=NEW.uploader_user_id)
+    OR NOT EXISTS(SELECT 1 FROM app.users
+      WHERE id=NEW.uploader_user_id AND role_code='TECHNICIAN' AND status='ACTIVE')
+    OR NOT EXISTS(SELECT 1 FROM app.user_region_memberships m
+      JOIN app.active_region_ancestry a ON a.ancestor_id=m.region_id
+      JOIN app.work_orders w ON w.id=NEW.work_order_id AND a.region_id=w.region_id_snapshot
+      WHERE m.user_id=NEW.uploader_user_id AND m.membership_type='SERVICE_AREA') THEN
+   RAISE EXCEPTION 'Repair evidence must belong to the current technician and active repair round';
+ END IF;
  IF NEW.evidence_type='REPAIR_RESULT' AND NOT EXISTS(
    SELECT 1 FROM app.work_order_repair_safety_assessments s
    WHERE s.repair_round_id=NEW.repair_round_id AND s.assessment_status='CLEARED'
@@ -179,15 +196,6 @@ BEGIN
        FROM app.work_order_repair_safety_assessments latest WHERE latest.repair_round_id=NEW.repair_round_id)
  ) THEN
    RAISE EXCEPTION 'A cleared safety assessment is required before uploading repair-result evidence';
- END IF;
- SELECT work_order_id,technician_user_id,status
- INTO round_work_order,round_technician,round_status
- FROM app.work_order_repair_rounds WHERE id=NEW.repair_round_id FOR UPDATE;
- IF round_work_order IS NULL OR round_work_order<>NEW.work_order_id
-    OR round_technician<>NEW.uploader_user_id OR round_status<>'IN_PROGRESS'
-    OR NOT EXISTS(SELECT 1 FROM app.work_orders
-      WHERE id=NEW.work_order_id AND status='IN_PROGRESS' AND current_technician_user_id=NEW.uploader_user_id) THEN
-   RAISE EXCEPTION 'Repair evidence must belong to the current technician and active repair round';
  END IF;
  SELECT count(*),COALESCE(sum(byte_size),0) INTO existing_count,existing_bytes
  FROM app.work_order_repair_attachments WHERE repair_round_id=NEW.repair_round_id;
@@ -203,6 +211,7 @@ END $repair_attachment_insert$;
 
 CREATE OR REPLACE FUNCTION app.protect_work_order_repair_attachment()
 RETURNS trigger LANGUAGE plpgsql AS $repair_attachment_update$
+DECLARE round_work_order BIGINT; round_technician BIGINT; round_status VARCHAR(24);
 BEGIN
  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Repair evidence is append-only'; END IF;
  IF NEW.id IS DISTINCT FROM OLD.id
@@ -222,6 +231,22 @@ BEGIN
     OR NEW.created_at IS DISTINCT FROM OLD.created_at
     OR OLD.status<>'PENDING_STORAGE' OR NEW.status<>'AVAILABLE' THEN
    RAISE EXCEPTION 'Only PENDING_STORAGE to AVAILABLE is permitted for repair evidence';
+ END IF;
+ -- Serialize publication with safety reassessment and round submission.
+ SELECT work_order_id,technician_user_id,status
+ INTO round_work_order,round_technician,round_status
+ FROM app.work_order_repair_rounds WHERE id=NEW.repair_round_id FOR UPDATE;
+ IF round_work_order IS NULL OR round_work_order<>NEW.work_order_id
+    OR round_technician<>NEW.uploader_user_id OR round_status<>'IN_PROGRESS'
+    OR NOT EXISTS(SELECT 1 FROM app.work_orders
+      WHERE id=NEW.work_order_id AND status='IN_PROGRESS' AND current_technician_user_id=NEW.uploader_user_id)
+    OR NOT EXISTS(SELECT 1 FROM app.users
+      WHERE id=NEW.uploader_user_id AND role_code='TECHNICIAN' AND status='ACTIVE')
+    OR NOT EXISTS(SELECT 1 FROM app.user_region_memberships m
+      JOIN app.active_region_ancestry a ON a.ancestor_id=m.region_id
+      JOIN app.work_orders w ON w.id=NEW.work_order_id AND a.region_id=w.region_id_snapshot
+      WHERE m.user_id=NEW.uploader_user_id AND m.membership_type='SERVICE_AREA') THEN
+   RAISE EXCEPTION 'Repair evidence can only be published by the current technician in an active repair round';
  END IF;
  IF NEW.evidence_type='REPAIR_RESULT' AND NOT EXISTS(
    SELECT 1 FROM app.work_order_repair_safety_assessments s
