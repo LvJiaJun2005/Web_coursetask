@@ -312,7 +312,7 @@ BEGIN
  IF NOT EXISTS(
    SELECT 1 FROM app.regions r
    JOIN app.active_region_ancestry a ON a.region_id=r.id
-   WHERE r.id=NEW.original_region_id AND r.parent_id IS NOT NULL
+   WHERE r.id=NEW.original_region_id
      AND NOT EXISTS(SELECT 1 FROM app.regions child WHERE child.parent_id=r.id AND child.status='ACTIVE')
  ) THEN
    RAISE EXCEPTION 'Report must target an active leaf region';
