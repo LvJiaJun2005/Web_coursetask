@@ -197,9 +197,13 @@ public class FaultCategoryService {
                 JOIN app.fault_category_versions gv ON gv.id=v.global_category_version_id
                 JOIN app.fault_categories gc ON gc.id=gv.category_id
                 WHERE c.region_id=? AND c.status='ACTIVE' AND v.status='ACTIVE'
+                  AND gv.status='ACTIVE' AND gc.status='ACTIVE'
                 ORDER BY c.level,c.id
                 """,regionId);
-            if (!regional.isEmpty()) return regional;
+            boolean configured=jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM app.region_fault_categories WHERE region_id=? AND status='ACTIVE')
+                """,Boolean.class,regionId);
+            if (configured) return regional;
         }
         return jdbc.queryForList("""
             SELECT c.id,c.code,c.level,c.parent_id AS "parentId",v.id AS "categoryVersionId",
