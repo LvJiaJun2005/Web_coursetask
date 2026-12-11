@@ -94,8 +94,9 @@ request root POST /api/work-orders 201 "$create_one" 1 d3-create-001
 order_one=$(uid)
 order_one_no=$(jq -er '.data.workOrderNo' "$work/response.json")
 original_facility_name=$(sql "SELECT name FROM app.facilities WHERE id=$facility_id")
+facility_no=$(sql "SELECT facility_no FROM app.facilities WHERE id=$facility_id")
 request root GET "/api/work-orders/$order_one" 200
-check --arg name "$original_facility_name" '.data.facilityName==$name and .data.facilityNo=="'$(sql "SELECT facility_no FROM app.facilities WHERE id=$facility_id")'"'
+check --arg name "$original_facility_name" --arg no "$facility_no" '.data.facilityName==$name and .data.facilityNo==$no'
 facility_version=$(sql "SELECT row_version FROM app.facilities WHERE id=$facility_id")
 facility_edit=$(jq -nc --argjson c "$facility_category" \
   '{name:"D3 historical snapshot renamed",categoryId:$c,locationText:"D3 updated location",installedOn:"2026-01-01",responsibleDepartment:"D3 CI updated",internalNote:null,publicVisible:true,reason:"Verify that existing work-order display snapshots remain immutable."}')
