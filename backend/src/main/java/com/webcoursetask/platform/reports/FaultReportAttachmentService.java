@@ -58,7 +58,6 @@ public class FaultReportAttachmentService {
 
     @Transactional
     public long upload(AppUserPrincipal actor, long reportId, String idempotencyKey, MultipartFile file) {
-        authorization.lockIdentityWrites();
         authorization.assertCurrentActor(actor);
         requireCampusUser(actor);
         String key = validKey(idempotencyKey);
@@ -70,6 +69,11 @@ public class FaultReportAttachmentService {
             sanitizer.sanitize(input, file.getOriginalFilename());
         String digest = sha256(reportId + "|" + image.sha256() + "|" + image.fileName());
 
+        // Re-check account authority under the shared identity lock after image decoding,
+        // so expensive image processing does not block unrelated authorization changes.
+        authorization.lockIdentityWrites();
+        authorization.assertCurrentActor(actor);
+        requireCampusUser(actor);
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", rs -> null,
             "fault-report-attachment:" + actor.id() + ":" + key);
         Existing previous = jdbc.query("""
