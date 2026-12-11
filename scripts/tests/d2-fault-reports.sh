@@ -24,6 +24,7 @@ request() {
   status=$(curl "${args[@]}" "$base$path")
   if [[ "$status" != "$expected" ]]; then
     printf 'FAIL %s %s %s: expected %s, received %s; response=%s\n' "$actor" "$method" "$path" "$expected" "$status" "$(cat "$work/response.json")" >&2
+    if [[ -f /tmp/backend.log ]]; then tail -n 180 /tmp/backend.log >&2; fi
     exit 1
   fi
   count=$((count+1))
