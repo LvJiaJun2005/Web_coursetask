@@ -54,6 +54,12 @@ public class QualificationController {
         return Map.of("data",qualifications.disableCatalog(actor,id,version,key,body.reason()));
     }
 
+    @GetMapping("/technicians/{technicianId}/service-regions")
+    @PreAuthorize("hasRole('TECHNICIAN')")
+    public Object serviceRegions(@AuthenticationPrincipal AppUserPrincipal actor,@PathVariable long technicianId) {
+        return Map.of("data",qualifications.serviceRegions(actor,technicianId));
+    }
+
     @GetMapping("/technicians/{technicianId}/qualifications")
     @PreAuthorize("hasRole('TECHNICIAN')")
     public Object myRecords(@AuthenticationPrincipal AppUserPrincipal actor,@PathVariable long technicianId) {
