@@ -48,7 +48,7 @@ test('real backend: administrator dispatches a work order and technician refuses
   const technicianPage=await technicianContext.newPage()
   await login(technicianPage,technicianUsername,technicianPassword)
   await expect(technicianPage).toHaveURL(/\/technician$/)
-  await technicianPage.getByRole('link',{name:'我的派单'}).click()
+  await technicianPage.getByRole('link',{name:'我的派单',exact:true}).click()
   await expect(technicianPage.getByRole('heading',{name:'我的派单'})).toBeVisible()
   await expect(technicianPage.getByText(workOrderNo,{exact:true})).toBeVisible()
   await technicianPage.getByLabel('拒绝原因（选择拒绝时必填）').fill('浏览器联调：当前值班条件不满足该故障处理要求。')
