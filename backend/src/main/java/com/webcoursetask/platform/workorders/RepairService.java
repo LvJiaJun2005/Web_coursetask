@@ -39,6 +39,42 @@ public class RepairService {
         int roundNo,String status,long rowVersion,Instant startedAt,Instant submittedAt) {}
 
     @Transactional(readOnly=true)
+    public List<Map<String,Object>> myRepairs(AppUserPrincipal actor) {
+        authorizeTechnician(actor);
+        return jdbc.query("""
+            SELECT w.id AS "workOrderId",w.work_order_no AS "workOrderNo",w.status AS "workOrderStatus",
+              w.row_version AS "workOrderRowVersion",w.priority,w.event_description AS "eventDescription",
+              w.facility_no_snapshot AS "facilityNo",w.facility_name_snapshot AS "facilityName",
+              w.region_name_snapshot AS "regionName",
+              r.id AS "repairRoundId",r.round_no AS "roundNo",r.status AS "roundStatus",
+              r.row_version AS "roundRowVersion",r.started_at AS "startedAt",r.submitted_at AS "submittedAt"
+            FROM app.work_orders w
+            JOIN app.work_order_repair_rounds r ON r.work_order_id=w.id
+            WHERE w.current_technician_user_id=?
+              AND w.status IN ('IN_PROGRESS','PENDING_ACCEPTANCE')
+              AND r.technician_user_id=? AND r.status IN ('IN_PROGRESS','SUBMITTED')
+              AND EXISTS(SELECT 1 FROM app.user_region_memberships m
+                JOIN app.active_region_ancestry a ON a.region_id=w.region_id_snapshot AND a.ancestor_id=m.region_id
+                WHERE m.user_id=? AND m.membership_type='SERVICE_AREA')
+            ORDER BY CASE w.priority WHEN 'URGENT' THEN 0 WHEN 'HIGH' THEN 1 ELSE 2 END,
+              r.started_at DESC,r.id DESC
+            """,(rs,row)->{
+                Map<String,Object> item=new LinkedHashMap<>();
+                item.put("workOrderId",rs.getLong("workOrderId"));item.put("workOrderNo",rs.getString("workOrderNo"));
+                item.put("workOrderStatus",rs.getString("workOrderStatus"));item.put("workOrderRowVersion",rs.getLong("workOrderRowVersion"));
+                item.put("priority",rs.getString("priority"));item.put("eventDescription",rs.getString("eventDescription"));
+                item.put("facilityNo",rs.getString("facilityNo"));item.put("facilityName",rs.getString("facilityName"));
+                item.put("regionName",rs.getString("regionName"));item.put("repairRoundId",rs.getLong("repairRoundId"));
+                item.put("roundNo",rs.getInt("roundNo"));item.put("roundStatus",rs.getString("roundStatus"));
+                item.put("roundRowVersion",rs.getLong("roundRowVersion"));
+                item.put("startedAt",rs.getTimestamp("startedAt").toInstant().toString());
+                Timestamp submitted=rs.getTimestamp("submittedAt");
+                item.put("submittedAt",submitted==null?null:submitted.toInstant().toString());
+                return item;
+            },actor.id(),actor.id(),actor.id());
+    }
+
+    @Transactional(readOnly=true)
     public Map<String,Object> listRounds(AppUserPrincipal actor,long workOrderId) {
         authorization.assertCurrentActor(actor);
         OrderState order=order(workOrderId,false);
