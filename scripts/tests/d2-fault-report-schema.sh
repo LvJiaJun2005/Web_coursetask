@@ -25,8 +25,18 @@ DECLARE
  regional_root_two_version BIGINT;
  report_id BIGINT;
 BEGIN
- SELECT id INTO STRICT actor FROM app.users WHERE username='ci-admin';
- SELECT id INTO STRICT campus FROM app.regions WHERE region_code='CAMPUS_ROOT';
+ SELECT id INTO actor FROM app.users WHERE username='ci-admin';
+ IF actor IS NULL THEN
+   INSERT INTO app.users(username,display_name,password_hash,role_code,status)
+   VALUES('d2-fault-schema-ci','D2-3 schema test actor','not-used-for-authentication','BUSINESS_ADMIN','ACTIVE')
+   RETURNING id INTO actor;
+ END IF;
+ SELECT id INTO campus FROM app.regions WHERE region_code='CAMPUS_ROOT';
+ IF campus IS NULL THEN
+   INSERT INTO app.regions(region_code,region_name,parent_id,status)
+   VALUES('CAMPUS_ROOT','D2-3 schema test campus',NULL,'ACTIVE')
+   RETURNING id INTO campus;
+ END IF;
 
  INSERT INTO app.fault_categories(code,level,parent_id) VALUES('D23_SCHEMA_ROOT',1,NULL) RETURNING id INTO global_root;
  INSERT INTO app.fault_category_versions(category_id,version,parent_category_version_id,name,status,reason,actor_id)
@@ -73,11 +83,11 @@ BEGIN
  RETURNING id INTO report_id;
  INSERT INTO app.fault_report_state(report_id,status) VALUES(report_id,'PENDING_REVIEW');
 
- IF NOT has_table_privilege('app_runtime','app.fault_reports','UPDATE')
-    OR NOT has_table_privilege('app_runtime','app.fault_reports','DELETE')
-    OR NOT has_table_privilege('app_runtime','app.fault_category_versions','UPDATE')
-    OR NOT has_table_privilege('app_runtime','app.region_fault_category_versions','DELETE')
-    OR NOT has_table_privilege('app_runtime','app.fault_report_reviews','UPDATE') THEN
+ IF has_table_privilege('app_runtime','app.fault_reports','UPDATE')
+    OR has_table_privilege('app_runtime','app.fault_reports','DELETE')
+    OR has_table_privilege('app_runtime','app.fault_category_versions','UPDATE')
+    OR has_table_privilege('app_runtime','app.region_fault_category_versions','DELETE')
+    OR has_table_privilege('app_runtime','app.fault_report_reviews','UPDATE') THEN
    RAISE EXCEPTION 'D2-3 append-only runtime privileges are not enforced';
  END IF;
 
