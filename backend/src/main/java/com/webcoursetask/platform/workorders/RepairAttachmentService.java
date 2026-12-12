@@ -62,6 +62,11 @@ public class RepairAttachmentService {
         authorization.assertCurrentActor(actor);requireTechnician(actor);
         String purpose=upper(evidenceType);
         String key=validKey(idempotencyKey);
+        // Reject non-owners and inactive rounds before spending CPU on image decoding.
+        // This is only a preflight: ownership and workflow state are checked again under row locks below.
+        assertCurrentTechnicianRound(actor,roundId,false);
+        if("REPAIR_RESULT".equals(purpose)&&!hasClearedSafetyAssessment(roundId))
+            throw new RepairBusinessRuleException("A cleared safety assessment is required before uploading repair-result evidence.");
         if(file==null||file.isEmpty()||file.getSize()>FaultReportImageSanitizer.MAX_INPUT_BYTES)
             throw new FaultReportImageSanitizer.AttachmentRejectedException("图片为空或超过 10 MiB。");
         byte[] input=readBounded(file);
@@ -70,13 +75,9 @@ public class RepairAttachmentService {
         authorization.lockIdentityWrites();authorization.assertCurrentActor(actor);requireTechnician(actor);
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",rs->null,
             "repair-attachment:"+actor.id()+":"+key);
-        // Revalidate current ownership and workflow state before idempotent replay:
-        // an old uploader must not use a completed/reassigned round to retrieve a prior receipt.
-        RoundOwner owner=roundOwner(roundId,true);
-        if(owner.technicianId()!=actor.id()||owner.currentTechnicianId()!=actor.id()
-            ||!"IN_PROGRESS".equals(owner.roundStatus())||!"IN_PROGRESS".equals(owner.workOrderStatus()))
-            throw new RepairAttachmentNotFoundException();
-        if(!coversRegion(actor.id(),owner.regionId()))throw new RegionAuthorizationService.RegionScopeDeniedException();
+        // Revalidate current ownership and workflow state under locks before idempotent replay.
+        // An old uploader must not use a completed/reassigned round to retrieve a prior receipt.
+        RoundOwner owner=assertCurrentTechnicianRound(actor,roundId,true);
         if("REPAIR_RESULT".equals(purpose)&&!hasClearedSafetyAssessment(roundId))
             throw new RepairBusinessRuleException("A cleared safety assessment is required before uploading repair-result evidence.");
         Existing previous=jdbc.query("""
@@ -178,6 +179,16 @@ public class RepairAttachmentService {
         if(actor.roleCode()!=RoleCode.BUSINESS_ADMIN
             ||!authorization.canAccessRegion(actor.id(),owner.regionId(),"WORK_ORDER_READ_SCOPED"))
             throw new RegionAuthorizationService.RegionScopeDeniedException();
+    }
+
+    private RoundOwner assertCurrentTechnicianRound(AppUserPrincipal actor,long roundId,boolean lock) {
+        RoundOwner owner=roundOwner(roundId,lock);
+        if(owner.technicianId()!=actor.id()||owner.currentTechnicianId()!=actor.id()
+            ||!"IN_PROGRESS".equals(owner.roundStatus())||!"IN_PROGRESS".equals(owner.workOrderStatus()))
+            throw new RepairAttachmentNotFoundException();
+        if(!coversRegion(actor.id(),owner.regionId()))
+            throw new RegionAuthorizationService.RegionScopeDeniedException();
+        return owner;
     }
 
     private RoundOwner roundOwner(long roundId,boolean lock) {

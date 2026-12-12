@@ -150,9 +150,12 @@ jq -e '.data.roundNo==1 and .data.status=="IN_PROGRESS" and any(.data.records[];
 request technician POST "/api/work-orders/$order_id/repair-rounds/current/start" 201 "" "$start_version" d4-repair-start-race-001
 [[ "$(jq -er '.data.id' "$work/response.json")" == "$round_id" ]]
 
-# An unrelated technician cannot inspect this round; malformed manual arrival is rejected.
+# An unrelated technician cannot inspect or upload to this round. A malformed image
+# must be rejected by the ownership check before the image sanitizer is invoked.
 login other d4-technician-one "$fixture_password"
 request other GET "/api/work-orders/$order_id/repair-rounds" 404
+printf 'not-a-real-image' > "$work/unauthorized-upload.png"
+upload_attachment other "$round_id" "$work/unauthorized-upload.png" ARRIVAL 404 d4-repair-upload-unauthorized-001
 login technician d4-qualification-tech "$fixture_password"
 request technician POST "/api/repair-rounds/$round_id/records" 400   '{"recordType":"ARRIVAL_CONFIRMED","content":"现场到达","arrivalMethod":"MANUAL","arrivalExplanation":"已到场，但没有上传照片。"}' "" d4-repair-arrival-invalid
 check '.error.code=="VALIDATION_FAILED"'
