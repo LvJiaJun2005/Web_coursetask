@@ -63,6 +63,7 @@ jobs:
       COMPOSE_PROJECT_NAME: web-coursetask-ci-${{ github.run_id }}-${{ github.run_attempt }}
       POSTGRES_CONTAINER_NAME: web-coursetask-ci-${{ github.run_id }}-${{ github.run_attempt }}-db
       POSTGRES_PORT: 55432
+      BACKEND_PORT: 18082
     steps:
       - name: Configure Git object format
         run: git config --global init.defaultObjectFormat sha256
@@ -173,12 +174,13 @@ jobs:
           set +a
           export DB_USERNAME=app_runtime
           export DB_PASSWORD
+          export SERVER_PORT="$BACKEND_PORT"
           mvn -B -pl backend spring-boot:run >/tmp/backend.log 2>&1 &
           BACKEND_PID=$!
           trap 'kill "$BACKEND_PID" 2>/dev/null || true' EXIT
           READY=0
           for attempt in {1..40}; do
-            if curl -fsS http://localhost:8080/api/health >/tmp/health.json; then
+            if curl -fsS --connect-timeout 2 --max-time 5 http://localhost:${BACKEND_PORT}/api/health >/tmp/health.json; then
               READY=1
               break
             fi
@@ -189,7 +191,7 @@ jobs:
           grep -q '"currentSchema":"app"' /tmp/health.json
 
           curl -fsS -c /tmp/cookies.txt -b /tmp/cookies.txt \
-            http://localhost:8080/api/auth/csrf >/tmp/csrf.json
+            http://localhost:${BACKEND_PORT}/api/auth/csrf >/tmp/csrf.json
           CSRF_TOKEN="$(awk '$6=="XSRF-TOKEN" {print $7}' /tmp/cookies.txt | tail -n1)"
           test -n "$CSRF_TOKEN"
 
@@ -197,13 +199,13 @@ jobs:
             -c /tmp/cookies.txt -b /tmp/cookies.txt -w '%{http_code}' \
             -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
             -d '{"username":"ci-admin","password":"BootstrapAdmin-2026-Strong!"}' \
-            http://localhost:8080/api/auth/login)"
+            http://localhost:${BACKEND_PORT}/api/auth/login)"
           test "$LOGIN_STATUS" = "200"
           grep -q '"roleCode":"BUSINESS_ADMIN"' /tmp/login.json
           grep -qi '^Set-Cookie: JSESSIONID=' /tmp/login.headers
 
           curl -fsS -c /tmp/cookies.txt -b /tmp/cookies.txt \
-            http://localhost:8080/api/auth/session >/tmp/session.json
+            http://localhost:${BACKEND_PORT}/api/auth/session >/tmp/session.json
           grep -q '"authenticated":true' /tmp/session.json
           grep -q '"roleCode":"BUSINESS_ADMIN"' /tmp/session.json
 
@@ -230,73 +232,73 @@ jobs:
             -c /tmp/cookies.txt -b /tmp/cookies.txt \
             -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
             -d "{\"businessAdminUserId\":$DELEGATE_ID,\"regionId\":$REGION_ID,\"validFrom\":\"$VALID_FROM\",\"permissionCodes\":[\"REGION_GRANT_READ\",\"REGION_GRANT_CREATE\",\"REGION_GRANT_REVOKE\"],\"reason\":\"CI delegated scope test\"}" \
-            http://localhost:8080/api/admin/region-grants)"
+            http://localhost:${BACKEND_PORT}/api/admin/region-grants)"
           test "$GRANT_STATUS" = "201"
           GRANT_ID="$(jq -r '.data.id' /tmp/grant.json)"
 
           curl -fsS -c /tmp/delegate-cookies.txt -b /tmp/delegate-cookies.txt \
-            http://localhost:8080/api/auth/csrf >/tmp/delegate-csrf.json
+            http://localhost:${BACKEND_PORT}/api/auth/csrf >/tmp/delegate-csrf.json
           DELEGATE_CSRF="$(awk '$6=="XSRF-TOKEN" {print $7}' /tmp/delegate-cookies.txt | tail -n1)"
           DELEGATE_LOGIN="$(curl -sS -o /tmp/delegate-login.json -w '%{http_code}' \
             -c /tmp/delegate-cookies.txt -b /tmp/delegate-cookies.txt \
             -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $DELEGATE_CSRF" \
             -d '{"username":"ci-delegate","password":"BootstrapAdmin-2026-Strong!"}' \
-            http://localhost:8080/api/auth/login)"
+            http://localhost:${BACKEND_PORT}/api/auth/login)"
           test "$DELEGATE_LOGIN" = "200"
 
           OUT_OF_SCOPE_STATUS="$(curl -sS -o /tmp/out-of-scope.json -w '%{http_code}' \
             -c /tmp/delegate-cookies.txt -b /tmp/delegate-cookies.txt \
             -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $DELEGATE_CSRF" \
             -d "{\"businessAdminUserId\":$OUTSIDER_ID,\"regionId\":1,\"validFrom\":\"$VALID_FROM\",\"reason\":\"must not delegate parent region\"}" \
-            http://localhost:8080/api/admin/region-grants)"
+            http://localhost:${BACKEND_PORT}/api/admin/region-grants)"
           test "$OUT_OF_SCOPE_STATUS" = "404"
 
           REVOKE_STATUS="$(curl -sS -o /tmp/revoked-grant.json -w '%{http_code}' \
             -c /tmp/cookies.txt -b /tmp/cookies.txt -X POST \
             -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
             -d '{"reason":"CI immediate revocation test"}' \
-            "http://localhost:8080/api/admin/region-grants/$GRANT_ID/revocations")"
+            "http://localhost:${BACKEND_PORT}/api/admin/region-grants/$GRANT_ID/revocations")"
           test "$REVOKE_STATUS" = "200"
 
           AFTER_REVOKE_STATUS="$(curl -sS -o /tmp/after-revoke.json -w '%{http_code}' \
             -c /tmp/delegate-cookies.txt -b /tmp/delegate-cookies.txt \
             -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $DELEGATE_CSRF" \
             -d "{\"businessAdminUserId\":$OUTSIDER_ID,\"regionId\":$REGION_ID,\"validFrom\":\"$VALID_FROM\",\"reason\":\"revoked scope must not be reused\"}" \
-            http://localhost:8080/api/admin/region-grants)"
+            http://localhost:${BACKEND_PORT}/api/admin/region-grants)"
           test "$AFTER_REVOKE_STATUS" = "403"
 
           curl -fsS -c /tmp/tech-cookies.txt -b /tmp/tech-cookies.txt \
-            http://localhost:8080/api/auth/csrf >/tmp/tech-csrf.json
+            http://localhost:${BACKEND_PORT}/api/auth/csrf >/tmp/tech-csrf.json
           TECH_CSRF="$(awk '$6=="XSRF-TOKEN" {print $7}' /tmp/tech-cookies.txt | tail -n1)"
           TECH_LOGIN="$(curl -sS -o /tmp/tech-login.json -w '%{http_code}' \
             -c /tmp/tech-cookies.txt -b /tmp/tech-cookies.txt \
             -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $TECH_CSRF" \
             -d '{"username":"ci-technician","password":"BootstrapAdmin-2026-Strong!"}' \
-            http://localhost:8080/api/auth/login)"
+            http://localhost:${BACKEND_PORT}/api/auth/login)"
           test "$TECH_LOGIN" = "200"
           TECH_ACCESS="$(curl -sS -o /tmp/tech-denied.json -w '%{http_code}' \
             -c /tmp/tech-cookies.txt -b /tmp/tech-cookies.txt \
-            http://localhost:8080/api/admin/region-grants)"
+            http://localhost:${BACKEND_PORT}/api/admin/region-grants)"
           test "$TECH_ACCESS" = "403"
 
           USER_CREATE_STATUS="$(curl -sS -o /tmp/created-user.json -w '%{http_code}' \
             -c /tmp/cookies.txt -b /tmp/cookies.txt \
             -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
             -d "{\"username\":\"ci-managed-tech\",\"displayName\":\"CI Managed Technician\",\"password\":\"ManagedUser-2026-Strong!\",\"roleCode\":\"TECHNICIAN\",\"regionIds\":[$REGION_ID]}" \
-            http://localhost:8080/api/users)"
+            http://localhost:${BACKEND_PORT}/api/users)"
           test "$USER_CREATE_STATUS" = "201"
           MANAGED_USER_ID="$(jq -r '.data.id' /tmp/created-user.json)"
           grep -q '"roleCode":"TECHNICIAN"' /tmp/created-user.json
 
           curl -fsS -c /tmp/cookies.txt -b /tmp/cookies.txt \
-            "http://localhost:8080/api/users?regionId=$REGION_ID" >/tmp/user-list.json
+            "http://localhost:${BACKEND_PORT}/api/users?regionId=$REGION_ID" >/tmp/user-list.json
           grep -q 'ci-managed-tech' /tmp/user-list.json
 
           PATCH_STATUS="$(curl -sS -o /tmp/user-updated.json -D /tmp/user-update.headers -w '%{http_code}' \
             -c /tmp/cookies.txt -b /tmp/cookies.txt -X PATCH \
             -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" -H 'If-Match: "0"' \
             -d '{"displayName":"CI Technician Updated"}' \
-            "http://localhost:8080/api/users/$MANAGED_USER_ID")"
+            "http://localhost:${BACKEND_PORT}/api/users/$MANAGED_USER_ID")"
           test "$PATCH_STATUS" = "200"
           grep -qi '^ETag: "1"' /tmp/user-update.headers
 
@@ -304,48 +306,48 @@ jobs:
             -c /tmp/cookies.txt -b /tmp/cookies.txt -X PATCH \
             -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" -H 'If-Match: "0"' \
             -d '{"displayName":"stale write"}' \
-            "http://localhost:8080/api/users/$MANAGED_USER_ID")"
+            "http://localhost:${BACKEND_PORT}/api/users/$MANAGED_USER_ID")"
           test "$VERSION_CONFLICT_STATUS" = "409"
 
           curl -fsS -c /tmp/managed-cookies.txt -b /tmp/managed-cookies.txt \
-            http://localhost:8080/api/auth/csrf >/tmp/managed-csrf.json
+            http://localhost:${BACKEND_PORT}/api/auth/csrf >/tmp/managed-csrf.json
           MANAGED_CSRF="$(awk '$6=="XSRF-TOKEN" {print $7}' /tmp/managed-cookies.txt | tail -n1)"
           MANAGED_LOGIN="$(curl -sS -o /tmp/managed-login.json -w '%{http_code}' \
             -c /tmp/managed-cookies.txt -b /tmp/managed-cookies.txt \
             -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $MANAGED_CSRF" \
             -d '{"username":"ci-managed-tech","password":"ManagedUser-2026-Strong!"}' \
-            http://localhost:8080/api/auth/login)"
+            http://localhost:${BACKEND_PORT}/api/auth/login)"
           test "$MANAGED_LOGIN" = "200"
 
           ROLE_CHANGE_STATUS="$(curl -sS -o /tmp/role-change.json -w '%{http_code}' \
             -c /tmp/cookies.txt -b /tmp/cookies.txt \
             -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
             -d "{\"newRoleCode\":\"ACCEPTOR\",\"reason\":\"CI single-role replacement test\",\"confirmed\":true,\"regionIds\":[$REGION_ID]}" \
-            "http://localhost:8080/api/users/$MANAGED_USER_ID/role-changes")"
+            "http://localhost:${BACKEND_PORT}/api/users/$MANAGED_USER_ID/role-changes")"
           test "$ROLE_CHANGE_STATUS" = "200"
           grep -q '"roleCode":"ACCEPTOR"' /tmp/role-change.json
 
           curl -fsS -c /tmp/managed-cookies.txt -b /tmp/managed-cookies.txt \
-            http://localhost:8080/api/auth/session >/tmp/managed-session-revoked.json
+            http://localhost:${BACKEND_PORT}/api/auth/session >/tmp/managed-session-revoked.json
           grep -q '"authenticated":false' /tmp/managed-session-revoked.json
 
           STATUS_CHANGE="$(curl -sS -o /tmp/user-disabled.json -w '%{http_code}' \
             -c /tmp/cookies.txt -b /tmp/cookies.txt \
             -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
             -d '{"status":"DISABLED","reason":"CI account disable test","confirmed":true}' \
-            "http://localhost:8080/api/users/$MANAGED_USER_ID/status-changes")"
+            "http://localhost:${BACKEND_PORT}/api/users/$MANAGED_USER_ID/status-changes")"
           test "$STATUS_CHANGE" = "200"
           grep -q '"status":"DISABLED"' /tmp/user-disabled.json
 
           LOGOUT_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' \
             -c /tmp/cookies.txt -b /tmp/cookies.txt -X POST \
-            -H "X-XSRF-TOKEN: $CSRF_TOKEN" http://localhost:8080/api/auth/logout)"
+            -H "X-XSRF-TOKEN: $CSRF_TOKEN" http://localhost:${BACKEND_PORT}/api/auth/logout)"
           test "$LOGOUT_STATUS" = "204"
           curl -fsS -c /tmp/cookies.txt -b /tmp/cookies.txt \
-            http://localhost:8080/api/auth/session >/tmp/session-after-logout.json
+            http://localhost:${BACKEND_PORT}/api/auth/session >/tmp/session-after-logout.json
           grep -q '"authenticated":false' /tmp/session-after-logout.json
 
-          STATUS="$(curl -sS -o /tmp/unauth.json -w '%{http_code}' http://localhost:8080/api/private)"
+          STATUS="$(curl -sS -o /tmp/unauth.json -w '%{http_code}' http://localhost:${BACKEND_PORT}/api/private)"
           test "$STATUS" = "401"
           echo "Health, bootstrap, BCrypt login, server session, logout and anonymous session verified."
           # The legacy user browser test assumes its new account is on page one.
