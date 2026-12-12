@@ -11,6 +11,8 @@ jobs:
   backend:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, web-coursetask-ci]
+    env:
+      GIT_DEFAULT_HASH: sha256
     steps:
       - name: Configure Git object format
         run: git config --global init.defaultObjectFormat sha256
@@ -24,6 +26,8 @@ jobs:
   frontend:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, web-coursetask-ci]
+    env:
+      GIT_DEFAULT_HASH: sha256
     steps:
       - name: Configure Git object format
         run: git config --global init.defaultObjectFormat sha256
@@ -55,6 +59,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, web-coursetask-ci]
     env:
+      GIT_DEFAULT_HASH: sha256
       COMPOSE_PROJECT_NAME: web-coursetask-ci-${{ github.run_id }}-${{ github.run_attempt }}
       POSTGRES_CONTAINER_NAME: web-coursetask-ci-${{ github.run_id }}-${{ github.run_attempt }}-db
     steps:
