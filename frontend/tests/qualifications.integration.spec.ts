@@ -26,7 +26,7 @@ test('real backend: qualification creation, technician submission, admin review 
   const adminContext=await browser.newContext()
   const adminPage=await adminContext.newPage()
   await login(adminPage,adminUsername,adminPassword)
-  await expect(adminPage).toHaveURL(/\\/admin$/)
+  await expect(adminPage).toHaveURL(/\/admin$/)
   await adminPage.goto('/admin/technician-qualifications')
   await expect(adminPage.getByRole('heading',{name:'维修技能与资质管理'})).toBeVisible()
 
@@ -44,7 +44,7 @@ test('real backend: qualification creation, technician submission, admin review 
   const technicianContext=await browser.newContext()
   const technicianPage=await technicianContext.newPage()
   await login(technicianPage,technicianUsername,technicianPassword)
-  await expect(technicianPage).toHaveURL(/\\/technician$/)
+  await expect(technicianPage).toHaveURL(/\/technician$/)
   await technicianPage.goto('/technician/qualifications')
   await expect(technicianPage.getByRole('heading',{name:'我的技能与资质'})).toBeVisible()
   const qualificationOption=technicianPage.getByLabel('资质项目').locator('option').filter({hasText:code})

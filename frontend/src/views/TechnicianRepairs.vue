@@ -115,7 +115,7 @@ async function confirmArrival(){
   if(hasArrival.value){error.value='本轮已经完成到场确认。';return}
   if(!arrivalExplanation.value.trim()){error.value='请填写现场说明。';return}
   if(!arrivalAttachments.value.length){error.value='手动到场确认必须先上传至少一张现场照片。';return}
-  const body={
+  const body:Parameters<typeof repairs.addRecord>[1]={
     recordType:'ARRIVAL_CONFIRMED',content:arrivalExplanation.value.trim(),
     arrivalMethod:'MANUAL',arrivalExplanation:arrivalExplanation.value.trim(),
     arrivalEvidenceAttachmentId:arrivalAttachments.value[0].id

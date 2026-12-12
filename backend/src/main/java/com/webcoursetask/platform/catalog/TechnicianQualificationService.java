@@ -372,7 +372,7 @@ public class TechnicianQualificationService {
             if(!Boolean.TRUE.equals(jdbc.query("""
                 SELECT EXISTS(SELECT 1 FROM app.technician_qualifications
                   WHERE id=? AND status='ACTIVE')
-                """,rs->rs.next()&&rs.getBoolean(1),item.qualificationId()))
+                """,rs->rs.next()&&rs.getBoolean(1),item.qualificationId())))
                 throw new CatalogNotFoundException();
         }
         if(current!=null){
