@@ -24,6 +24,9 @@ const notice=ref('')
 
 const canRequestTermination=computed(()=>!!detail.value
   &&['PENDING_DISPATCH','DISPATCHED','PENDING_ACCEPTANCE','REWORKING'].includes(detail.value.status))
+const canChangeAssignee=computed(()=>!!detail.value
+  &&!['CLOSED','CANCELLED','TERMINATED'].includes(detail.value.status)
+  &&assignments.value.some(item=>['ACTIVE','INACTIVE'].includes(item.status)))
 const statusNames:Record<string,string>={
   PENDING_DISPATCH:'待派单',DISPATCHED:'已派单',IN_PROGRESS:'维修中',
   PENDING_ACCEPTANCE:'待验收',REWORKING:'返修中',CLOSED:'已关闭',
@@ -161,7 +164,7 @@ onMounted(()=>loadOrders())
 
         <section class="editor">
           <h3>验收人员变更</h3>
-          <p class="muted">更换验收人员不会修改 D3 的原始 current_acceptance_user_id；当前责任以 D5 指派历史中的 ACTIVE 记录为准。</p>
+          <p class="muted">更换验收人员不会修改 D3 的原始 current_acceptance_user_id；当前责任以 D5 指派历史中的 ACTIVE 指针为准。</p>
           <div v-if="assignments.length" class="history-list">
             <div v-for="item in assignments" :key="item.id" class="history-row">
               <strong>{{item.acceptorName}}</strong><span>第 {{item.assignmentNo}} 次指派 · {{item.status}}</span>
@@ -175,7 +178,7 @@ onMounted(()=>loadOrders())
               </select>
             </label>
             <label>变更原因<textarea v-model="assignmentReason" maxlength="1000" required /></label>
-            <button :disabled="saving||!eligible.length||!assignmentReason.trim()">保存验收人员变更</button>
+            <button :disabled="saving||!canChangeAssignee||!eligible.length||!assignmentReason.trim()">保存验收人员变更</button>
           </form>
           <p v-if="!eligible.length" class="muted">当前区域没有符合条件的验收人员；已参与该工单维修的人员会自动排除。</p>
         </section>
@@ -207,7 +210,7 @@ onMounted(()=>loadOrders())
             </div>
             <p>{{item.reason}}</p><small>证据说明：{{item.evidenceDescription}}</small>
             <p v-if="item.decisionReason" class="muted">审批意见：{{item.decisionReason}}</p>
-            <div v-if="item.status==='PENDING'&&item.requestedBy!==auth.session.userId" class="decision-form">
+            <div v-if="item.status==='PENDING'&&Number(item.requestedBy)!==Number(auth.session.userId)" class="decision-form">
               <label>审批意见<textarea v-model="decisionReason" maxlength="1000" placeholder="填写批准或拒绝理由" /></label>
               <div class="actions">
                 <button :disabled="saving||!decisionReason.trim()" @click="decideTermination(item,'APPROVE')">批准终止</button>
