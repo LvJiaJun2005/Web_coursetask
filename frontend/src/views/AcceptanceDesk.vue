@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { acceptance, repairs } from '../api'
 import type { AcceptanceCheckAnswer, AcceptanceDetail, AcceptancePendingItem, RepairAttachment, RepairRound } from '../api'
 
@@ -16,6 +16,8 @@ const loading=ref(false)
 const submitting=ref(false)
 const error=ref('')
 const notice=ref('')
+const previewUrl=ref('')
+const previewFileName=ref('')
 
 const selectedRound=computed(()=>detail.value?.latestRound
   ?rounds.value.find(round=>round.id===detail.value?.latestRound?.id)||null:null)
@@ -80,14 +82,18 @@ function setCheckNote(item:AcceptanceCheckAnswer,value:string) {
   if(current)current.note=value
 }
 
+function closePreview() {
+  if(previewUrl.value)URL.revokeObjectURL(previewUrl.value)
+  previewUrl.value=''
+  previewFileName.value=''
+}
 async function viewEvidence(item:RepairAttachment) {
   if(!detail.value?.latestRound)return
   try {
     const blob=await repairs.downloadAttachment(item.repairRoundId,item.id)
-    const url=URL.createObjectURL(blob)
-    const link=document.createElement('a')
-    link.href=url;link.target='_blank';link.rel='noopener';link.click()
-    window.setTimeout(()=>URL.revokeObjectURL(url),60000)
+    closePreview()
+    previewUrl.value=URL.createObjectURL(blob)
+    previewFileName.value=item.fileName
   } catch(e) {error.value=explainError(e)}
 }
 
@@ -115,6 +121,7 @@ async function submitDecision(value:'ACCEPT'|'REJECT') {
 }
 
 onMounted(()=>loadPending())
+onUnmounted(()=>closePreview())
 </script>
 
 <template>
@@ -220,7 +227,17 @@ onMounted(()=>loadPending())
           </div>
         </section>
       </main>
-      <main v-else class="panel empty-detail">
+      <div v-if="previewUrl" class="preview-overlay" role="dialog" aria-modal="true"
+        :aria-label="'维修证据预览：'+previewFileName" @click.self="closePreview">
+        <div class="preview-dialog">
+          <div class="section-head">
+            <strong>{{previewFileName}}</strong>
+            <button class="secondary" type="button" @click="closePreview">关闭预览</button>
+          </div>
+          <img :src="previewUrl" :alt="previewFileName" />
+        </div>
+      </div>
+      <main v-else-if="!detail" class="panel empty-detail">
         <h2>选择一条待验收工单</h2>
         <p class="muted">维修人员提交结果后，工单会出现在这里。</p>
       </main>
@@ -239,5 +256,8 @@ onMounted(()=>loadPending())
 .acceptance-check{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid #e2eaf2}
 .acceptance-check div{display:grid;gap:3px}.acceptance-check textarea{grid-column:1/-1}.actions{display:flex;gap:10px;flex-wrap:wrap}.danger{border-color:#a84444;color:#a84444}
 .empty-detail{min-height:260px;display:grid;align-content:center;justify-items:center}
+.preview-overlay{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:24px;background:rgba(9,22,36,.72)}
+.preview-dialog{display:grid;gap:12px;width:min(100%,1000px);max-height:90vh;padding:16px;border-radius:12px;background:#fff;overflow:auto}
+.preview-dialog img{display:block;max-width:100%;max-height:72vh;object-fit:contain;margin:auto}
 @media(max-width:850px){.acceptance-layout{grid-template-columns:1fr}.result-grid{grid-template-columns:1fr}.task-list{max-height:320px;overflow:auto}}
 </style>
