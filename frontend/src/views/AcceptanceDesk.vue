@@ -1,0 +1,232 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { acceptance, repairs } from '../api'
+import type { AcceptanceCheckAnswer, AcceptanceDetail, AcceptancePendingItem, RepairAttachment, RepairRound } from '../api'
+
+const tasks=ref<AcceptancePendingItem[]>([])
+const selectedId=ref<number|null>(null)
+const detail=ref<AcceptanceDetail|null>(null)
+const rounds=ref<RepairRound[]>([])
+const attachments=ref<RepairAttachment[]>([])
+const checks=ref<AcceptanceCheckAnswer[]>([])
+const opinion=ref('已核对维修结果、现场证据及安全记录。')
+const rejectionReason=ref('')
+const decision=ref<'ACCEPT'|'REJECT'>('ACCEPT')
+const loading=ref(false)
+const submitting=ref(false)
+const error=ref('')
+const notice=ref('')
+
+const selectedRound=computed(()=>detail.value?.latestRound
+  ?rounds.value.find(round=>round.id===detail.value?.latestRound?.id)||null:null)
+const failedCount=computed(()=>checks.value.filter(item=>item.result==='FAIL').length)
+const canAccept=computed(()=>checks.value.length>0&&failedCount.value===0
+  &&checks.value.every(item=>item.result!=='NOT_APPLICABLE'||!!item.note?.trim()))
+const canReject=computed(()=>failedCount.value>0&&!!rejectionReason.value.trim()
+  &&checks.value.every(item=>!['FAIL','NOT_APPLICABLE'].includes(item.result)||!!item.note?.trim()))
+
+function explainError(value:unknown) {
+  return value instanceof Error?value.message:'操作失败，请刷新后重试。'
+}
+
+async function loadPending(preferredId?:number) {
+  loading.value=true;error.value=''
+  try {
+    const result=await acceptance.pending()
+    tasks.value=result.data
+    const next=preferredId&&result.data.some(item=>item.workOrderId===preferredId)
+      ?preferredId:(selectedId.value&&result.data.some(item=>item.workOrderId===selectedId.value)
+        ?selectedId.value:(result.data[0]?.workOrderId??null))
+    selectedId.value=next
+    if(next)await loadDetail(next)
+    else {detail.value=null;rounds.value=[];attachments.value=[];checks.value=[]}
+  } catch(e) {error.value=explainError(e)}
+  finally {loading.value=false}
+}
+
+async function loadDetail(id:number) {
+  error.value=''
+  try {
+    const [detailResult,roundResult]=await Promise.all([acceptance.detail(id),repairs.rounds(id)])
+    detail.value=detailResult.data
+    rounds.value=roundResult.data.items
+    const roundId=detailResult.data.latestRound?.id
+    attachments.value=roundId?(await repairs.attachments(roundId)).data:[]
+    checks.value=detailResult.data.checkItems.map(item=>({
+      itemCode:item.itemCode,result:'PASS',note:null
+    }))
+    opinion.value='已核对维修结果、现场证据及安全记录。'
+    rejectionReason.value=''
+    decision.value='ACCEPT'
+  } catch(e) {error.value=explainError(e);detail.value=null;rounds.value=[];attachments.value=[]}
+}
+
+async function selectTask(id:number) {
+  selectedId.value=id
+  await loadDetail(id)
+}
+
+function setCheckNote(item:AcceptanceCheckAnswer,value:string) {
+  item.note=value
+}
+
+async function viewEvidence(item:RepairAttachment) {
+  if(!detail.value?.latestRound)return
+  try {
+    const blob=await repairs.downloadAttachment(item.repairRoundId,item.id)
+    const url=URL.createObjectURL(blob)
+    const link=document.createElement('a')
+    link.href=url;link.target='_blank';link.rel='noopener';link.click()
+    window.setTimeout(()=>URL.revokeObjectURL(url),60000)
+  } catch(e) {error.value=explainError(e)}
+}
+
+async function submitDecision(value:'ACCEPT'|'REJECT') {
+  if(!detail.value||!selectedId.value)return
+  decision.value=value
+  if(value==='ACCEPT'&&!canAccept.value)return
+  if(value==='REJECT'&&!canReject.value)return
+  submitting.value=true;error.value='';notice.value=''
+  try {
+    const body={
+      decision:value,
+      opinion:opinion.value.trim(),
+      rejectionReason:value==='REJECT'?rejectionReason.value.trim():null,
+      checks:checks.value.map(item=>({...item,note:item.note?.trim()||null}))
+    }
+    const result=await acceptance.decide(selectedId.value,detail.value.rowVersion,body,
+      'd5-accept-'+crypto.randomUUID())
+    notice.value=value==='ACCEPT'?'验收通过，工单已关闭。':'验收未通过，工单已进入返修流程。'
+    await loadPending()
+    if(!tasks.value.length)detail.value=null
+    void result
+  } catch(e) {error.value=explainError(e)}
+  finally {submitting.value=false}
+}
+
+onMounted(()=>loadPending())
+</script>
+
+<template>
+  <section class="acceptance-page">
+    <div class="section-head">
+      <div>
+        <span class="eyebrow">D5 · 专业验收</span>
+        <h1>我的待验收工单</h1>
+        <p class="muted">仅显示当前有效指派给你的验收任务。验收操作会记录不可修改的决定和检查项。</p>
+      </div>
+      <button class="secondary" :disabled="loading" @click="loadPending()">刷新任务</button>
+    </div>
+    <p v-if="notice" class="notice" role="status">{{notice}}</p>
+    <p v-if="error" class="error" role="alert">{{error}}</p>
+
+    <div class="acceptance-layout">
+      <aside class="panel task-list">
+        <div class="section-head"><h2>待验收列表</h2><span class="count">{{tasks.length}}</span></div>
+        <button v-for="task in tasks" :key="task.workOrderId" type="button"
+          class="task-item" :class="{selected:selectedId===task.workOrderId}"
+          @click="selectTask(task.workOrderId)">
+          <strong>{{task.workOrderNo}}</strong>
+          <span>{{task.facilityName}} · {{task.facilityNo}}</span>
+          <span>{{task.regionName}} · 第 {{task.roundNo}} 轮</span>
+          <small>维修人员：{{task.technicianName}}</small>
+          <small>提交时间：{{new Date(task.submittedAt).toLocaleString()}}</small>
+        </button>
+        <p v-if="!tasks.length&&!loading" class="muted">目前没有分配给你的待验收任务。</p>
+      </aside>
+
+      <main v-if="detail" class="panel detail-panel">
+        <div class="section-head">
+          <div>
+            <span class="eyebrow">工单 {{detail.workOrderNo}}</span>
+            <h2>第 {{detail.latestRound?.roundNo??'-'}} 轮维修结果</h2>
+          </div>
+          <span class="state-pill">等待验收</span>
+        </div>
+        <div v-if="detail.latestRound" class="result-grid">
+          <div><small>维修人员</small><strong>{{detail.latestRound.technicianName}}</strong></div>
+          <div><small>维修开始</small><strong>{{new Date(detail.latestRound.startedAt).toLocaleString()}}</strong></div>
+          <div><small>结果提交</small><strong>{{detail.latestRound.submittedAt?new Date(detail.latestRound.submittedAt).toLocaleString():'-'}}</strong></div>
+        </div>
+
+        <section v-if="detail.latestRound" class="editor">
+          <h3>维修结果</h3>
+          <label>故障诊断<textarea :value="detail.latestRound.diagnosis||''" readonly /></label>
+          <label>处理措施<textarea :value="detail.latestRound.actionTaken||''" readonly /></label>
+          <label>结果说明<textarea :value="detail.latestRound.resultSummary||''" readonly /></label>
+        </section>
+
+        <section v-if="selectedRound" class="editor">
+          <h3>维修过程与安全记录</h3>
+          <div v-for="record in selectedRound.records" :key="record.id" class="timeline-entry">
+            <strong>{{record.recordType}}</strong><span>{{new Date(record.createdAt).toLocaleString()}}</span>
+            <p>{{record.content}}</p>
+          </div>
+          <p v-if="selectedRound.safetyAssessment" class="notice">
+            最近一次安全检查：{{selectedRound.safetyAssessment.assessmentStatus==='CLEARED'?'已通过':'未通过'}}
+          </p>
+          <ul v-if="selectedRound.safetyAssessment" class="safety-list">
+            <li v-for="item in selectedRound.safetyAssessment.checks" :key="item.itemCode">
+              {{item.label}}：{{item.outcome}}<small v-if="item.explanation">（{{item.explanation}}）</small>
+            </li>
+          </ul>
+        </section>
+
+        <section class="editor">
+          <h3>维修证据</h3>
+          <ul v-if="attachments.length" class="evidence-list">
+            <li v-for="item in attachments" :key="item.id">
+              <span>{{item.fileName}} · {{item.evidenceType==='ARRIVAL'?'到场照片':'维修结果照片'}}</span>
+              <button class="secondary" type="button" @click="viewEvidence(item)">查看图片</button>
+            </li>
+          </ul>
+          <p v-else class="muted">当前轮次没有可查看的已发布证据。</p>
+        </section>
+
+        <section class="editor">
+          <h3>验收检查表</h3>
+          <p class="muted">关键检查项必须通过；不适用项和未通过项必须填写说明。</p>
+          <div v-for="item in detail.checkItems" :key="item.itemCode" class="acceptance-check">
+            <div>
+              <strong>{{item.label}}</strong>
+              <small>{{item.critical?'关键检查项':'一般检查项'}}</small>
+            </div>
+            <select v-model="checks.find(check=>check.itemCode===item.itemCode)!.result">
+              <option value="PASS">通过</option>
+              <option value="FAIL">未通过</option>
+              <option v-if="!item.critical" value="NOT_APPLICABLE">不适用</option>
+            </select>
+            <textarea v-if="['FAIL','NOT_APPLICABLE'].includes(checks.find(check=>check.itemCode===item.itemCode)!.result)"
+              :value="checks.find(check=>check.itemCode===item.itemCode)!.note||''"
+              placeholder="填写原因或证据说明"
+              @input="setCheckNote(checks.find(check=>check.itemCode===item.itemCode)!,($event.target as HTMLTextAreaElement).value)" />
+          </div>
+          <label>验收意见<textarea v-model="opinion" maxlength="2000" required /></label>
+          <label>返修原因（验收不通过时必填）<textarea v-model="rejectionReason" maxlength="1000" /></label>
+          <div class="actions">
+            <button :disabled="submitting||!canAccept||!opinion.trim()" @click="submitDecision('ACCEPT')">验收通过并关闭工单</button>
+            <button class="secondary danger" :disabled="submitting||!canReject||!opinion.trim()" @click="submitDecision('REJECT')">验收不通过，退回返修</button>
+          </div>
+        </section>
+      </main>
+      <main v-else class="panel empty-detail">
+        <h2>选择一条待验收工单</h2>
+        <p class="muted">维修人员提交结果后，工单会出现在这里。</p>
+      </main>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.acceptance-page{display:grid;gap:18px}.acceptance-layout{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:18px;align-items:start}
+.task-list{display:grid;gap:10px}.count{border-radius:20px;background:#edf3f9;padding:3px 10px;color:#315a80}
+.task-item{display:grid;gap:5px;text-align:left;background:#f8fbfe;color:#18324b;border:1px solid #dbe5ef;border-radius:9px;padding:12px}
+.task-item.selected{border-color:#205a96;background:#edf5fd}.task-item span,.task-item small{color:#61758a;font-size:12px}
+.detail-panel{display:grid;gap:16px}.state-pill{padding:5px 10px;border-radius:20px;background:#fff4df;color:#87540a;font-size:12px}
+.result-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.result-grid div{display:grid;gap:5px;background:#f6f9fc;padding:12px;border-radius:8px}
+.result-grid small,.acceptance-check small{color:#61758a}.editor{display:grid;gap:12px;margin-top:0}.editor h3{margin:0}.timeline-entry{border-left:3px solid #b8cde1;padding:4px 0 4px 12px}.timeline-entry span{margin-left:10px;color:#61758a;font-size:12px}.timeline-entry p{margin:5px 0}.safety-list{margin:0;padding-left:20px;line-height:1.8}.evidence-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}.evidence-list li{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.acceptance-check{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid #e2eaf2}
+.acceptance-check div{display:grid;gap:3px}.acceptance-check textarea{grid-column:1/-1}.actions{display:flex;gap:10px;flex-wrap:wrap}.danger{border-color:#a84444;color:#a84444}
+.empty-detail{min-height:260px;display:grid;align-content:center;justify-items:center}
+@media(max-width:850px){.acceptance-layout{grid-template-columns:1fr}.result-grid{grid-template-columns:1fr}.task-list{max-height:320px;overflow:auto}}
+</style>
