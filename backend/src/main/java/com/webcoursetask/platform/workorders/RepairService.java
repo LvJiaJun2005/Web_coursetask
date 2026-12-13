@@ -324,8 +324,10 @@ public class RepairService {
         Map<String,Object> acceptance=jdbc.query("""
             SELECT w.work_order_no AS "workOrderNo",a.acceptor_user_id AS "acceptanceUserId"
             FROM app.work_orders w
+            JOIN app.work_order_acceptance_current c
+              ON c.work_order_id=w.id AND c.status='ACTIVE'
             JOIN app.work_order_acceptance_assignments a
-              ON a.work_order_id=w.id AND a.status='ACTIVE'
+              ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id
             WHERE w.id=? AND w.status='PENDING_ACCEPTANCE'
             """,rs->{
                 if(!rs.next())throw new RepairNotFoundException();
@@ -651,9 +653,11 @@ public class RepairService {
             throw new RepairNotFoundException();
         Boolean assigned=jdbc.query("""
             SELECT EXISTS(
-              SELECT 1 FROM app.work_order_acceptance_assignments a
-              JOIN app.work_orders w ON w.id=a.work_order_id
-              WHERE a.work_order_id=? AND a.acceptor_user_id=? AND a.status='ACTIVE'
+              SELECT 1 FROM app.work_order_acceptance_current c
+              JOIN app.work_order_acceptance_assignments a
+                ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id
+              JOIN app.work_orders w ON w.id=c.work_order_id
+              WHERE c.work_order_id=? AND a.acceptor_user_id=? AND c.status='ACTIVE'
                 AND w.status='PENDING_ACCEPTANCE')
             """,rs->rs.next()&&rs.getBoolean(1),workOrderId,actor.id());
         if(!Boolean.TRUE.equals(assigned))throw new RepairNotFoundException();
