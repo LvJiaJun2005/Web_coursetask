@@ -108,9 +108,17 @@ test('real backend: technician records arrival, repair timeline, evidence and su
     racePage.getByRole('button',{name:'提交维修结果'}).click()
   ])
   const [firstResponse,secondResponse]=await Promise.all([firstResponsePromise,secondResponsePromise])
+  const firstResponseBody=await firstResponse.text()
+  const secondResponseBody=await secondResponse.text()
+  if(firstResponse.status()!==503||secondResponse.status()!==201){
+    console.error('D4 repair idempotency race returned unexpected responses',{
+      firstStatus:firstResponse.status(),firstBody:firstResponseBody,
+      secondStatus:secondResponse.status(),secondBody:secondResponseBody
+    })
+  }
   expect(firstResponse.status()).toBe(503)
   expect(secondResponse.status()).toBe(201)
-  const secondSubmission=await secondResponse.json()
+  const secondSubmission=JSON.parse(secondResponseBody)
   expect(secondSubmission.data.id).toBeTruthy()
   // Retry the same UI command after its successful backend commit but lost HTTP response.
   // The frontend must reuse the original Idempotency-Key and receive the same submission.

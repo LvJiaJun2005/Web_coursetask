@@ -5,7 +5,17 @@ set -Eeuo pipefail
 [[ "${DB_NAME:-}" == campus_ops_db && "${DB_HOST:-localhost}" == localhost ]]
 : "${BOOTSTRAP_ADMIN_USERNAME:?}" "${BOOTSTRAP_ADMIN_PASSWORD:?}" "${DB_PASSWORD:?}" "${MIGRATOR_USERNAME:?}" "${MIGRATOR_PASSWORD:?}"
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+cleanup_d4_repair_test() {
+  local status=$?
+  trap - EXIT
+  if [[ "$status" -ne 0 && -f /tmp/backend.log ]]; then
+    echo "=== Backend log tail after D4-3 repair integration failure ===" >&2
+    tail -n 300 /tmp/backend.log >&2
+  fi
+  rm -rf "$work"
+  exit "$status"
+}
+trap cleanup_d4_repair_test EXIT
 base="${BACKEND_BASE_URL:-http://localhost:8080}"
 fixture_password='D4TestOnly-2026-Strong!'
 count=0
