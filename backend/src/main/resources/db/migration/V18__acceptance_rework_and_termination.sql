@@ -68,11 +68,43 @@ INSERT INTO app.work_order_acceptance_assignments(
 )
 SELECT w.id,1,w.current_acceptance_user_id,w.created_by,w.created_at,
  'D5 V18 migration: original D3 acceptance assignee',
- CASE WHEN w.status IN ('CLOSED','CANCELLED','TERMINATED') THEN 'INACTIVE' ELSE 'ACTIVE' END,
- CASE WHEN w.status IN ('CLOSED','CANCELLED','TERMINATED') THEN w.created_by ELSE NULL END,
- CASE WHEN w.status IN ('CLOSED','CANCELLED','TERMINATED') THEN w.updated_at ELSE NULL END,
- CASE WHEN w.status IN ('CLOSED','CANCELLED','TERMINATED')
-      THEN 'Migrated historical assignment for an order already in a terminal state.' ELSE NULL END,
+ CASE WHEN w.status IN ('CLOSED','CANCELLED','TERMINATED') OR NOT EXISTS(
+   SELECT 1 FROM app.users u
+   WHERE u.id=w.current_acceptance_user_id AND u.role_code='ACCEPTOR' AND u.status='ACTIVE'
+     AND EXISTS(SELECT 1 FROM app.user_region_memberships m
+       JOIN app.active_region_ancestry a ON a.ancestor_id=m.region_id
+       WHERE m.user_id=u.id AND m.membership_type='SERVICE_AREA' AND a.region_id=w.region_id_snapshot)
+     AND NOT EXISTS(SELECT 1 FROM app.work_order_repair_rounds r
+       WHERE r.work_order_id=w.id AND r.technician_user_id=u.id)
+ ) THEN 'INACTIVE' ELSE 'ACTIVE' END,
+ CASE WHEN w.status IN ('CLOSED','CANCELLED','TERMINATED') OR NOT EXISTS(
+   SELECT 1 FROM app.users u
+   WHERE u.id=w.current_acceptance_user_id AND u.role_code='ACCEPTOR' AND u.status='ACTIVE'
+     AND EXISTS(SELECT 1 FROM app.user_region_memberships m
+       JOIN app.active_region_ancestry a ON a.ancestor_id=m.region_id
+       WHERE m.user_id=u.id AND m.membership_type='SERVICE_AREA' AND a.region_id=w.region_id_snapshot)
+     AND NOT EXISTS(SELECT 1 FROM app.work_order_repair_rounds r
+       WHERE r.work_order_id=w.id AND r.technician_user_id=u.id)
+ ) THEN w.created_by ELSE NULL END,
+ CASE WHEN w.status IN ('CLOSED','CANCELLED','TERMINATED') OR NOT EXISTS(
+   SELECT 1 FROM app.users u
+   WHERE u.id=w.current_acceptance_user_id AND u.role_code='ACCEPTOR' AND u.status='ACTIVE'
+     AND EXISTS(SELECT 1 FROM app.user_region_memberships m
+       JOIN app.active_region_ancestry a ON a.ancestor_id=m.region_id
+       WHERE m.user_id=u.id AND m.membership_type='SERVICE_AREA' AND a.region_id=w.region_id_snapshot)
+     AND NOT EXISTS(SELECT 1 FROM app.work_order_repair_rounds r
+       WHERE r.work_order_id=w.id AND r.technician_user_id=u.id)
+ ) THEN w.updated_at ELSE NULL END,
+ CASE WHEN w.status IN ('CLOSED','CANCELLED','TERMINATED') OR NOT EXISTS(
+   SELECT 1 FROM app.users u
+   WHERE u.id=w.current_acceptance_user_id AND u.role_code='ACCEPTOR' AND u.status='ACTIVE'
+     AND EXISTS(SELECT 1 FROM app.user_region_memberships m
+       JOIN app.active_region_ancestry a ON a.ancestor_id=m.region_id
+       WHERE m.user_id=u.id AND m.membership_type='SERVICE_AREA' AND a.region_id=w.region_id_snapshot)
+     AND NOT EXISTS(SELECT 1 FROM app.work_order_repair_rounds r
+       WHERE r.work_order_id=w.id AND r.technician_user_id=u.id)
+ )
+      THEN 'Migrated historical assignment; the original assignee is not eligible for a D5 active assignment.' ELSE NULL END,
  'd5-migrate-'||w.id::text,repeat('0',64)
 FROM app.work_orders w
 WHERE NOT EXISTS(
