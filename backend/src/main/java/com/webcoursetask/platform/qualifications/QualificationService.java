@@ -202,7 +202,7 @@ public class QualificationService {
         requireRolePermission(actor,"TECHNICIAN_QUALIFICATION_SUBMIT");
         if(actor.id()!=technicianId)throw new QualificationNotFoundException();
         return jdbc.queryForList("""
-            SELECT r.id,r.region_code AS "code",r.name
+            SELECT r.id,r.region_code AS "code",r.region_name AS "name"
             FROM app.user_region_memberships m
             JOIN app.regions r ON r.id=m.region_id AND r.status='ACTIVE'
             WHERE m.user_id=? AND m.membership_type='SERVICE_AREA'
@@ -216,7 +216,7 @@ public class QualificationService {
         requireRole(actor,RoleCode.TECHNICIAN);
         requireRolePermission(actor,"TECHNICIAN_QUALIFICATION_SUBMIT");
         return jdbc.queryForList("""
-            SELECT r.id,r.region_id AS "regionId",g.name AS "regionName",
+            SELECT r.id,r.region_id AS "regionId",g.region_name AS "regionName",
               q.qualification_code AS "qualificationCode",q.name AS "qualificationName",
               q.qualification_type AS "qualificationType",r.credential_number AS "credentialNumber",
               r.valid_from AS "validFrom",r.valid_until AS "validUntil",
@@ -239,7 +239,7 @@ public class QualificationService {
             List.of("PENDING","VERIFIED","REJECTED","REVOKED"),"qualification status");
         return jdbc.queryForList("""
             SELECT r.id,r.technician_user_id AS "technicianUserId",u.display_name AS "technicianName",
-              r.region_id AS "regionId",g.name AS "regionName",
+              r.region_id AS "regionId",g.region_name AS "regionName",
               q.qualification_code AS "qualificationCode",q.name AS "qualificationName",
               q.qualification_type AS "qualificationType",r.credential_number AS "credentialNumber",
               r.valid_from AS "validFrom",r.valid_until AS "validUntil",
@@ -519,7 +519,7 @@ public class QualificationService {
     private Map<String,Object> recordDetail(long id) {
         return jdbc.query("""
             SELECT r.id,r.technician_user_id AS "technicianUserId",r.region_id AS "regionId",
-              g.name AS "regionName",q.qualification_code AS "qualificationCode",q.name AS "qualificationName",
+              g.region_name AS "regionName",q.qualification_code AS "qualificationCode",q.name AS "qualificationName",
               q.qualification_type AS "qualificationType",r.credential_number AS "credentialNumber",
               r.valid_from AS "validFrom",r.valid_until AS "validUntil",
               r.evidence_description AS "evidenceDescription",r.status,r.row_version AS "rowVersion",
