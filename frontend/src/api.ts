@@ -328,6 +328,43 @@ export interface RepairAttachment {
   id:number;repairRoundId:number;evidenceType:'ARRIVAL'|'REPAIR_RESULT';fileName:string;
   mediaType:'image/jpeg'|'image/png';byteSize:number;width:number;height:number;createdAt:string
 }
+export interface AcceptanceCheckItem {
+  itemCode:string;label:string;critical:boolean;sortOrder:number
+}
+export interface AcceptanceCheckAnswer {
+  itemCode:string;result:'PASS'|'FAIL'|'NOT_APPLICABLE';note:string|null
+}
+export interface AcceptancePendingItem {
+  workOrderId:number;workOrderNo:string;facilityNo:string;facilityName:string;regionName:string;
+  priority:string;status:string;rowVersion:number;eventDescription:string;acceptanceAssignmentId:number;
+  repairRoundId:number;roundNo:number;submittedAt:string;diagnosis:string;actionTaken:string;
+  resultSummary:string;technicianName:string
+}
+export interface AcceptanceAssignment {
+  id:number;workOrderId:number;assignmentNo:number;acceptorUserId:number;acceptorName:string;
+  assignedBy:number;assignedByName?:string;assignedAt:string;reason:string;status:string;
+  endedBy:number|null;endedByName?:string|null;endedAt:string|null;endReason:string|null
+}
+export interface AcceptanceDecision {
+  id:number;workOrderId:number;repairRoundId:number;roundNo:number;acceptanceAssignmentId:number;
+  acceptorUserId:number;acceptorName:string;decision:'ACCEPT'|'REJECT';opinion:string;
+  rejectionReason:string|null;checks:AcceptanceCheckAnswer[];workOrderRowVersion:number;decidedAt:string
+}
+export interface AcceptanceDetail {
+  workOrderId:number;workOrderNo:string;regionId:number;status:string;rowVersion:number;
+  technicianId:number|null;originalAcceptorId:number;
+  activeAssignment:AcceptanceAssignment|null;
+  latestRound:{id:number;roundNo:number;technicianUserId:number;technicianName:string;status:string;
+    rowVersion:number;startedAt:string;submittedAt:string|null;diagnosis:string|null;
+    actionTaken:string|null;resultSummary:string|null}|null;
+  checkItems:AcceptanceCheckItem[];decisions:AcceptanceDecision[]
+}
+export interface TerminationRequest {
+  id:number;workOrderId:number;workOrderNo:string;requestedBy:number;requesterName:string;
+  requestedAt:string;requestedStatus:string;requestedWorkOrderRowVersion:number;
+  reason:string;evidenceDescription:string;status:'PENDING'|'APPROVED'|'REJECTED';
+  decidedBy:number|null;deciderName:string|null;decidedAt:string|null;decisionReason:string|null
+}
 export interface NotificationItem {
   id:number;categoryCode:'WORK_ORDER_PROGRESS'|'SYSTEM';notificationCode:string;title:string;message:string;
   resourceType:'WORK_ORDER'|'WORK_ORDER_ASSIGNMENT';resourceId:number;createdAt:string;readAt:string|null;changed?:boolean
@@ -420,6 +457,21 @@ export const repairs={
   },
   submit:(roundId:number,version:number,body:{diagnosis:string;actionTaken:string;resultSummary:string},key:string)=>
     request<DataEnvelope<RepairSubmission>>('/repair-rounds/'+roundId+'/submissions','POST',body,version,false,key),
+}
+export const acceptance={
+  pending:()=>request<DataEnvelope<AcceptancePendingItem[]>>('/acceptor/work-orders'),
+  detail:(id:number)=>request<DataEnvelope<AcceptanceDetail>>('/work-orders/'+id+'/acceptance'),
+  decide:(id:number,version:number,body:{decision:'ACCEPT'|'REJECT';opinion:string;rejectionReason:string|null;checks:AcceptanceCheckAnswer[]},key:string)=>
+    request<DataEnvelope<AcceptanceDecision>>('/work-orders/'+id+'/acceptance-decisions','POST',body,version,false,key),
+  assignments:(id:number)=>request<DataEnvelope<AcceptanceAssignment[]>>('/work-orders/'+id+'/acceptance-assignments'),
+  changeAssignee:(id:number,body:{acceptanceUserId:number;reason:string},version:number,key:string)=>
+    request<DataEnvelope<AcceptanceAssignment>>('/work-orders/'+id+'/acceptance-assignments','POST',body,version,false,key),
+  decisions:(id:number)=>request<DataEnvelope<AcceptanceDecision[]>>('/work-orders/'+id+'/acceptance-decisions'),
+  requestTermination:(id:number,body:{reason:string;evidenceDescription:string},key:string)=>
+    request<DataEnvelope<TerminationRequest>>('/work-orders/'+id+'/termination-requests','POST',body,undefined,false,key),
+  terminations:(id:number)=>request<DataEnvelope<TerminationRequest[]>>('/work-orders/'+id+'/termination-requests'),
+  decideTermination:(requestId:number,version:number,body:{decision:'APPROVE'|'REJECT';reason:string},key:string)=>
+    request<DataEnvelope<TerminationRequest>>('/work-order-termination-requests/'+requestId+'/decisions','POST',body,version,false,key),
 }
 export const workOrders={
   candidates:(reportId:number)=>request<DataEnvelope<WorkOrderCandidate[]>>('/fault-reports/'+reportId+'/duplicate-candidates'),
