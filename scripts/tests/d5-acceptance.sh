@@ -93,6 +93,7 @@ tech_id=$(sql "SELECT id FROM app.users WHERE username='d4-qualification-tech' A
 # The eligible-user lookup is object- and region-scoped, and excludes a technician who repaired this order.
 request root GET "/api/work-orders/$order_id/acceptance-eligible-users" 200
 check --argjson t "$tech_id" 'all(.data[];.id!=$t)'
+check --argjson a "$original_acceptor_id" 'all(.data[];.id!=$a)'
 
 # Create a second regional acceptor and replace the original assignment with full history.
 acceptor_body=$(jq -nc --arg p "$fixture_password" --argjson r "$region_id" \
