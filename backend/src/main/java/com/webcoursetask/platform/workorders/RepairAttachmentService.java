@@ -177,8 +177,11 @@ public class RepairAttachmentService {
             return;
         }
         if(actor.roleCode()==RoleCode.ACCEPTOR){
-            if(!authorization.hasPermission(actor.id(),"ACCEPTANCE_CURRENT_ASSIGNMENT")
-                ||!coversRegion(actor.id(),owner.regionId()))
+            Boolean hasAcceptanceRolePermission=jdbc.query("""
+                SELECT EXISTS(SELECT 1 FROM app.role_permissions
+                  WHERE role_code='ACCEPTOR' AND permission_code='ACCEPTANCE_CURRENT_ASSIGNMENT')
+                """,rs->rs.next()&&rs.getBoolean(1));
+            if(!Boolean.TRUE.equals(hasAcceptanceRolePermission)||!coversRegion(actor.id(),owner.regionId()))
                 throw new RepairAttachmentNotFoundException();
             Boolean assigned=jdbc.query("""
                 SELECT EXISTS(
