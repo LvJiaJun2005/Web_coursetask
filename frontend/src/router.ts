@@ -14,6 +14,8 @@ import TechnicianAssignments from './views/TechnicianAssignments.vue'
 import TechnicianRepairs from './views/TechnicianRepairs.vue'
 import TechnicianQualifications from './views/TechnicianQualifications.vue'
 import Notifications from './views/Notifications.vue'
+import AcceptanceDesk from './views/AcceptanceDesk.vue'
+import AdminAcceptance from './views/AdminAcceptance.vue'
 import type { Role } from './api'
 export const homes: Record<Role, string> = {
   CAMPUS_USER: '/campus', BUSINESS_ADMIN: '/admin', TECHNICIAN: '/technician', ACCEPTOR: '/acceptor',
@@ -32,6 +34,8 @@ export const router = createRouter({
     { path: '/admin/fault-categories', component: FaultCategories, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/admin/fault-reports', component: FaultReports, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/admin/work-orders', component: WorkOrders, meta: { role: 'BUSINESS_ADMIN' } },
+    { path: '/admin/acceptance', component: AdminAcceptance, meta: { role: 'BUSINESS_ADMIN' } },
+    { path: '/acceptor/work-orders', component: AcceptanceDesk, meta: { role: 'ACCEPTOR' } },
     { path: '/admin/technician-qualifications', component: TechnicianQualifications, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/technician/assignments', component: TechnicianAssignments, meta: { role: 'TECHNICIAN' } },
     { path: '/technician/repairs', component: TechnicianRepairs, meta: { role: 'TECHNICIAN' } },
