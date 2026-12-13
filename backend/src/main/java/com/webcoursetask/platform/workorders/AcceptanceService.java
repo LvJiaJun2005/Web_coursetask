@@ -385,15 +385,16 @@ public class AcceptanceService {
     }
 
     @Transactional
-    public Map<String,Object> requestTermination(AppUserPrincipal actor,long workOrderId,
+    public Map<String,Object> requestTermination(AppUserPrincipal actor,long workOrderId,String ifMatch,
         String idempotencyKey,TerminationRequestBody body) {
         authorization.lockIdentityWrites();
         authorization.assertCurrentActor(actor);
         if(body==null)throw new IllegalArgumentException("Termination details are required.");
         String key=clientKey(idempotencyKey);
+        long expected=version(ifMatch);
         String reason=required(body.reason(),1000);
         String evidence=required(body.evidenceDescription(),2000);
-        String digest=fingerprint(List.of(workOrderId,reason,evidence));
+        String digest=fingerprint(List.of(workOrderId,expected,reason,evidence));
         lockIdempotency("work-order-termination-request:"+actor.id()+":"+key);
         Map<String,Object> previous=jdbc.query("""
             SELECT id,work_order_id,request_digest FROM app.work_order_termination_requests
@@ -408,6 +409,7 @@ public class AcceptanceService {
         }
         WorkOrder current=order(workOrderId,true);
         requireAdministrator(actor,current.regionId());
+        if(current.rowVersion()!=expected)throw new AcceptanceConflictException();
         if(!List.of("PENDING_DISPATCH","DISPATCHED","PENDING_ACCEPTANCE","REWORKING").contains(current.status()))
             throw new AcceptanceBusinessRuleException(
                 "Special termination is unavailable while repair is in progress or after the work order is terminal.");
