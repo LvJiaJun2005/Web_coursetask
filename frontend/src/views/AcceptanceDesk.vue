@@ -11,7 +11,6 @@ const attachments=ref<RepairAttachment[]>([])
 const checks=ref<AcceptanceCheckAnswer[]>([])
 const opinion=ref('已核对维修结果、现场证据及安全记录。')
 const rejectionReason=ref('')
-const decision=ref<'ACCEPT'|'REJECT'>('ACCEPT')
 const loading=ref(false)
 const submitting=ref(false)
 const error=ref('')
@@ -59,7 +58,6 @@ async function loadDetail(id:number) {
     }))
     opinion.value='已核对维修结果、现场证据及安全记录。'
     rejectionReason.value=''
-    decision.value='ACCEPT'
   } catch(e) {error.value=explainError(e);detail.value=null;rounds.value=[];attachments.value=[]}
 }
 
@@ -99,7 +97,6 @@ async function viewEvidence(item:RepairAttachment) {
 
 async function submitDecision(value:'ACCEPT'|'REJECT') {
   if(!detail.value||!selectedId.value)return
-  decision.value=value
   if(value==='ACCEPT'&&!canAccept.value)return
   if(value==='REJECT'&&!canReject.value)return
   submitting.value=true;error.value='';notice.value=''
@@ -110,12 +107,11 @@ async function submitDecision(value:'ACCEPT'|'REJECT') {
       rejectionReason:value==='REJECT'?rejectionReason.value.trim():null,
       checks:checks.value.map(item=>({...item,note:item.note?.trim()||null}))
     }
-    const result=await acceptance.decide(selectedId.value,detail.value.rowVersion,body,
+    await acceptance.decide(selectedId.value,detail.value.rowVersion,body,
       'd5-accept-'+crypto.randomUUID())
     notice.value=value==='ACCEPT'?'验收通过，工单已关闭。':'验收未通过，工单已进入返修流程。'
     await loadPending()
     if(!tasks.value.length)detail.value=null
-    void result
   } catch(e) {error.value=explainError(e)}
   finally {submitting.value=false}
 }
