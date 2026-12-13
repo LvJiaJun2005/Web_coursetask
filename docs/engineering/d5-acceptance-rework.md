@@ -1,0 +1,102 @@
+# D5 专业验收、返修闭环与特殊终止
+
+## 1. 基线与交付边界
+
+- D4 分支基线：`bb482956f9472d583917f918f4530416990c045f058f23c31302f85ceae8fb58`
+- D4 PR：[#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13)，目标 `develop`，仍需按 D4 自身验收流程处理。
+- D5 分支：`feature/d5-acceptance-rework`
+- D5 PR：[#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14)，Draft，堆叠在 D4 之上。
+- D5 新增迁移：V18。V1–V17 全部保持不变。
+- 不修改 `main`，不部署；PR #14 不得先于 D4 PR #13 合并。
+
+## 2. 数据模型
+
+### 2.1 验收指派历史
+
+`app.work_order_acceptance_assignments` 是 D5 当前验收责任的唯一来源。
+
+- 一张工单最多一条 `ACTIVE` 指派，由部分唯一索引保证。
+- 历史行保留；只允许 ACTIVE 单向关闭为 REPLACED、RESOLVED 或 CANCELLED。
+- D3 的 `work_orders.current_acceptance_user_id` 保持原样，不被 D5 更新。
+- V18 为既有工单回填原验收用户；如果历史账号已不是有效区域验收人员，保留为 INACTIVE 历史，不伪造为有效指派。
+- 新工单通过数据库 AFTER INSERT 触发器自动建立初始指派。
+
+### 2.2 验收决定
+
+`app.work_order_acceptance_decisions`：
+
+- 每个维修轮次最多一条最终决定。
+- 决定、检查项、意见、返修原因及幂等摘要均不可修改或删除。
+- 检查表包括故障排除、结果证据、安全记录和现场恢复四项。
+- 关键项不得标记不适用；不通过/不适用必须说明；拒绝验收必须至少有一项 FAIL。
+
+### 2.3 特殊终止
+
+`app.work_order_termination_requests`：
+
+- 申请人必须是有区域派单权限的业务管理员。
+- 审批人必须是另一名有相同区域权限的业务管理员。
+- 申请内容不可修改，只允许 PENDING 单向变为 APPROVED 或 REJECTED。
+- 审批通过时，同事务关闭活动派单、验收指派并将工单置为 TERMINATED。
+
+## 3. 状态机
+
+```text
+PENDING_ACCEPTANCE
+  ├─ ACCEPT ───────────────> CLOSED
+  └─ REJECT ───────────────> REWORKING
+                               │
+                               └─ D4 重新派单
+                                    ↓
+                                 DISPATCHED
+                                    ↓
+                                 IN_PROGRESS
+                                    ↓
+                              PENDING_ACCEPTANCE
+```
+
+特殊终止允许的当前状态：PENDING_DISPATCH、DISPATCHED、PENDING_ACCEPTANCE、REWORKING。
+
+**IN_PROGRESS 不允许直接申请或批准终止。** 当前 D4 没有经过定义和验证的安全中止流程，因此 D5 明确拒绝该操作，不通过绕过派单或维修状态机来终止。
+
+## 4. 服务端接口
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/api/acceptor/work-orders` | 当前验收人员待验收任务 |
+| GET | `/api/work-orders/{id}/acceptance` | 验收详情、当前指派、维修轮次和检查项 |
+| POST | `/api/work-orders/{id}/acceptance-decisions` | 验收通过或拒绝 |
+| GET | `/api/work-orders/{id}/acceptance-eligible-users` | 区域内可指派验收人员 |
+| GET | `/api/work-orders/{id}/acceptance-assignments` | 验收指派历史 |
+| POST | `/api/work-orders/{id}/acceptance-assignments` | 变更验收责任人 |
+| GET | `/api/work-orders/{id}/acceptance-decisions` | 验收决定历史 |
+| POST | `/api/work-orders/{id}/termination-requests` | 发起特殊终止申请 |
+| GET | `/api/work-orders/{id}/termination-requests` | 特殊终止申请历史 |
+| POST | `/api/work-order-termination-requests/{id}/decisions` | 独立管理员审批 |
+
+写操作使用 If-Match 和 Idempotency-Key；版本冲突为 409，缺少 If-Match 为 428。重复请求必须具有相同摘要。
+
+## 5. D4 集成点
+
+- D4 维修结果提交后，通知对象从不可变的 D3 原始验收用户字段切换为 D5 当前 ACTIVE 指派。
+- 当前验收人员可以读取待验收工单的维修时间轴、安全检查记录和附件，但不能调用维修写接口。
+- 拒绝验收后工单进入 REWORKING；D4 派单服务允许从 REWORKING 创建下一次派单，并按 D4 的派单撤销、接收、资质核验、安全检查、证据上传和提交流程执行。
+- 返修不创建新工单；D4 维修轮次编号递增。
+- 最终验收通过后工单关闭，当前验收指派转为 RESOLVED。
+
+## 6. 测试安排
+
+- `scripts/tests/d5-acceptance.sh`：在 D4 真实维修集成数据上运行真实浏览器验收拒绝、指派变更、第二轮派单/维修、最终验收、幂等重放和独立终止审批。
+- `scripts/tests/d5-v18-upgrade.sh`：在已升级至 V17 的隔离数据库验证 V17→V18、历史数据保持、旧的无效验收账号回填为 INACTIVE、触发器和最小权限。
+- 两个 D5 脚本分别由既有 D4 测试链调用，确保现有 CI 在 D4 数据库集成完成后继续运行 D5。
+- 真实人工验收尚未执行；CI 自动化不能替代人工验收。
+
+## 7. 当前待完成事项
+
+1. 等待 PR #14 最新 CI 的 Frontend、Backend、Database Integration 三个 Job 全部完成。
+2. 修复 CI 发现的编译、迁移、权限或集成问题，并在最新提交重跑。
+3. 重点人工验证：验收人员不能验收自己维修的工单；不同区域不可越权；两名管理员独立审批；通知失败时事务回滚；浏览器证据预览。
+4. 对维修中终止建立正式安全中止规则后，才能扩展 IN_PROGRESS 特殊终止。
+5. D4 PR #13 合入 develop 后，再将 D5 PR #14 的目标分支切换为 develop，并重新跑完整 CI。
+
+不得仅凭编译成功或部分测试通过宣称 D5 完成。
