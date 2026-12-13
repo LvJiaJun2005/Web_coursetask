@@ -2,7 +2,7 @@
 
 本仓库用于建设单校区试点的公共设施报修、工单协同、维修验收、GIS 分析与预测预警平台。
 
-> 当前阶段（2026-12-13）：D0、D1、D2-1 至 D2-4、D3 已进入 `develop`。D4 派单与维修已在功能分支实现，PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13) 仍为 Draft、尚未合并；其 CI Run [#432](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49108251007) 的 Backend、Frontend、Database Integration 三个 Job 均通过，人工业务验收仍待完成。D5 专业验收与返修在 `feature/d5-acceptance-rework` 上继续开发，PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 仍为 Draft 并堆叠在 D4 之上；CI Run [#483](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49126852837) 的三个 Job 尚在排队，不能宣称 D5 自动化验证通过。自动化 CI 通过不代表人工验收完成；本项目仍处于课程开发阶段，不应直接部署公网。
+> 当前阶段（2026-12-13）：D0、D1、D2-1 至 D2-4、D3 已进入 `develop`。D4 派单与维修已在功能分支实现，PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13) 仍为 Draft、尚未合并；其 CI Run [#432](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49108251007) 的 Backend、Frontend、Database Integration 三个 Job 均通过，人工业务验收仍待完成。D5 专业验收与返修在 `feature/d5-acceptance-rework` 上继续开发，PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 仍为 Draft 并堆叠在 D4 之上；CI Run [#485](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49129760098) 的三个 Job 尚在排队，不能宣称 D5 自动化验证通过。自动化 CI 通过不代表人工验收完成；本项目仍处于课程开发阶段，不应直接部署公网。
 
 ## 技术基线
 
@@ -183,6 +183,6 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 见 [D5 专业验收、返修闭环与特殊终止说明](docs/engineering/d5-acceptance-rework.md)。D5 使用 V18 增量迁移，提供追加式验收指派历史、验收结论与检查项、拒绝验收后的返修闭环，以及双业务管理员审批的特殊终止。返修沿用原工单编号并调用 D4 维修流程创建下一维修轮次。
 
 - PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 仍为 Draft，当前堆叠在 D4 分支之上，尚未合并。
-- CI [Run #483](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49126852837) 的 Backend、Frontend、Database Integration 均处于 Queued，尚无测试结论。仓库当前只有一个 self-hosted Runner；最近检查时 Runner 正在处理其他 workflow，D5 Job 等待其空闲。
+- CI [Run #485](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49129760098)（前一文档同步提交对应的运行记录）的 Backend、Frontend、Database Integration 均处于 Queued，尚无测试结论。仓库当前只有一个 self-hosted Runner；最近检查时 Runner 正在处理其他 workflow，D5 Job 等待其空闲。
 - 特殊终止审批保留申请时的工单快照，并记录决策时的当前状态与版本；过期申请仍可由另一名管理员拒绝，审批通过则必须重新验证当前工单状态。
-- D5 自动化与人工验收均未完成前，不得合并 PR #14 或宣称 D5 已完成。 CI 会在 PR head 每次更新后重新触发；本文件中的 Run 编号是已核验的运行记录，合并前应以 PR #14 的 Checks 页最新结果为准。
+- D5 自动化与人工验收均未完成前，不得合并 PR #14 或宣称 D5 已完成。 CI 会在 PR head 每次更新后重新触发；本文件中的 Run 编号是已核验的运行记录；本次文档同步本身也会触发新的 PR CI，合并前应以 PR #14 的 Checks 页最新结果为准。

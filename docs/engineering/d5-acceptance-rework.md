@@ -96,8 +96,8 @@ PENDING_ACCEPTANCE
 
 ## 7. 当前待完成事项
 
-1. 等待 PR #14 的 CI Run #483 从 Queued 进入执行；最近一次只读检查确认仓库唯一的 self-hosted Runner 正忙于另一个 workflow，三个 D5 Job 正等待 Runner 空闲。
-2. Run #483 启动后，检查 Backend、Frontend、Database Integration 全部结果；重点确认 V18 迁移、V17→V18 存量升级、D5 浏览器验收/返修流程、特殊终止审批和幂等测试。
+1. 等待 PR #14 最新 CI 运行从 Queued 进入执行；已核验 Run #485（Run #483 是前一代码提交对应的运行记录）仍排队。最近一次只读检查确认仓库唯一的 self-hosted Runner 正忙于另一个 workflow，三个 D5 Job 正等待 Runner 空闲。
+2. 最新 CI 启动后，检查 Backend、Frontend、Database Integration 全部结果；重点确认 V18 迁移、V17→V18 存量升级、D5 浏览器验收/返修流程、特殊终止审批和幂等测试。
 3. 如发现编译、迁移、权限、并发或集成问题，修复后在最新提交重新执行完整 CI；不得把排队状态记录为通过。
 4. 重点人工验证：验收人员不能验收自己维修的工单；不同区域不可越权；两名管理员独立审批；通知失败时事务回滚；浏览器证据预览。
 5. D4 PR #13 合入 develop 并完成合并后 CI 后，再将 D5 PR #14 的目标分支切换为 develop，并重新跑完整 CI。
@@ -130,6 +130,6 @@ PENDING_ACCEPTANCE
 ### 8.3 最新 PR 与 CI
 
 - D4 PR #13：Run #432 的三个 Job 全部成功（3/3），但 PR 仍为 Draft，人工验收待完成。
-- D5 PR #14：Run #483 的三个 Job 均 Queued，尚无 D5 测试结果。只读检查显示仓库只有一个 Runner，检查时它正忙于其他 workflow；D5 Job 等待 Runner 空闲。
-- 本轮没有合并 PR、没有部署，也没有修改 `main` 或 `develop`。
+- D5 PR #14：Run #485 的三个 Job 均 Queued，尚无 D5 测试结果。只读检查显示仓库只有一个 Runner，检查时它正忙于其他 workflow；D5 Job 等待 Runner 空闲。
+- 本轮没有合并 PR、没有部署，也没有修改 `main` 或 `develop`。本次文档同步会触发新的 PR CI；合并前以 PR #14 Checks 页最新运行结果为准。
 - PR head 每次更新都会触发新 CI；Run #483 是前一代码提交对应的记录，后续文档提交会生成新的 Run。合并前以 PR #14 Checks 页最新一次完整结果为准。
