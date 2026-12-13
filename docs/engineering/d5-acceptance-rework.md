@@ -132,3 +132,4 @@ PENDING_ACCEPTANCE
 - D4 PR #13：Run #432 的三个 Job 全部成功（3/3），但 PR 仍为 Draft，人工验收待完成。
 - D5 PR #14：Run #483 的三个 Job 均 Queued，尚无 D5 测试结果。只读检查显示仓库只有一个 Runner，检查时它正忙于其他 workflow；D5 Job 等待 Runner 空闲。
 - 本轮没有合并 PR、没有部署，也没有修改 `main` 或 `develop`。
+- PR head 每次更新都会触发新 CI；Run #483 是前一代码提交对应的记录，后续文档提交会生成新的 Run。合并前以 PR #14 Checks 页最新一次完整结果为准。

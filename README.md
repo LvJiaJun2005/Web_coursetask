@@ -185,4 +185,4 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 仍为 Draft，当前堆叠在 D4 分支之上，尚未合并。
 - CI [Run #483](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49126852837) 的 Backend、Frontend、Database Integration 均处于 Queued，尚无测试结论。仓库当前只有一个 self-hosted Runner；最近检查时 Runner 正在处理其他 workflow，D5 Job 等待其空闲。
 - 特殊终止审批保留申请时的工单快照，并记录决策时的当前状态与版本；过期申请仍可由另一名管理员拒绝，审批通过则必须重新验证当前工单状态。
-- D5 自动化与人工验收均未完成前，不得合并 PR #14 或宣称 D5 已完成。
+- D5 自动化与人工验收均未完成前，不得合并 PR #14 或宣称 D5 已完成。 CI 会在 PR head 每次更新后重新触发；本文件中的 Run 编号是已核验的运行记录，合并前应以 PR #14 的 Checks 页最新结果为准。
