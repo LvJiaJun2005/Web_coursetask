@@ -182,3 +182,12 @@ D4 至少覆盖 V1.5 的 T32—T41：
 3. 再完成维修轮次、时间轴、附件关联和结果提交。
 4. 最后完成前端管理员派单界面、维修人员工作台、真实浏览器联调和存量升级验证。
 5. 每个小阶段均在本分支提交；CI、专项测试、代码审查全部通过后才合并至 `develop`。人工验收未完成必须明确列出，不得宣称最终验收通过。
+
+
+## 8. 最新 CI 跟进（2026-12-13）
+
+- PR #13 当前仍为 Draft，目标分支为 `develop`；本次验证使用本地 Self-hosted Runner，不涉及 GitHub-hosted Runner。
+- Run #431（HEAD `3694127a4d979b9e6e6a4f63d233d40a65b9171582b5499d1b062d8a29aed3b1`）：Frontend 与 Backend Job 通过；Database Integration Job 已成功启动 PostGIS、完成 Flyway V1—V16 迁移，并通过 D2-3、D4-1、D4-2、D4-3 schema 检查。
+- Run #431 在 D4-3 真实维修结果提交流程中失败。后端日志确认根因是通知服务插入 `REPAIR_SUBMITTED` 时，V11 创建的 `user_notifications_notification_code_check` 约束没有包含该通知代码；不是 Runner 离线、数据库未启动或 Flyway 迁移失败。
+- 修复采用新增 Flyway V17，扩展通知代码允许集合并保留 V11 的既有代码；不修改已发布的 V1—V16 迁移。同步增加 schema 断言及 V16→V17 存量升级测试，并将 V7→V17 完整升级链纳入 CI。
+- 修复提交后的 CI 结果尚待执行；D4 人工验收也仍未完成。不能以本次静态修复或 schema 检查替代真实浏览器与数据库集成验收。
