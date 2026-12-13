@@ -485,7 +485,7 @@ public class AcceptanceService {
               ||Boolean.TRUE.equals(jdbc.query("""
                 SELECT EXISTS(SELECT 1 FROM app.work_order_repair_rounds
                   WHERE work_order_id=? AND status='IN_PROGRESS')
-                """,rs->rs.next()&&rs.getBoolean(1),workOrderId)))
+                """,rs->rs.next()&&rs.getBoolean(1),workOrderId))))
             throw new AcceptanceBusinessRuleException("The current work-order state is not safely terminable; the request may still be rejected.");
 
         Timestamp now=databaseNow();
