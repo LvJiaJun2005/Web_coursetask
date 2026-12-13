@@ -129,7 +129,8 @@ round_id=$(uid)
 
 # A special termination request cannot bypass an active repair or its mandatory safety controls.
 active_termination_body='{"reason":"Must be rejected while repair is active.","evidenceDescription":"No safe interruption evidence is defined for an active repair round."}'
-request root POST "/api/work-orders/$order_id/termination-requests" 422 "$active_termination_body" "" d5-termination-active-001
+active_termination_version=$(sql "SELECT row_version FROM app.work_orders WHERE id=$order_id")
+request root POST "/api/work-orders/$order_id/termination-requests" 422 "$active_termination_body" "$active_termination_version" d5-termination-active-001
 check '.error.code=="BUSINESS_RULE_VIOLATION"'
 
 python3 scripts/tests/make-fault-image-fixtures.py "$work"
@@ -178,7 +179,7 @@ termination_order_id=$(sql "SELECT id FROM app.work_orders WHERE event_descripti
 [[ -n "$termination_order_id" ]]
 termination_version=$(sql "SELECT row_version FROM app.work_orders WHERE id=$termination_order_id")
 termination_body='{"reason":"Facility has been decommissioned and no further repair is required.","evidenceDescription":"The regional asset owner confirmed the facility has been removed from service; the decommissioning record is archived."}'
-request root POST "/api/work-orders/$termination_order_id/termination-requests" 201 "$termination_body" "" d5-termination-request-001
+request root POST "/api/work-orders/$termination_order_id/termination-requests" 201 "$termination_body" "$termination_version" d5-termination-request-001
 termination_request_id=$(uid)
 request root POST "/api/work-order-termination-requests/$termination_request_id/decisions" 422 \
   '{"decision":"APPROVE","reason":"Self approval must be denied."}' "$termination_version" d5-termination-self-001
