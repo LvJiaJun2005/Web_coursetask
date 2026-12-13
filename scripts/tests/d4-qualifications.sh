@@ -8,6 +8,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 base="${BACKEND_BASE_URL:-http://localhost:8080}"
 fixture_password='D4TestOnly-2026-Strong!'
+d2_fixture_password='D2TestOnly-2026-Strong!'
 count=0
 
 request() {
@@ -89,7 +90,7 @@ create_report_and_order() {
   created_order_id=$(uid)
 }
 
-login campus d2-public-CAMPUS_USER "$fixture_password"
+login campus d2-public-CAMPUS_USER "$d2_fixture_password"
 create_report_and_order one "D4-2 electrical qualification required fixture one"
 order_one=$created_order_id
 set_snapshot=$(jq -er '.data.qualificationRequirementSetId' "$work/response.json")
