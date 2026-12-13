@@ -36,6 +36,16 @@ test('real backend: assigned acceptor reviews evidence and rejects into the rewo
   const decisionResponse=await decisionResponsePromise
   const responseBody=await decisionResponse.text()
   const alertText=await page.getByRole('alert').textContent().catch(()=>null)
+  const statusCount=await page.getByRole('status').count().catch(()=>-1)
+  const bodyText=await page.locator('body').innerText().catch(()=>'<body unavailable>')
+  console.log('[D5 decision diagnostic]', JSON.stringify({
+    responseStatus:decisionResponse.status(),
+    responseBody,
+    alertText,
+    url:page.url(),
+    statusCount,
+    bodyText:bodyText.slice(0,4000),
+  }))
   expect(decisionResponse.status(),
     `Acceptance decision failed: HTTP ${decisionResponse.status()}; response=${responseBody}; UI error=${alertText}`
   ).toBe(201)
