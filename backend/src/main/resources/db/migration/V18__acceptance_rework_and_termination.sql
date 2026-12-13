@@ -515,11 +515,13 @@ CREATE TRIGGER work_order_termination_request_insert_guard
 
 CREATE FUNCTION app.protect_work_order_termination_request()
 RETURNS trigger LANGUAGE plpgsql AS $d5_termination_update$
-DECLARE order_region BIGINT; expected_event VARCHAR(40);
+DECLARE order_region BIGINT; order_status VARCHAR(32); order_version BIGINT;
+        expected_event VARCHAR(40);
 BEGIN
  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Termination request history is retained'; END IF;
- SELECT region_id_snapshot INTO order_region
- FROM app.work_orders WHERE id=OLD.work_order_id;
+ SELECT region_id_snapshot,status,row_version
+ INTO order_region,order_status,order_version
+ FROM app.work_orders WHERE id=OLD.work_order_id FOR UPDATE;
  expected_event:=CASE NEW.status
    WHEN 'APPROVED' THEN 'WORK_ORDER_TERMINATION_APPROVED'
    WHEN 'REJECTED' THEN 'WORK_ORDER_TERMINATION_REJECTED'
@@ -536,6 +538,12 @@ BEGIN
     OR NEW.request_digest IS DISTINCT FROM OLD.request_digest
     OR NEW.created_at IS DISTINCT FROM OLD.created_at
     OR OLD.status<>'PENDING' OR NEW.status NOT IN ('APPROVED','REJECTED')
+    OR order_status IS DISTINCT FROM OLD.requested_work_order_status
+    OR order_version IS DISTINCT FROM OLD.requested_work_order_row_version
+    OR order_status NOT IN ('PENDING_DISPATCH','DISPATCHED','PENDING_ACCEPTANCE','REWORKING')
+    OR (NEW.status='APPROVED' AND EXISTS(
+      SELECT 1 FROM app.work_order_repair_rounds
+      WHERE work_order_id=OLD.work_order_id AND status='IN_PROGRESS'))
     OR NEW.decided_by IS NULL OR NEW.decided_by=OLD.requested_by
     OR NEW.decided_at IS NULL OR NEW.decision_reason IS NULL
     OR length(btrim(NEW.decision_reason))=0
