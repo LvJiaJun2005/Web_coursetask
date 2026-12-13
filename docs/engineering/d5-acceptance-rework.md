@@ -132,8 +132,8 @@ PENDING_ACCEPTANCE
 ### 8.3 最新 PR 与 CI
 
 - D4 PR #13：Run #432 的三个 Job 全部成功（3/3），但 PR 仍为 Draft，人工验收待完成。
-- D5 PR #14：历史 Run #457 的 Backend 与 Database Integration 失败、Frontend 通过；D5 专项脚本此前未被 CI 调用。本轮已修复编译和 V18 触发函数变量冲突，并接入 D5 API/浏览器与 V17→V18 升级测试。当前补丁还修复 D5 脚本重复执行，并补齐终止历史 API 的申请时版本返回。最新 PR head 的 CI 尚待完成，不能据历史运行推断通过。
-- 本轮没有合并 PR、没有部署，也没有修改 `main` 或 `develop`。本次文档同步会触发新的 PR CI；合并前以 PR #14 Checks 页最新运行结果为准。
+- D5 PR #14：Run #495 的 Backend 24 项测试通过、Frontend 通过；Database Integration 的 D1/D2/D3/D4 集成通过，但在 D5 权限预检处失败。原因是测试把列级 INSERT 当作表级 INSERT 检查；当前提交已改用 PostgreSQL 列级权限函数并增加诊断。D5 浏览器/API 与 V17→V18 存量升级尚未执行。
+- 本轮没有合并 PR、没有部署，也没有修改 `main` 或 `develop`。本次提交会触发新的 PR CI；合并前以 PR #14 Checks 页最新运行结果为准。
 - PR head 每次更新都会触发新 CI；Run #457 和 #486 均对应修复前代码，不得用作本轮修复的验收证据。合并前以 PR #14 Checks 页最新一次完整结果为准。
 
 
@@ -178,8 +178,8 @@ CI 增加了并发组 `CI-PR-14`，同一 PR 有新提交时会取消旧运行�
 
 ### 10.3 最新验证状态
 
-- 历史 Run #457 的 Java 编译错误和 V18 D4 状态触发函数变量名回归已在后续提交修复；Run #490 又暴露 requestTermination 中一处多余右括号，该错误也已修复。Run #490 的 Frontend 仍在执行阶段，不能据此宣称整轮 CI 通过。
-- 本轮代码与文档同步提交会触发新的 PR #14 CI；当前尚无本轮提交的 CI 结果。必须等待 Backend、Frontend、Database Integration 全部成功，再进行人工验收和合并评估。
+- 历史 Run #457 的 Java 编译错误、V18 D4 状态触发函数变量名回归，以及 Run #490 的 requestTermination 多余右括号均已修复。Run #495 的 Backend/Frontend 通过，但 Database Integration 在 D5 权限预检处失败；D5 浏览器/API 与 V17→V18 存量升级测试尚未执行。
+- 当前提交修正 D5 权限预检中的列级 INSERT 断言；新的完整 CI 尚待结果。必须等待 Backend、Frontend、Database Integration 全部成功，再进行人工验收和合并评估。
 - PR #13 仍须先于 PR #14 合并；本轮没有合并 PR、没有部署，也没有修改 `main` 或 `develop`。
 
 
@@ -197,4 +197,13 @@ CI 增加了并发组 `CI-PR-14`，同一 PR 有新提交时会取消旧运行�
 - D5 有意只向 `app_runtime` 授予验收指派历史表的 SELECT/INSERT 权限，禁止 UPDATE/DELETE，以维持追加式历史。
 - `activeAssignment()` 与 `currentAssignment()` 原先使用 `FOR UPDATE OF c,a`，同时尝试锁定可变的当前指针和不可变的历史指派行；PostgreSQL 对被 `FOR UPDATE` 锁定的历史表还要求 UPDATE 权限，与最小权限设计冲突。
 - 已将两个查询调整为只锁定当前指针 `c`。历史指派行保持不可修改，通过当前指针行锁串行化验收决策与人员变更，不授予历史表 UPDATE 权限。
-- D5 专项脚本新增运行账号 SELECT/INSERT 可用、UPDATE/DELETE 不可用的显式权限断言。下一轮完整 CI 将验证验收拒绝、人员变更、返修第二轮和最终验收流程。
+- D5 专项脚本增加运行账号 SELECT、指定列 INSERT 可用且 UPDATE/DELETE 不可用的显式权限断言；`activeAssignment()` 与 `currentAssignment()` 仅锁定可变当前指针 `c`，不锁定追加式历史表 `a`。Run #495 的 D5 预检因使用表级 `has_table_privilege(..., 'INSERT')` 误检列级授权而退出，业务浏览器测试尚未开始。当前提交将断言改为 `has_any_column_privilege` 和逐列 `has_column_privilege`，并让断言失败输出具体说明。
+
+
+### 10.6 D5 列级 INSERT 权限断言修正（2026-12-14）
+
+- Run #495 的 Backend 24 项单元测试、Frontend 以及 D1/D2/D3/D4 集成测试均通过；Database Integration 在 D5 脚本最初的权限预检处以退出码 1 结束，尚未运行 D5 浏览器/API 测试，也未运行 V17→V18 存量升级测试。
+- V18 对 `work_order_acceptance_assignments` 的 INSERT 是列级授权，不是整表 INSERT。PostgreSQL 的 `has_table_privilege` 检查表级 ACL；列级授权应使用 `has_column_privilege`，检查至少一个列授权可用可用 `has_any_column_privilege`。参见 PostgreSQL 官方文档：https://www.postgresql.org/docs/current/functions-info.html。
+- 已将 D5 预检改为：验证 SELECT 表级权限；验证八个服务写入列均有 INSERT 权限；验证存在列级 INSERT；验证不存在表级 INSERT、UPDATE 和 DELETE 权限。
+- 新增 `assert_sql` 辅助函数，权限断言失败时会输出预期值、实际值和具体检查说明，避免 `set -e` 使失败表现为无诊断的退出码 1。
+- 本轮只修正测试表达，不扩大数据库授权、不修改 V18 迁移权限，不放宽追加式历史表的不可变约束。下一轮 CI 必须继续验证 D5 拒绝验收、指派变更、第二轮维修、最终验收、双管理员特殊终止以及 V17→V18 存量升级。

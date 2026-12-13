@@ -47,6 +47,14 @@ login() {
 sql() {
   PGPASSWORD="$DB_PASSWORD" psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" -c "$1"
 }
+assert_sql() {
+  local expected="$1" description="$2" query="$3" actual
+  actual="$(sql "$query")"
+  if [[ "$actual" != "$expected" ]]; then
+    printf 'FAIL: %s; expected=%s, actual=%s\n' "$description" "$expected" "$actual" >&2
+    exit 1
+  fi
+}
 uid() { jq -er '.data.id' "$work/response.json"; }
 upload_attachment() {
   local actor="$1" round_id="$2" file="$3" purpose="$4" key="$5"
@@ -74,10 +82,18 @@ original_assignment_id=$(sql "SELECT assignment_id FROM app.work_order_acceptanc
 [[ -n "$order_no" && -n "$region_id" && -n "$original_acceptor_id" && -n "$original_assignment_id" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_current c JOIN app.work_order_acceptance_assignments a ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id WHERE c.work_order_id=$order_id AND c.status='ACTIVE' AND a.acceptor_user_id=$original_acceptor_id")" == "1" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_assignments WHERE work_order_id=$order_id")" == "1" ]]
-[[ "$(sql "SELECT has_table_privilege(current_user,'app.work_order_acceptance_assignments','SELECT')")" == "t" ]]
-[[ "$(sql "SELECT has_table_privilege(current_user,'app.work_order_acceptance_assignments','INSERT')")" == "t" ]]
-[[ "$(sql "SELECT has_table_privilege(current_user,'app.work_order_acceptance_assignments','UPDATE')")" == "f" ]]
-[[ "$(sql "SELECT has_table_privilege(current_user,'app.work_order_acceptance_assignments','DELETE')")" == "f" ]]
+assert_sql t "app_runtime can read append-only acceptance assignment history" \
+  "SELECT has_table_privilege(current_user,'app.work_order_acceptance_assignments','SELECT')"
+assert_sql t "app_runtime has column-level INSERT on acceptance assignment history" \
+  "SELECT has_any_column_privilege(current_user,'app.work_order_acceptance_assignments','INSERT')"
+assert_sql t "app_runtime can insert all service-owned assignment columns" \
+  "SELECT has_column_privilege(current_user,'app.work_order_acceptance_assignments','work_order_id','INSERT') AND has_column_privilege(current_user,'app.work_order_acceptance_assignments','assignment_no','INSERT') AND has_column_privilege(current_user,'app.work_order_acceptance_assignments','acceptor_user_id','INSERT') AND has_column_privilege(current_user,'app.work_order_acceptance_assignments','assigned_by','INSERT') AND has_column_privilege(current_user,'app.work_order_acceptance_assignments','reason','INSERT') AND has_column_privilege(current_user,'app.work_order_acceptance_assignments','supersedes_assignment_id','INSERT') AND has_column_privilege(current_user,'app.work_order_acceptance_assignments','idempotency_key','INSERT') AND has_column_privilege(current_user,'app.work_order_acceptance_assignments','request_digest','INSERT')"
+assert_sql f "app_runtime does not have table-wide INSERT on acceptance assignment history" \
+  "SELECT has_table_privilege(current_user,'app.work_order_acceptance_assignments','INSERT')"
+assert_sql f "app_runtime cannot update append-only acceptance assignment history" \
+  "SELECT has_table_privilege(current_user,'app.work_order_acceptance_assignments','UPDATE')"
+assert_sql f "app_runtime cannot delete append-only acceptance assignment history" \
+  "SELECT has_table_privilege(current_user,'app.work_order_acceptance_assignments','DELETE')"
 
 login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
 root_id=$(sql "SELECT id FROM app.users WHERE username='$BOOTSTRAP_ADMIN_USERNAME'")

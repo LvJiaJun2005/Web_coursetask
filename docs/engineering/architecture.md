@@ -37,5 +37,5 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 
 - D0–D3 已进入 `develop`。
 - D4 位于功能分支并通过 PR #13 的 CI Run #432（Backend、Frontend、Database Integration 3/3）；PR #13 仍为 Draft，人工验收未完成。
-- D5 位于 `feature/d5-acceptance-rework`，以 D4 为基线堆叠开发；PR #14 仍为 Draft。历史 CI 暴露的 Java 编译错误（Run #457 第 488 行缺少右括号、Run #490 第 423 行多余右括号）与 V18 对 D4 状态触发函数的变量名回归已修复；D5 浏览器/API 集成与 V17→V18 存量升级测试已接入 CI，且 D5 专项脚本只在 D4 fixture 准备后执行一次。特殊终止历史 API 现在返回申请时状态/版本与审批时状态/版本，管理员界面同时展示两组快照。最新 PR head 的完整 CI 尚待通过；CI 使用同一 PR 并发组取消过时运行。
+- D5 位于 `feature/d5-acceptance-rework`，以 D4 为基线堆叠开发；PR #14 仍为 Draft。历史 CI 暴露的 Java 编译错误（Run #457 第 488 行缺少右括号、Run #490 第 423 行多余右括号）与 V18 对 D4 状态触发函数的变量名回归已修复；Run #494 暴露的验收历史表锁定权限问题也已通过只锁定当前指针 `c` 修复。Run #495 的 Backend/Frontend 通过，D1/D2/D3/D4 集成通过，但 D5 权限预检因错误使用 `has_table_privilege(..., 'INSERT')` 检查列级授权而提前退出；当前提交已修正为列级权限断言。D5 浏览器/API 与 V17→V18 存量升级尚未获得通过证据。特殊终止历史 API 返回申请时与审批时状态/版本，管理员界面展示两组快照。CI 使用同一 PR 并发组取消过时运行。
 - D4/D5 尚未合并至 `develop`，也未部署。后续合并顺序必须先 D4、后 D5。
