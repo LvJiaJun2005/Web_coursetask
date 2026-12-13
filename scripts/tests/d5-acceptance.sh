@@ -163,10 +163,19 @@ request technician POST "/api/repair-rounds/$round_id/submissions" 201 "$result_
 [[ "$(sql "SELECT count(*) FROM app.work_order_repair_rounds WHERE work_order_id=$order_id")" == "2" ]]
 [[ "$(sql "SELECT status FROM app.work_order_repair_rounds WHERE id=$round_id")" == "SUBMITTED" ]]
 
-# The new active acceptor completes the second round; replay is idempotent and the final history is immutable.
+# The superseded acceptor must lose access to the new round and its evidence; only the current pointer can read it.
+login previous-acceptor d3-acceptor-a1 "$acceptor_password"
+request previous-acceptor GET "/api/work-orders/$order_id/acceptance" 404
+request previous-acceptor GET "/api/work-orders/$order_id/repair-rounds" 404
+request previous-acceptor GET "/api/repair-rounds/$round_id/attachments" 404
+
+# The new active acceptor can read the current task, repair timeline and evidence.
 login second-acceptor d5-acceptor-second "$fixture_password"
 request second-acceptor GET /api/acceptor/work-orders 200
 check --argjson id "$order_id" 'any(.data[];.workOrderId==$id and .roundNo==2)'
+request second-acceptor GET "/api/work-orders/$order_id/acceptance" 200
+request second-acceptor GET "/api/work-orders/$order_id/repair-rounds" 200
+request second-acceptor GET "/api/repair-rounds/$round_id/attachments" 200
 version=$(sql "SELECT row_version FROM app.work_orders WHERE id=$order_id")
 accept_body='{"decision":"ACCEPT","opinion":"复核维修后设备运行正常，证据与安全记录完整。","rejectionReason":null,"checks":[{"itemCode":"FAULT_RESOLVED","result":"PASS","note":null},{"itemCode":"RESULT_EVIDENCE","result":"PASS","note":null},{"itemCode":"SAFETY_COMPLIANCE","result":"PASS","note":null},{"itemCode":"SITE_RESTORED","result":"PASS","note":null}]}'
 request second-acceptor POST "/api/work-orders/$order_id/acceptance-decisions" 201 "$accept_body" "$version" d5-accept-final-001
