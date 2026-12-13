@@ -161,7 +161,7 @@ request root GET "/api/work-orders/$order_one/dispatch-candidates" 200
 check --argjson id "$tech_id" 'any(.data.candidates[];.id==$id and .qualificationAssessment=="MATCHED")'
 
 # A work order created after publication snapshots v2 and has no mandatory qualification.
-login campus d2-public-CAMPUS_USER "$fixture_password"
+login campus d2-public-CAMPUS_USER "$d2_fixture_password"
 create_report_and_order two "D4-2 electrical qualification required fixture two"
 order_two=$created_order_id
 request root GET "/api/work-orders/$order_two" 200
