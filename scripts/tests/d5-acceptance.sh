@@ -88,7 +88,15 @@ export D5_ACCEPTANCE_USERNAME=d3-acceptor-a1
 export D5_ACCEPTANCE_PASSWORD="$acceptor_password"
 export D5_ACCEPTANCE_BROWSER_WORK_ORDER_NO="$order_no"
 cd frontend
-npx playwright test tests/acceptance.integration.spec.ts
+if npx playwright test tests/acceptance.integration.spec.ts; then
+  :
+else
+  echo "D5 acceptance browser test failed; filtered backend exceptions follow." >&2
+  if [[ -f /tmp/backend.log ]]; then
+    grep -E 'ERROR|Exception|Caused by|SQLState|PSQLException|AcceptanceService' /tmp/backend.log | tail -n 120 >&2 || true
+  fi
+  exit 1
+fi
 cd ..
 [[ "$(sql "SELECT status FROM app.work_orders WHERE id=$order_id")" == "REWORKING" ]]
 [[ "$(sql "SELECT status FROM app.work_order_repair_rounds WHERE work_order_id=$order_id ORDER BY round_no DESC LIMIT 1")" == "REWORK_REQUIRED" ]]
