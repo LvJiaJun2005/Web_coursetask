@@ -9,6 +9,9 @@ async function login(page: import('@playwright/test').Page, username: string, pa
 
 test('real backend: assigned acceptor reviews evidence and rejects into the rework state', async ({ page }) => {
   test.setTimeout(90_000)
+  const browserTestStarted=Date.now()
+  const logBrowserTiming=(stage:string)=>console.log('[D5_BROWSER_TIMING]',JSON.stringify({stage,elapsedMs:Date.now()-browserTestStarted,pageClosed:page.isClosed(),url:page.url()}))
+  page.on('close',()=>console.log('[D5_BROWSER_TIMING]',JSON.stringify({stage:'page-closed',elapsedMs:Date.now()-browserTestStarted})))
   const username=process.env.D5_ACCEPTANCE_USERNAME
   const password=process.env.D5_ACCEPTANCE_PASSWORD
   const workOrderNo=process.env.D5_ACCEPTANCE_BROWSER_WORK_ORDER_NO
@@ -23,6 +26,7 @@ test('real backend: assigned acceptor reviews evidence and rejects into the rewo
   await expect(page.getByRole('heading',{name:'维修结果',exact:true})).toBeVisible()
   await expect(page.getByRole('heading',{name:'维修证据',exact:true})).toBeVisible()
   await expect(page.getByText('arrival-before.png')).toBeVisible()
+  logBrowserTiming('evidence-loaded')
 
   const failedCheck=page.locator('.acceptance-check').filter({hasText:'故障现象已排除'})
   await failedCheck.locator('select').selectOption('FAIL')
@@ -32,12 +36,17 @@ test('real backend: assigned acceptor reviews evidence and rejects into the rewo
   const decisionResponsePromise=page.waitForResponse(response =>
     /\/api\/work-orders\/\d+\/acceptance-decisions$/.test(new URL(response.url()).pathname)
       && response.request().method()==='POST')
+  logBrowserTiming('before-decision-click')
   await page.getByRole('button',{name:'验收不通过，退回返修'}).click()
+  logBrowserTiming('after-decision-click')
   const decisionResponse=await decisionResponsePromise
+  logBrowserTiming('decision-response-headers')
   const responseBody=await decisionResponse.text()
+  logBrowserTiming('decision-response-body')
   const alertText=await page.getByRole('alert').textContent().catch(()=>null)
   const statusCount=await page.getByRole('status').count().catch(()=>-1)
   const bodyText=await page.locator('body').innerText().catch(()=>'<body unavailable>')
+  logBrowserTiming('before-dom-diagnostic')
   console.log('[D5 decision diagnostic]', JSON.stringify({
     responseStatus:decisionResponse.status(),
     responseBody,

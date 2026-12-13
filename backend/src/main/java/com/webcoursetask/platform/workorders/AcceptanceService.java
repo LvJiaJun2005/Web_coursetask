@@ -5,6 +5,8 @@ import com.webcoursetask.platform.auth.AppUserPrincipal;
 import com.webcoursetask.platform.auth.RegionAuthorizationService;
 import com.webcoursetask.platform.auth.RoleCode;
 import com.webcoursetask.platform.notifications.NotificationService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +22,10 @@ import java.util.Map;
 
 @Service
 public class AcceptanceService {
+    private static final Logger LOG=LoggerFactory.getLogger(AcceptanceService.class);
+    private static void d5Timing(long started,String stage,long workOrderId) {
+        LOG.info("D5_TIMING service=AcceptanceService stage={} workOrderId={} elapsedMs={}",stage,workOrderId,(System.nanoTime()-started)/1_000_000L);
+    }
     private final JdbcTemplate jdbc;
     private final RegionAuthorizationService authorization;
     private final NotificationService notifications;
@@ -303,8 +309,11 @@ public class AcceptanceService {
     @Transactional
     public Map<String,Object> decide(AppUserPrincipal actor,long workOrderId,String ifMatch,
         String idempotencyKey,DecisionRequest body) {
+        long timingStarted=System.nanoTime();
+        d5Timing(timingStarted,"start",workOrderId);
         authorization.lockIdentityWrites();
         authorizeAcceptor(actor);
+        d5Timing(timingStarted,"authorized",workOrderId);
         if(body==null)throw new IllegalArgumentException("An acceptance decision is required.");
         String decision=upper(body.decision(),List.of("ACCEPT","REJECT"),"acceptance decision");
         String opinion=required(body.opinion(),2000);
@@ -332,12 +341,15 @@ public class AcceptanceService {
         }
 
         WorkOrder current=order(workOrderId,true);
+        d5Timing(timingStarted,"work-order-locked",workOrderId);
         if(!coversRegion(actor.id(),current.regionId()))throw new AcceptanceNotFoundException();
         if(current.rowVersion()!=expected||!"PENDING_ACCEPTANCE".equals(current.status()))
             throw new AcceptanceConflictException();
         ActiveAssignment assignment=activeAssignment(workOrderId,true);
+        d5Timing(timingStarted,"assignment-loaded",workOrderId);
         if(assignment==null||assignment.acceptorId()!=actor.id())throw new AcceptanceNotFoundException();
         LatestRound round=latestRound(workOrderId,true);
+        d5Timing(timingStarted,"repair-round-loaded",workOrderId);
         if(round==null||!"SUBMITTED".equals(round.status()))
             throw new AcceptanceConflictException();
         if(round.technicianId()==actor.id())
@@ -347,6 +359,7 @@ public class AcceptanceService {
         details.put("repairRoundId",round.id());details.put("acceptanceAssignmentId",assignment.id());
         details.put("decision",decision);details.put("roundNo",round.roundNo());
         event(workOrderId,eventCode,actor.id(),details);
+        d5Timing(timingStarted,"event-inserted",workOrderId);
         Long decisionId=jdbc.queryForObject("""
             INSERT INTO app.work_order_acceptance_decisions(
               work_order_id,repair_round_id,acceptance_assignment_id,acceptor_user_id,
@@ -354,12 +367,14 @@ public class AcceptanceService {
             ) VALUES (?,?,?,?,?,?,?,?::jsonb,?,?,?) RETURNING id
             """,Long.class,workOrderId,round.id(),assignment.id(),actor.id(),decision,opinion,rejection,
             serialize(checks),expected,key,digest);
+        d5Timing(timingStarted,"decision-inserted",workOrderId);
         String roundStatus="ACCEPT".equals(decision)?"ACCEPTED":"REWORK_REQUIRED";
         int roundChanged=jdbc.update("""
             UPDATE app.work_order_repair_rounds SET status=?,row_version=row_version+1
             WHERE id=? AND status='SUBMITTED' AND row_version=?
             """,roundStatus,round.id(),round.rowVersion());
         if(roundChanged!=1)throw new AcceptanceConflictException();
+        d5Timing(timingStarted,"repair-round-updated",workOrderId);
         if("ACCEPT".equals(decision)) {
             int resolved=jdbc.update("""
                 UPDATE app.work_order_acceptance_current
@@ -374,18 +389,24 @@ public class AcceptanceService {
             WHERE id=? AND status='PENDING_ACCEPTANCE' AND row_version=?
             """,orderStatus,workOrderId,expected);
         if(orderChanged!=1)throw new AcceptanceConflictException();
+        d5Timing(timingStarted,"work-order-updated",workOrderId);
         audit(actor.id(),"WORK_ORDER_ACCEPTANCE_DECISION",decisionId,
             Map.of("workOrderId",workOrderId,"repairRoundId",round.id(),"decision",decision));
+        d5Timing(timingStarted,"audit-written",workOrderId);
         String title="ACCEPT".equals(decision)?"工单验收通过":"工单验收未通过，已进入返修";
         String message="工单 "+current.workOrderNo()+" 第 "+round.roundNo()+" 轮维修验收结果："+
             ("ACCEPT".equals(decision)?"通过。":"未通过。返修原因："+rejection);
         notifications.notifyUser(round.technicianId(),
             "ACCEPT".equals(decision)?"ACCEPTANCE_COMPLETED":"WORK_ORDER_REWORK_REQUIRED",
             title,message,"WORK_ORDER",workOrderId,"acceptance-decision:"+decisionId+":technician");
+        d5Timing(timingStarted,"technician-notified",workOrderId);
         notifications.notifyDispatchAdmins(current.regionId(),
             "ACCEPT".equals(decision)?"ACCEPTANCE_COMPLETED":"WORK_ORDER_REWORK_REQUIRED",
             title,message,"WORK_ORDER",workOrderId,"acceptance-decision:"+decisionId);
-        return decisionDetail(decisionId);
+        d5Timing(timingStarted,"dispatch-admins-notified",workOrderId);
+        Map<String,Object> result=decisionDetail(decisionId);
+        d5Timing(timingStarted,"decision-detail-loaded",workOrderId);
+        return result;
     }
 
     @Transactional

@@ -113,7 +113,7 @@ if npx playwright test tests/acceptance.integration.spec.ts; then
 else
   echo "D5 acceptance browser test failed; filtered backend exceptions follow." >&2
   if [[ -f /tmp/backend.log ]]; then
-    grep -E 'ERROR|Exception|Caused by|SQLState|PSQLException|AcceptanceService' /tmp/backend.log | tail -n 120 >&2 || true
+    grep -E 'D5_TIMING|ERROR|Exception|Caused by|SQLState|PSQLException|AcceptanceService' /tmp/backend.log | tail -n 180 >&2 || true
   fi
   exit 1
 fi

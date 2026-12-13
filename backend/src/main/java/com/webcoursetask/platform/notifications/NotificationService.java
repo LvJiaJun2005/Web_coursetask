@@ -2,6 +2,8 @@ package com.webcoursetask.platform.notifications;
 
 import com.webcoursetask.platform.auth.AppUserPrincipal;
 import com.webcoursetask.platform.auth.RegionAuthorizationService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,6 +15,7 @@ import java.util.Map;
 
 @Service
 public class NotificationService {
+    private static final Logger LOG=LoggerFactory.getLogger(NotificationService.class);
     private final JdbcTemplate jdbc;
     private final RegionAuthorizationService authorization;
 
@@ -72,6 +75,9 @@ public class NotificationService {
 
     public void notifyDispatchAdmins(long regionId, String code, String title, String message,
         String resourceType, long resourceId, String deduplicationPrefix) {
+        boolean traceD5="WORK_ORDER_REWORK_REQUIRED".equals(code)||"ACCEPTANCE_COMPLETED".equals(code);
+        long started=System.nanoTime();
+        if(traceD5)LOG.info("D5_TIMING service=NotificationService stage=dispatch-start regionId={} code={}",regionId,code);
         List<Long> recipients = jdbc.query("""
             SELECT DISTINCT p.user_id
             FROM app.effective_region_permissions p
@@ -81,10 +87,14 @@ public class NotificationService {
             WHERE p.permission_code='WORK_ORDER_DISPATCH' AND a.region_id=?
             ORDER BY p.user_id
             """, (rs, row) -> rs.getLong(1), regionId);
+        if(traceD5)LOG.info("D5_TIMING service=NotificationService stage=dispatch-recipients regionId={} count={} elapsedMs={}",regionId,recipients.size(),(System.nanoTime()-started)/1_000_000L);
         for (Long recipient : recipients) {
+            long recipientStarted=System.nanoTime();
             notifyUser(recipient, code, title, message, resourceType, resourceId,
                 deduplicationPrefix + ":admin:" + recipient);
+            if(traceD5)LOG.info("D5_TIMING service=NotificationService stage=dispatch-recipient regionId={} recipientId={} elapsedMs={}",regionId,recipient,(System.nanoTime()-recipientStarted)/1_000_000L);
         }
+        if(traceD5)LOG.info("D5_TIMING service=NotificationService stage=dispatch-complete regionId={} elapsedMs={}",regionId,(System.nanoTime()-started)/1_000_000L);
     }
 
     @Transactional(readOnly = true)
