@@ -219,21 +219,39 @@ request root POST "/api/work-order-termination-requests/$termination_request_id/
   '{"decision":"APPROVE","reason":"Self approval must be denied."}' "$termination_version" d5-termination-self-001
 check '.error.code=="BUSINESS_RULE_VIOLATION"'
 
+# Change the work-order version after the request; approval must use the current snapshot.
+termination_dispatch_version=$(sql "SELECT row_version FROM app.work_orders WHERE id=$termination_order_id")
+termination_dispatch_body=$(jq -nc --argjson t "$tech_id" \
+  '{technicianUserId:$t,assignmentMode:"NORMAL",note:"Pending termination review",reason:null,responseDeadline:null}')
+request root POST "/api/work-orders/$termination_order_id/assignments" 201 "$termination_dispatch_body" "$termination_dispatch_version" d5-termination-dispatch-001
+termination_dispatch_id=$(uid)
+termination_decision_version=$(sql "SELECT row_version FROM app.work_orders WHERE id=$termination_order_id")
+
 termination_admin_body=$(jq -nc --arg p "$fixture_password" --argjson r "$region_id" \
   '{username:"d5-termination-admin",displayName:"D5 Termination Reviewer",password:$p,roleCode:"BUSINESS_ADMIN",regionIds:[$r],permissionCodes:["WORK_ORDER_READ_SCOPED","WORK_ORDER_DISPATCH"],email:"d5-termination-admin@example.invalid"}')
 request root POST /api/users 201 "$termination_admin_body"
 login termination-admin d5-termination-admin "$fixture_password"
-request termination-admin POST "/api/work-order-termination-requests/$termination_request_id/decisions" 201 \
+# A stale request on the now-closed rework order must still be rejectable by another administrator.
+closed_order_version=$(sql "SELECT row_version FROM app.work_orders WHERE id=$order_id")
+request termination-admin POST "/api/work-order-termination-requests/$stale_request_id/decisions" 201 \
+  '{"decision":"REJECT","reason":"The work order completed its repair and acceptance lifecycle; the old termination request is stale."}' \
+  "$closed_order_version" d5-termination-stale-reject-001
+check '.data.status=="REJECTED"'
+# The original request version is stale after dispatch; a decision using it must conflict.
+request termination-admin POST "/api/work-order-termination-requests/$termination_request_id/decisions" 409 \
   '{"decision":"APPROVE","reason":"Independent review confirmed the facility decommissioning evidence."}' \
   "$termination_version" d5-termination-approve-001
+request termination-admin POST "/api/work-order-termination-requests/$termination_request_id/decisions" 201 \
+  '{"decision":"APPROVE","reason":"Independent review confirmed the facility decommissioning evidence."}' \
+  "$termination_decision_version" d5-termination-approve-001
 check '.data.status=="APPROVED"'
 request termination-admin POST "/api/work-order-termination-requests/$termination_request_id/decisions" 201 \
   '{"decision":"APPROVE","reason":"Independent review confirmed the facility decommissioning evidence."}' \
-  "$termination_version" d5-termination-approve-001
+  "$termination_decision_version" d5-termination-approve-001
 check '.data.status=="APPROVED"'
 request termination-admin POST "/api/work-order-termination-requests/$termination_request_id/decisions" 409 \
   '{"decision":"REJECT","reason":"A different decision cannot reuse the same key."}' \
-  "$termination_version" d5-termination-approve-001
+  "$termination_decision_version" d5-termination-approve-001
 [[ "$(sql "SELECT status FROM app.work_orders WHERE id=$termination_order_id")" == "TERMINATED" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_current WHERE work_order_id=$termination_order_id AND status='ACTIVE'")" == "0" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_current WHERE work_order_id=$termination_order_id AND status='CANCELLED'")" == "1" ]]
