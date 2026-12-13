@@ -109,6 +109,8 @@ SELECT has_table_privilege('app_runtime','app.work_order_repair_rounds','SELECT'
  AND NOT has_table_privilege('app_runtime','app.work_order_repair_safety_assessments','DELETE')
  AND has_table_privilege('app_runtime','app.work_order_repair_submissions','SELECT')
  AND has_column_privilege('app_runtime','app.work_order_repair_submissions','diagnosis','INSERT')
+ AND has_column_privilege('app_runtime','app.work_order_repair_submissions','submitted_at','INSERT')
+ AND NOT has_column_privilege('app_runtime','app.work_order_repair_submissions','created_at','INSERT')
  AND NOT has_table_privilege('app_runtime','app.work_order_repair_submissions','UPDATE')
  AND has_column_privilege('app_runtime','app.work_orders','status','UPDATE');
 SQL

@@ -489,8 +489,9 @@ GRANT USAGE,SELECT ON SEQUENCE app.work_order_repair_attachments_id_seq TO app_r
 
 REVOKE INSERT,UPDATE,DELETE ON app.work_order_repair_submissions FROM app_runtime;
 GRANT SELECT ON app.work_order_repair_submissions TO app_runtime;
+-- The service supplies submitted_at explicitly so the submission and round transition share one timestamp.
 GRANT INSERT (work_order_id,repair_round_id,technician_user_id,diagnosis,action_taken,
- result_summary,idempotency_key,request_digest)
+ result_summary,submitted_at,idempotency_key,request_digest)
  ON app.work_order_repair_submissions TO app_runtime;
 GRANT USAGE,SELECT ON SEQUENCE app.work_order_repair_submissions_id_seq TO app_runtime;
 
