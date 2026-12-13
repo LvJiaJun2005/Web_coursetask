@@ -523,7 +523,9 @@ public class QualificationService {
               q.qualification_type AS "qualificationType",r.credential_number AS "credentialNumber",
               r.valid_from AS "validFrom",r.valid_until AS "validUntil",
               r.evidence_description AS "evidenceDescription",r.status,r.row_version AS "rowVersion",
-              r.submitted_at AS "submittedAt",r.updated_at AS "updatedAt"
+              r.submitted_at AS "submittedAt",r.updated_at AS "updatedAt",
+              (SELECT review.decision FROM app.technician_qualification_reviews review
+               WHERE review.record_id=r.id ORDER BY review.created_at DESC,review.id DESC LIMIT 1) AS "lastDecision"
             FROM app.technician_qualification_records r
             JOIN app.regions g ON g.id=r.region_id
             JOIN app.technician_qualifications q ON q.id=r.qualification_id
