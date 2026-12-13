@@ -176,6 +176,20 @@ public class RepairAttachmentService {
                 throw new RepairAttachmentNotFoundException();
             return;
         }
+        if(actor.roleCode()==RoleCode.ACCEPTOR){
+            if(!authorization.hasPermission(actor.id(),"ACCEPTANCE_CURRENT_ASSIGNMENT")
+                ||!coversRegion(actor.id(),owner.regionId()))
+                throw new RepairAttachmentNotFoundException();
+            Boolean assigned=jdbc.query("""
+                SELECT EXISTS(
+                  SELECT 1 FROM app.work_order_acceptance_assignments a
+                  JOIN app.work_orders w ON w.id=a.work_order_id
+                  WHERE a.work_order_id=? AND a.acceptor_user_id=? AND a.status='ACTIVE'
+                    AND w.status='PENDING_ACCEPTANCE')
+                """,rs->rs.next()&&rs.getBoolean(1),owner.workOrderId(),actor.id());
+            if(!Boolean.TRUE.equals(assigned))throw new RepairAttachmentNotFoundException();
+            return;
+        }
         if(actor.roleCode()!=RoleCode.BUSINESS_ADMIN
             ||!authorization.canAccessRegion(actor.id(),owner.regionId(),"WORK_ORDER_READ_SCOPED"))
             throw new RegionAuthorizationService.RegionScopeDeniedException();
