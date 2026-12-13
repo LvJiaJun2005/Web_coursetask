@@ -185,20 +185,29 @@ ALTER TABLE app.user_notifications
 
 CREATE FUNCTION app.validate_work_order_acceptance_assignment_insert()
 RETURNS trigger LANGUAGE plpgsql AS $d5_acceptance_assignment_insert$
-DECLARE order_region BIGINT; order_status VARCHAR(32); expected_no INTEGER;
+DECLARE
+ order_region BIGINT; order_status VARCHAR(32); expected_no INTEGER;
+ current_assignment_id BIGINT; current_status VARCHAR(16);
 BEGIN
- IF NEW.status<>'ACTIVE' THEN
-   RAISE EXCEPTION 'New acceptance assignments must begin active';
- END IF;
  SELECT region_id_snapshot,status INTO order_region,order_status
  FROM app.work_orders WHERE id=NEW.work_order_id FOR UPDATE;
  SELECT COALESCE(max(assignment_no),0)+1 INTO expected_no
  FROM app.work_order_acceptance_assignments WHERE work_order_id=NEW.work_order_id;
+ SELECT assignment_id,status INTO current_assignment_id,current_status
+ FROM app.work_order_acceptance_current WHERE work_order_id=NEW.work_order_id FOR UPDATE;
  IF order_region IS NULL OR order_status IN ('CLOSED','CANCELLED','TERMINATED')
-    OR NEW.assignment_no<>expected_no
-    OR EXISTS(SELECT 1 FROM app.work_order_acceptance_assignments
-      WHERE work_order_id=NEW.work_order_id AND status='ACTIVE') THEN
+    OR NEW.assignment_no<>expected_no THEN
    RAISE EXCEPTION 'An acceptance assignment requires an open order and the next unique assignment number';
+ END IF;
+ IF current_assignment_id IS NULL THEN
+   IF NEW.assignment_no<>1 OR NEW.supersedes_assignment_id IS NOT NULL THEN
+     RAISE EXCEPTION 'The first acceptance assignment cannot supersede a previous assignment';
+   END IF;
+ ELSE
+   IF NEW.supersedes_assignment_id IS DISTINCT FROM current_assignment_id
+      OR current_status NOT IN ('ACTIVE','INACTIVE') THEN
+     RAISE EXCEPTION 'A replacement must supersede the current unresolved assignment';
+   END IF;
  END IF;
  IF NOT EXISTS(SELECT 1 FROM app.users
    WHERE id=NEW.acceptor_user_id AND role_code='ACCEPTOR' AND status='ACTIVE')
@@ -228,66 +237,30 @@ CREATE TRIGGER work_order_acceptance_assignment_insert_guard
  BEFORE INSERT ON app.work_order_acceptance_assignments
  FOR EACH ROW EXECUTE FUNCTION app.validate_work_order_acceptance_assignment_insert();
 
+-- Assignment rows are genuinely append-only. Lifecycle state lives in the current pointer.
 CREATE FUNCTION app.protect_work_order_acceptance_assignment()
 RETURNS trigger LANGUAGE plpgsql AS $d5_acceptance_assignment_update$
 BEGIN
- IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Acceptance assignment history is retained'; END IF;
- IF NEW.id IS DISTINCT FROM OLD.id
-    OR NEW.work_order_id IS DISTINCT FROM OLD.work_order_id
-    OR NEW.assignment_no IS DISTINCT FROM OLD.assignment_no
-    OR NEW.acceptor_user_id IS DISTINCT FROM OLD.acceptor_user_id
-    OR NEW.assigned_by IS DISTINCT FROM OLD.assigned_by
-    OR NEW.assigned_at IS DISTINCT FROM OLD.assigned_at
-    OR NEW.reason IS DISTINCT FROM OLD.reason
-    OR NEW.idempotency_key IS DISTINCT FROM OLD.idempotency_key
-    OR NEW.request_digest IS DISTINCT FROM OLD.request_digest
-    OR NEW.created_at IS DISTINCT FROM OLD.created_at
-    OR OLD.status<>'ACTIVE'
-    OR NEW.status NOT IN ('REPLACED','RESOLVED','CANCELLED')
-    OR NEW.ended_by IS NULL OR NEW.ended_at IS NULL
-    OR NEW.end_reason IS NULL OR length(btrim(NEW.end_reason))=0 THEN
-   RAISE EXCEPTION 'Acceptance assignments may only be closed once with immutable history';
- END IF;
- IF NEW.status='RESOLVED' AND NOT EXISTS(
-   SELECT 1 FROM app.work_order_acceptance_decisions d
-   WHERE d.acceptance_assignment_id=OLD.id AND d.acceptor_user_id=OLD.acceptor_user_id
- ) THEN
-   RAISE EXCEPTION 'An acceptance assignment can resolve only after its final acceptance decision';
- END IF;
- IF NEW.status='REPLACED' AND NOT EXISTS(
-   SELECT 1 FROM app.work_order_events e
-   WHERE e.work_order_id=OLD.work_order_id AND e.event_code='ACCEPTANCE_ASSIGNEE_CHANGED'
-     AND e.actor_id=NEW.ended_by AND e.details->>'previousAssignmentId'=OLD.id::text
-     AND e.created_at>=transaction_timestamp()
- ) THEN
-   RAISE EXCEPTION 'Replacing an acceptance user requires an audited reassignment event';
- END IF;
- IF NEW.status='CANCELLED' AND NOT EXISTS(
-   SELECT 1 FROM app.work_order_events e
-   WHERE e.work_order_id=OLD.work_order_id AND e.event_code='WORK_ORDER_TERMINATION_APPROVED'
-     AND e.actor_id=NEW.ended_by AND e.details->>'acceptanceAssignmentId'=OLD.id::text
-     AND e.created_at>=transaction_timestamp()
- ) THEN
-   RAISE EXCEPTION 'Cancelling an acceptance assignment requires an approved termination event';
- END IF;
- RETURN NEW;
+ RAISE EXCEPTION 'Acceptance assignment history is append-only';
 END $d5_acceptance_assignment_update$;
 CREATE TRIGGER work_order_acceptance_assignment_update_guard
  BEFORE UPDATE OR DELETE ON app.work_order_acceptance_assignments
  FOR EACH ROW EXECUTE FUNCTION app.protect_work_order_acceptance_assignment();
 
--- Initial D3 assignees are automatically recorded for every newly created work order.
 CREATE FUNCTION app.create_initial_work_order_acceptance_assignment()
 RETURNS trigger LANGUAGE plpgsql AS $d5_acceptance_assignment_bootstrap$
+DECLARE assignment_id BIGINT;
 BEGIN
  INSERT INTO app.work_order_acceptance_assignments(
-   work_order_id,assignment_no,acceptor_user_id,assigned_by,reason,status,
+   work_order_id,assignment_no,acceptor_user_id,assigned_by,reason,supersedes_assignment_id,
    idempotency_key,request_digest
  ) VALUES (
    NEW.id,1,NEW.current_acceptance_user_id,NEW.created_by,
-   '工单创建时的初始验收指派','ACTIVE',
-   'initial:'||NEW.id::text,repeat('0',64)
- );
+   '工单创建时的初始验收指派',NULL,'initial:'||NEW.id::text,repeat('0',64)
+ ) RETURNING id INTO assignment_id;
+ INSERT INTO app.work_order_acceptance_current(
+   work_order_id,assignment_id,status,updated_by
+ ) VALUES (NEW.id,assignment_id,'ACTIVE',NEW.created_by);
  RETURN NEW;
 END $d5_acceptance_assignment_bootstrap$;
 CREATE TRIGGER work_order_acceptance_assignment_bootstrap
@@ -297,54 +270,113 @@ CREATE TRIGGER work_order_acceptance_assignment_bootstrap
 CREATE FUNCTION app.require_work_order_acceptance_assignment_event()
 RETURNS trigger LANGUAGE plpgsql AS $d5_acceptance_assignment_event$
 BEGIN
- IF TG_OP='INSERT' THEN
-   IF NEW.assignment_no=1 AND EXISTS(
+ IF NEW.supersedes_assignment_id IS NULL THEN
+   IF NOT EXISTS(
      SELECT 1 FROM app.work_order_events e
      WHERE e.work_order_id=NEW.work_order_id AND e.event_code='WORK_ORDER_CREATED'
        AND e.actor_id=NEW.assigned_by
        AND e.details->>'acceptanceUserId'=NEW.acceptor_user_id::text
        AND e.created_at>=transaction_timestamp()
-   ) THEN RETURN NULL; END IF;
+   ) THEN
+     RAISE EXCEPTION 'An initial acceptance assignment requires its work-order creation event';
+   END IF;
+ ELSE
    IF NOT EXISTS(
      SELECT 1 FROM app.work_order_events e
      WHERE e.work_order_id=NEW.work_order_id AND e.event_code='ACCEPTANCE_ASSIGNEE_CHANGED'
        AND e.actor_id=NEW.assigned_by
+       AND e.details->>'previousAssignmentId'=NEW.supersedes_assignment_id::text
        AND e.details->>'newAcceptorUserId'=NEW.acceptor_user_id::text
        AND e.details->>'assignmentNo'=NEW.assignment_no::text
        AND e.created_at>=transaction_timestamp()
    ) THEN
-     RAISE EXCEPTION 'A new acceptance assignment requires a matching audited event';
-   END IF;
- ELSE
-   IF NEW.status='REPLACED' AND NOT EXISTS(
-     SELECT 1 FROM app.work_order_events e
-     WHERE e.work_order_id=NEW.work_order_id AND e.event_code='ACCEPTANCE_ASSIGNEE_CHANGED'
-       AND e.actor_id=NEW.ended_by AND e.details->>'previousAssignmentId'=NEW.id::text
-       AND e.created_at>=transaction_timestamp()
-   ) THEN
-     RAISE EXCEPTION 'Replacing an acceptance assignment requires a matching event';
-   END IF;
-   IF NEW.status='RESOLVED' AND NOT EXISTS(
-     SELECT 1 FROM app.work_order_acceptance_decisions d
-     WHERE d.acceptance_assignment_id=NEW.id AND d.acceptor_user_id=NEW.acceptor_user_id
-   ) THEN
-     RAISE EXCEPTION 'Resolving an acceptance assignment requires a final decision';
-   END IF;
-   IF NEW.status='CANCELLED' AND NOT EXISTS(
-     SELECT 1 FROM app.work_order_events e
-     WHERE e.work_order_id=NEW.work_order_id AND e.event_code='WORK_ORDER_TERMINATION_APPROVED'
-       AND e.actor_id=NEW.ended_by AND e.details->>'acceptanceAssignmentId'=NEW.id::text
-       AND e.created_at>=transaction_timestamp()
-   ) THEN
-     RAISE EXCEPTION 'Cancelling an acceptance assignment requires a matching termination event';
+     RAISE EXCEPTION 'A replacement acceptance assignment requires a matching audited event';
    END IF;
  END IF;
  RETURN NULL;
 END $d5_acceptance_assignment_event$;
 CREATE CONSTRAINT TRIGGER work_order_acceptance_assignment_event_required
- AFTER INSERT OR UPDATE ON app.work_order_acceptance_assignments
+ AFTER INSERT ON app.work_order_acceptance_assignments
  DEFERRABLE INITIALLY DEFERRED
  FOR EACH ROW EXECUTE FUNCTION app.require_work_order_acceptance_assignment_event();
+
+CREATE FUNCTION app.protect_work_order_acceptance_current()
+RETURNS trigger LANGUAGE plpgsql AS $d5_acceptance_current_update$
+BEGIN
+ IF TG_OP='DELETE' THEN RAISE EXCEPTION 'The current acceptance pointer cannot be deleted'; END IF;
+ IF TG_OP='INSERT' THEN
+   IF NEW.status<>'ACTIVE' OR NOT EXISTS(
+     SELECT 1 FROM app.work_order_acceptance_assignments a
+     WHERE a.id=NEW.assignment_id AND a.work_order_id=NEW.work_order_id
+       AND a.assignment_no=1 AND a.supersedes_assignment_id IS NULL
+       AND a.assigned_by=NEW.updated_by
+   ) THEN
+     RAISE EXCEPTION 'The initial current acceptance pointer must reference its first assignment';
+   END IF;
+   RETURN NEW;
+ END IF;
+ IF NEW.work_order_id IS DISTINCT FROM OLD.work_order_id
+    OR NEW.updated_at<OLD.updated_at OR NEW.updated_by IS NULL THEN
+   RAISE EXCEPTION 'Current acceptance pointer identity is protected';
+ END IF;
+ IF NEW.assignment_id IS DISTINCT FROM OLD.assignment_id THEN
+   IF OLD.status NOT IN ('ACTIVE','INACTIVE') OR NEW.status<>'ACTIVE'
+      OR NOT EXISTS(
+        SELECT 1 FROM app.work_order_acceptance_assignments a
+        JOIN app.work_order_events e ON e.work_order_id=a.work_order_id
+        WHERE a.id=NEW.assignment_id AND a.work_order_id=OLD.work_order_id
+          AND a.supersedes_assignment_id=OLD.assignment_id
+          AND a.assigned_by=NEW.updated_by
+          AND e.event_code='ACCEPTANCE_ASSIGNEE_CHANGED' AND e.actor_id=NEW.updated_by
+          AND e.details->>'previousAssignmentId'=OLD.assignment_id::text
+          AND e.details->>'newAcceptorUserId'=a.acceptor_user_id::text
+          AND e.details->>'assignmentNo'=a.assignment_no::text
+          AND e.created_at>=transaction_timestamp()
+      ) THEN
+     RAISE EXCEPTION 'Changing the current acceptance user requires a matching replacement assignment and event';
+   END IF;
+   RETURN NEW;
+ END IF;
+ IF NEW.status='RESOLVED' AND OLD.status='ACTIVE' AND EXISTS(
+   SELECT 1 FROM app.work_order_acceptance_decisions d
+   WHERE d.work_order_id=OLD.work_order_id AND d.acceptance_assignment_id=OLD.assignment_id
+     AND d.decision='ACCEPT' AND d.acceptor_user_id=NEW.updated_by
+ ) THEN
+   RETURN NEW;
+ END IF;
+ IF NEW.status='CANCELLED' AND OLD.status='ACTIVE' AND EXISTS(
+   SELECT 1 FROM app.work_order_events e
+   WHERE e.work_order_id=OLD.work_order_id AND e.event_code='WORK_ORDER_TERMINATION_APPROVED'
+     AND e.actor_id=NEW.updated_by AND e.details->>'acceptanceAssignmentId'=OLD.assignment_id::text
+     AND e.created_at>=transaction_timestamp()
+ ) THEN
+   RETURN NEW;
+ END IF;
+ RAISE EXCEPTION 'Current acceptance state may only be replaced, resolved or cancelled by its audited workflow';
+END $d5_acceptance_current_update$;
+CREATE TRIGGER work_order_acceptance_current_update_guard
+ BEFORE INSERT OR UPDATE OR DELETE ON app.work_order_acceptance_current
+ FOR EACH ROW EXECUTE FUNCTION app.protect_work_order_acceptance_current();
+
+CREATE FUNCTION app.require_work_order_acceptance_current_event()
+RETURNS trigger LANGUAGE plpgsql AS $d5_acceptance_current_event$
+BEGIN
+ IF NOT EXISTS(
+   SELECT 1 FROM app.work_order_acceptance_assignments a
+   JOIN app.work_order_events e ON e.work_order_id=a.work_order_id
+   WHERE a.id=NEW.assignment_id AND a.work_order_id=NEW.work_order_id
+     AND e.event_code='WORK_ORDER_CREATED' AND e.actor_id=NEW.updated_by
+     AND e.details->>'acceptanceUserId'=a.acceptor_user_id::text
+     AND e.created_at>=transaction_timestamp()
+ ) THEN
+   RAISE EXCEPTION 'Initial current acceptance pointer requires the work-order creation event';
+ END IF;
+ RETURN NULL;
+END $d5_acceptance_current_event$;
+CREATE CONSTRAINT TRIGGER work_order_acceptance_current_event_required
+ AFTER INSERT ON app.work_order_acceptance_current
+ DEFERRABLE INITIALLY DEFERRED
+ FOR EACH ROW EXECUTE FUNCTION app.require_work_order_acceptance_current_event();
 
 CREATE FUNCTION app.validate_work_order_acceptance_decision_insert()
 RETURNS trigger LANGUAGE plpgsql AS $d5_acceptance_decision_insert$
