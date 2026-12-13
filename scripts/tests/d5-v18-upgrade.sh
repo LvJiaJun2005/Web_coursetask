@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Verify a populated V17 database upgrades to V18 without rewriting D3/D4 business history.
+set -Eeuo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "${D1_SECURITY_CI:-}" == 1 ]]
+cd "$(dirname "$0")/../.."
+set -a
+source .env
+set +a
+[[ "$DB_HOST" == localhost && "$DB_NAME" == campus_ops_db ]]
+db=d15_upgrade_ci
+export PGPASSWORD="$DB_PASSWORD"
+export MIGRATION_DB_URL="jdbc:postgresql://localhost:$DB_PORT/$db?currentSchema=app"
+query() { psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -p "$DB_PORT" -U app_runtime -d "$db" "$@"; }
+
+[[ "$(query -c "SELECT max(version) FROM app.flyway_schema_history WHERE success")" == "17" ]]
+before_orders="$(query -c "SELECT md5(COALESCE(string_agg(concat_ws('|',id,work_order_no,facility_id,facility_no_snapshot,facility_name_snapshot,region_id_snapshot,region_name_snapshot,facility_category_id,facility_category_name_snapshot,fault_category_id,global_category_version_id,COALESCE(region_category_version_id::text,''),event_description,priority,status,created_by,COALESCE(current_technician_user_id::text,''),current_acceptance_user_id,row_version,created_at::text,updated_at::text),'|' ORDER BY id),'')) FROM app.work_orders")"
+before_events="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(e)::text,'|' ORDER BY id),'')) FROM app.work_order_events e")"
+before_notifications="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(n)::text,'|' ORDER BY id),'')) FROM app.user_notifications n")"
+before_orders_count="$(query -c "SELECT count(*) FROM app.work_orders")"
+
+mvn -B -pl backend flyway:migrate -Dflyway.target=18
+
+after_orders="$(query -c "SELECT md5(COALESCE(string_agg(concat_ws('|',id,work_order_no,facility_id,facility_no_snapshot,facility_name_snapshot,region_id_snapshot,region_name_snapshot,facility_category_id,facility_category_name_snapshot,fault_category_id,global_category_version_id,COALESCE(region_category_version_id::text,''),event_description,priority,status,created_by,COALESCE(current_technician_user_id::text,''),current_acceptance_user_id,row_version,created_at::text,updated_at::text),'|' ORDER BY id),'')) FROM app.work_orders")"
+after_events="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(e)::text,'|' ORDER BY id),'')) FROM app.work_order_events e")"
+after_notifications="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(n)::text,'|' ORDER BY id),'')) FROM app.user_notifications n")"
+[[ "$after_orders" == "$before_orders" ]]
+[[ "$after_events" == "$before_events" ]]
+[[ "$after_notifications" == "$before_notifications" ]]
+[[ "$(query -c "SELECT count(*) FROM app.work_orders")" == "$before_orders_count" ]]
+[[ "$(query -c "SELECT count(*) FROM app.work_order_acceptance_assignments")" == "$before_orders_count" ]]
+
+query <<'SQL' | grep -qx t
+SELECT
+  (SELECT count(*) FROM app.work_order_acceptance_check_items WHERE active)=4
+  AND (SELECT count(*) FROM app.work_order_acceptance_assignments a
+       JOIN app.work_orders w ON w.id=a.work_order_id
+       WHERE w.status NOT IN ('CLOSED','CANCELLED','TERMINATED')
+         AND EXISTS(SELECT 1 FROM app.users u
+           WHERE u.id=w.current_acceptance_user_id AND u.role_code='ACCEPTOR' AND u.status='ACTIVE')
+         AND EXISTS(SELECT 1 FROM app.user_region_memberships m
+           JOIN app.active_region_ancestry ar ON ar.ancestor_id=m.region_id
+           WHERE m.user_id=w.current_acceptance_user_id AND m.membership_type='SERVICE_AREA'
+             AND ar.region_id=w.region_id_snapshot)
+         AND NOT EXISTS(SELECT 1 FROM app.work_order_repair_rounds r
+           WHERE r.work_order_id=w.id AND r.technician_user_id=w.current_acceptance_user_id)
+         AND a.status='ACTIVE') =
+      (SELECT count(*) FROM app.work_orders w
+       WHERE w.status NOT IN ('CLOSED','CANCELLED','TERMINATED')
+         AND EXISTS(SELECT 1 FROM app.users u
+           WHERE u.id=w.current_acceptance_user_id AND u.role_code='ACCEPTOR' AND u.status='ACTIVE')
+         AND EXISTS(SELECT 1 FROM app.user_region_memberships m
+           JOIN app.active_region_ancestry ar ON ar.ancestor_id=m.region_id
+           WHERE m.user_id=w.current_acceptance_user_id AND m.membership_type='SERVICE_AREA'
+             AND ar.region_id=w.region_id_snapshot)
+         AND NOT EXISTS(SELECT 1 FROM app.work_order_repair_rounds r
+           WHERE r.work_order_id=w.id AND r.technician_user_id=w.current_acceptance_user_id))
+  AND EXISTS(SELECT 1 FROM app.work_order_acceptance_assignments
+    WHERE work_order_id=(SELECT id FROM app.work_orders WHERE work_order_no='WO-20260101-00000001')
+      AND status='INACTIVE')
+  AND to_regclass('app.uq_work_order_acceptance_assignment_active') IS NOT NULL
+  AND to_regclass('app.uq_work_order_termination_pending') IS NOT NULL
+  AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='app.work_orders'::regclass
+    AND tgname='work_order_acceptance_assignment_bootstrap' AND NOT tgisinternal)
+  AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='app.work_order_repair_rounds'::regclass
+    AND tgname='work_order_repair_round_update_guard' AND NOT tgisinternal)
+  AND has_table_privilege('app_runtime','app.work_order_acceptance_assignments','SELECT')
+  AND has_column_privilege('app_runtime','app.work_order_acceptance_assignments','acceptor_user_id','INSERT')
+  AND has_column_privilege('app_runtime','app.work_order_acceptance_assignments','status','UPDATE')
+  AND NOT has_table_privilege('app_runtime','app.work_order_acceptance_assignments','DELETE')
+  AND has_table_privilege('app_runtime','app.work_order_acceptance_decisions','SELECT')
+  AND has_column_privilege('app_runtime','app.work_order_acceptance_decisions','decision','INSERT')
+  AND NOT has_table_privilege('app_runtime','app.work_order_acceptance_decisions','UPDATE')
+  AND NOT has_table_privilege('app_runtime','app.work_order_acceptance_decisions','DELETE')
+  AND has_table_privilege('app_runtime','app.work_order_termination_requests','SELECT')
+  AND has_column_privilege('app_runtime','app.work_order_termination_requests','status','UPDATE')
+  AND NOT has_table_privilege('app_runtime','app.work_order_termination_requests','DELETE')
+  AND has_column_privilege('app_runtime','app.work_orders','acceptance_version','UPDATE')
+  AND NOT has_column_privilege('app_runtime','app.work_orders','current_acceptance_user_id','UPDATE')
+  AND EXISTS(SELECT 1 FROM pg_constraint
+    WHERE conrelid='app.user_notifications'::regclass
+      AND conname='ck_user_notifications_notification_code'
+      AND pg_get_constraintdef(oid) LIKE '%REPAIR_SUBMITTED%'
+      AND pg_get_constraintdef(oid) LIKE '%WORK_ORDER_REWORK_REQUIRED%')
+  AND EXISTS(SELECT 1 FROM pg_constraint
+    WHERE conrelid='app.work_order_events'::regclass
+      AND conname='ck_work_order_events_event_code'
+      AND pg_get_constraintdef(oid) LIKE '%WORK_ORDER_ACCEPTED%'
+      AND pg_get_constraintdef(oid) LIKE '%WORK_ORDER_TERMINATION_APPROVED%');
+SQL
+
+echo 'D5 V17-to-V18 populated upgrade passed: D3/D4 work-order, event and notification history is unchanged; legacy ineligible assignees are retained as inactive history; V18 indexes, triggers and least-privilege grants are verified.'
