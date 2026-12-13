@@ -140,6 +140,9 @@ parallel_start technician-race-b "$work/start-race-b.json" & race_b_pid=$!
 race_status=0
 wait "$race_a_pid" || race_status=1
 wait "$race_b_pid" || race_status=1
+if [[ "$race_status" != 0 && -f /tmp/backend.log ]]; then
+  tail -n 180 /tmp/backend.log >&2
+fi
 [[ "$race_status" == 0 ]]
 [[ "$(cat "$work/start-race-a.json.status")" == "201" && "$(cat "$work/start-race-b.json.status")" == "201" ]]
 round_id=$(jq -er '.data.id' "$work/start-race-a.json")
