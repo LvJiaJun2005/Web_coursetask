@@ -17,6 +17,21 @@ const error=ref('')
 const notice=ref('')
 const previewUrl=ref('')
 const previewFileName=ref('')
+const pendingIdempotency=ref<Record<string,string>>({})
+function commandSlot(scope:string,payload:unknown){return `${scope}:${JSON.stringify(payload)}`}
+function commandKey(scope:string,payload:unknown){
+  const slot=commandSlot(scope,payload)
+  const existing=pendingIdempotency.value[slot]
+  if(existing)return existing
+  const key=crypto.randomUUID()
+  pendingIdempotency.value={...pendingIdempotency.value,[slot]:key}
+  return key
+}
+function clearCommandKey(scope:string,payload:unknown){
+  const next={...pendingIdempotency.value}
+  delete next[commandSlot(scope,payload)]
+  pendingIdempotency.value=next
+}
 
 const selectedRound=computed(()=>detail.value?.latestRound
   ?rounds.value.find(round=>round.id===detail.value?.latestRound?.id)||null:null)
@@ -108,8 +123,11 @@ async function submitDecision(value:'ACCEPT'|'REJECT') {
       rejectionReason:value==='REJECT'?rejectionReason.value.trim():null,
       checks:checks.value.map(item=>({...item,note:item.note?.trim()||null}))
     }
-    await acceptance.decide(selectedId.value,detail.value.rowVersion,body,
-      'd5-accept-'+crypto.randomUUID())
+    const scope=`acceptance-decision:${selectedId.value}`
+    const payload=[selectedId.value,detail.value.rowVersion,body]
+    const key=commandKey(scope,payload)
+    await acceptance.decide(selectedId.value,detail.value.rowVersion,body,key)
+    clearCommandKey(scope,payload)
     notice.value=value==='ACCEPT'?'验收通过，工单已关闭。':'验收未通过，工单已进入返修流程。'
     await loadPending()
     if(!tasks.value.length)detail.value=null
