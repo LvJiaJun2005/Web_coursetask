@@ -96,7 +96,7 @@ PENDING_ACCEPTANCE
 
 ## 7. 当前待完成事项
 
-1. 等待本轮修复提交触发的最新 PR #14 CI 启动；此前 Run #457 已失败，Run #486 是修复前提交的排队记录，均不能作为修复后通过证据。
+1. 等待 PR #14 修复后的 CI Run #488 从 Queued 开始执行；Run #457 是失败的历史运行，Run #486/#487 是修复前的排队运行，均不能作为本轮修复通过证据。
 2. 检查 Backend、Frontend、Database Integration 全部结果；重点确认 Java 编译、D4-3 schema 回归、V18 迁移、V17→V18 存量升级、D5 浏览器验收/返修流程、特殊终止审批和幂等测试。
 3. 如发现编译、迁移、权限、并发或集成问题，修复后在最新提交重新执行完整 CI；不得把排队状态记录为通过。
 4. 重点人工验证：验收人员不能验收自己维修的工单；不同区域不可越权；两名管理员独立审批；通知失败时事务回滚；浏览器证据预览。
@@ -130,7 +130,7 @@ PENDING_ACCEPTANCE
 ### 8.3 最新 PR 与 CI
 
 - D4 PR #13：Run #432 的三个 Job 全部成功（3/3），但 PR 仍为 Draft，人工验收待完成。
-- D5 PR #14：历史 Run #457 的 Backend 与 Database Integration 失败、Frontend 通过；D5 专项脚本此前未被 CI 调用。本轮已修复编译和 V18 触发函数变量冲突，并接入 D5 API/浏览器与 V17→V18 升级测试，修复后的 CI 结果尚待执行。
+- D5 PR #14：历史 Run #457 的 Backend 与 Database Integration 失败、Frontend 通过；D5 专项脚本此前未被 CI 调用。本轮已修复编译和 V18 触发函数变量冲突，并接入 D5 API/浏览器与 V17→V18 升级测试。修复后的 Run #488 仍 Queued，尚无新测试结果。
 - 本轮没有合并 PR、没有部署，也没有修改 `main` 或 `develop`。本次文档同步会触发新的 PR CI；合并前以 PR #14 Checks 页最新运行结果为准。
 - PR head 每次更新都会触发新 CI；Run #457 和 #486 均对应修复前代码，不得用作本轮修复的验收证据。合并前以 PR #14 Checks 页最新一次完整结果为准。
 
@@ -154,5 +154,7 @@ PENDING_ACCEPTANCE
 - 在 D4 维修集成之后增加 `D5_ACCEPTANCE_CI=1 bash scripts/tests/d5-acceptance.sh`，执行真实 API 与 Playwright 浏览器验收/返修/独立终止审批。
 - 在 V7→V17 存量升级链之后增加 `D1_SECURITY_CI=1 bash scripts/tests/d5-v18-upgrade.sh`，验证已有业务数据从 V17 升级到 V18 时保持不变，并检查历史指派回填、触发器和运行账号最小权限。
 - 历史 Run #457：Backend 编译失败、Database Integration 的 D4-3 schema 检查失败、Frontend 通过。修复后完整 CI 尚待执行。
+
+CI 增加了并发组 `CI-PR-14`，同一 PR 有新提交时会取消旧运行，避免唯一 self-hosted Runner 被历史提交的排队任务占满。
 
 本轮未合并 PR、未部署，也未修改 `main` 或 `develop`.

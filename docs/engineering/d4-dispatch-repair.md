@@ -208,4 +208,4 @@ D4 至少覆盖 V1.5 的 T32—T41：
 - Database Integration 已成功启动 PostGIS、执行 Flyway V1–V17 迁移，完成 D2-3、D4-1、D4-2、D4-3 schema 检查、认证与 Session 集成验证，以及 V3→V4、V4→V5、V5→V6、V6→V7、V7→V17 存量升级链。
 - D4 自动化结果可以作为 PR #13 当前提交的 CI 证据，但真实业务环境人工验收仍未完成；PR #13 保持 Draft，不因 CI 通过自动合并。
 - D5 PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 叠加在 D4 之上。历史 CI [Run #457](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49120674523) 的 Backend 因 Java 语法错误失败，Database Integration 在 D4-3 schema 断言失败，Frontend 通过。D4-3 断言失败的根因是 V18 重写 `app.validate_work_order_update()` 时把 PL/pgSQL 变量重新命名为与 SQL 列同名的 `repair_round_id`，使 D4 原有的无歧义变量保护回归；本轮已恢复 `v_repair_round_id` 并为验收指派变量使用 `v_acceptance_assignment_id`。
-- PR #14 的 D5 专项浏览器/API 测试和 V17→V18 存量升级测试此前没有接入工作流；本轮已补齐调用，修复后的完整 CI 尚待执行。D4 PR #13 的 Run #432 仍是 D4 独立提交的 3/3 通过证据，不代表堆叠 D5 分支已通过。人工验收仍单独列为待办。
+- PR #14 的 D5 专项浏览器/API 测试和 V17→V18 存量升级测试此前没有接入工作流；本轮已补齐调用。修复后的 CI Run #488 仍处于 Queued，尚无新结果；CI 已增加按 PR 分组的并发控制，后续新提交会取消同一 PR 的过时运行。D4 PR #13 的 Run #432 仍是 D4 独立提交的 3/3 通过证据，不代表堆叠 D5 分支已通过。人工验收仍单独列为待办。

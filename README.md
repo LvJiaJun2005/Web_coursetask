@@ -184,6 +184,6 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 
 - PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 仍为 Draft，当前堆叠在 D4 分支之上，尚未合并。
 - 历史 CI [Run #457](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49120674523) 未通过：Backend 在 `AcceptanceService.java` 第 488 行编译失败，Database Integration 在 D4-3 schema 断言处失败，Frontend 通过。根因是缺少 Java 右括号，以及 V18 重写 D4 工单状态触发函数时重新引入了 PL/pgSQL 变量与列名冲突。
-- 本轮已修复 Java 编译错误和两个变量命名冲突，并将 `d5-acceptance.sh`、`d5-v18-upgrade.sh` 正式接入 CI。此前 Run #486（旧提交）仍处于 Queued，不作为修复后的验证结果；本次提交将触发新的完整 CI。
+- 本轮已修复 Java 编译错误和两个变量命名冲突，并将 `d5-acceptance.sh`、`d5-v18-upgrade.sh` 正式接入 CI。修复后的 Run #488 已触发但仍处于 Queued，尚无验证结论。为避免单 Runner 环境积压过时任务，CI 已增加按 PR 分组的并发控制，新提交会取消同一 PR 的旧运行。
 - 特殊终止审批保留申请时的工单快照，并记录决策时的当前状态与版本；过期申请仍可由另一名管理员拒绝，审批通过则必须重新验证当前工单状态。
 - D5 自动化与人工验收均未完成前，不得合并 PR #14 或宣称 D5 已完成。每次 PR head 更新都会触发新的 CI；合并前必须以 PR #14 Checks 页最新一次完整结果为准。
