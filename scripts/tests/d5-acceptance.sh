@@ -66,10 +66,11 @@ upload_attachment() {
 
 # D4-3 leaves one real submitted repair round for D5 to review.
 order_id=$(sql "SELECT id FROM app.work_orders WHERE event_description='D4-2 electrical qualification required fixture two' AND status='PENDING_ACCEPTANCE' ORDER BY id DESC LIMIT 1")
+[[ -n "$order_id" ]]
 order_no=$(sql "SELECT work_order_no FROM app.work_orders WHERE id=$order_id")
 region_id=$(sql "SELECT region_id_snapshot FROM app.work_orders WHERE id=$order_id")
 original_acceptor_id=$(sql "SELECT current_acceptance_user_id FROM app.work_orders WHERE id=$order_id")
-[[ -n "$order_id" && -n "$order_no" && -n "$region_id" && -n "$original_acceptor_id" ]]
+[[ -n "$order_no" && -n "$region_id" && -n "$original_acceptor_id" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_assignments WHERE work_order_id=$order_id AND status='ACTIVE' AND acceptor_user_id=$original_acceptor_id")" == "1" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_assignments WHERE work_order_id=$order_id")" == "1" ]]
 
@@ -159,7 +160,7 @@ decision_id=$(uid)
 request second-acceptor POST "/api/work-orders/$order_id/acceptance-decisions" 201 "$accept_body" "$version" d5-accept-final-001
 [[ "$(uid)" == "$decision_id" ]]
 request second-acceptor POST "/api/work-orders/$order_id/acceptance-decisions" 409 \
-  '{"decision":"REJECT","opinion":"Different payload","rejectionReason":"Cannot reuse the key.","checks":[]}' \
+  '{"decision":"ACCEPT","opinion":"A different opinion cannot reuse the same key.","rejectionReason":null,"checks":[{"itemCode":"FAULT_RESOLVED","result":"PASS","note":null},{"itemCode":"RESULT_EVIDENCE","result":"PASS","note":null},{"itemCode":"SAFETY_COMPLIANCE","result":"PASS","note":null},{"itemCode":"SITE_RESTORED","result":"PASS","note":null}]}' \
   "$version" d5-accept-final-001
 [[ "$(sql "SELECT status FROM app.work_orders WHERE id=$order_id")" == "CLOSED" ]]
 [[ "$(sql "SELECT status FROM app.work_order_repair_rounds WHERE id=$round_id")" == "ACCEPTED" ]]
