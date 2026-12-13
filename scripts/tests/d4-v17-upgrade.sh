@@ -58,3 +58,6 @@ ROLLBACK;
 SQL
 
 echo 'D4 V16-to-V17 populated upgrade passed: notification history is unchanged, existing notification codes remain valid, and app_runtime can insert REPAIR_SUBMITTED without gaining update/delete privileges.'
+
+# Continue the same populated database through the stacked D5 migration.
+D1_SECURITY_CI=1 bash scripts/tests/d5-v18-upgrade.sh
