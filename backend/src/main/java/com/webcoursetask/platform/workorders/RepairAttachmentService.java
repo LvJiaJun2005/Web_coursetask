@@ -185,9 +185,11 @@ public class RepairAttachmentService {
                 throw new RepairAttachmentNotFoundException();
             Boolean assigned=jdbc.query("""
                 SELECT EXISTS(
-                  SELECT 1 FROM app.work_order_acceptance_assignments a
-                  JOIN app.work_orders w ON w.id=a.work_order_id
-                  WHERE a.work_order_id=? AND a.acceptor_user_id=? AND a.status='ACTIVE'
+                  SELECT 1 FROM app.work_order_acceptance_current c
+                  JOIN app.work_order_acceptance_assignments a
+                    ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id
+                  JOIN app.work_orders w ON w.id=c.work_order_id
+                  WHERE c.work_order_id=? AND a.acceptor_user_id=? AND c.status='ACTIVE'
                     AND w.status='PENDING_ACCEPTANCE')
                 """,rs->rs.next()&&rs.getBoolean(1),owner.workOrderId(),actor.id());
             if(!Boolean.TRUE.equals(assigned))throw new RepairAttachmentNotFoundException();
