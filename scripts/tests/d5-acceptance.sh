@@ -202,7 +202,7 @@ if sql "DELETE FROM app.work_order_acceptance_decisions WHERE id=$decision_id" >
 fi
 
 # A second regional administrator must approve a special termination request; self-approval is denied.
-termination_order_id=$(sql "SELECT id FROM app.work_orders WHERE event_description='D4-2 electrical qualification required fixture one' AND status='PENDING_DISPATCH' ORDER BY id DESC LIMIT 1")
+termination_order_id=$(sql "SELECT id FROM app.work_orders WHERE event_description='D4-2 electrical qualification required fixture one' AND status='DISPATCHED' ORDER BY id DESC LIMIT 1")
 [[ -n "$termination_order_id" ]]
 termination_version=$(sql "SELECT row_version FROM app.work_orders WHERE id=$termination_order_id")
 termination_body='{"reason":"Facility has been decommissioned and no further repair is required.","evidenceDescription":"The regional asset owner confirmed the facility has been removed from service; the decommissioning record is archived."}'
@@ -219,12 +219,10 @@ request root POST "/api/work-order-termination-requests/$termination_request_id/
   '{"decision":"APPROVE","reason":"Self approval must be denied."}' "$termination_version" d5-termination-self-001
 check '.error.code=="BUSINESS_RULE_VIOLATION"'
 
-# Change the work-order version after the request; approval must use the current snapshot.
-termination_dispatch_version=$(sql "SELECT row_version FROM app.work_orders WHERE id=$termination_order_id")
-termination_dispatch_body=$(jq -nc --argjson t "$tech_id" \
-  '{technicianUserId:$t,assignmentMode:"NORMAL",note:"Pending termination review",reason:null,responseDeadline:null}')
-request root POST "/api/work-orders/$termination_order_id/assignments" 201 "$termination_dispatch_body" "$termination_dispatch_version" d5-termination-dispatch-001
-termination_dispatch_id=$(uid)
+# Change the work-order version after the request without changing its safe state.
+# The existing D4 dispatch remains active and must be revoked atomically on approval.
+priority_body='{"newPriority":"HIGH","reason":"D5 integration: raise priority while the termination request is awaiting independent review."}'
+request root POST "/api/work-orders/$termination_order_id/priority-changes" 201 "$priority_body" "$termination_version" d5-termination-priority-001
 termination_decision_version=$(sql "SELECT row_version FROM app.work_orders WHERE id=$termination_order_id")
 
 termination_admin_body=$(jq -nc --arg p "$fixture_password" --argjson r "$region_id" \
