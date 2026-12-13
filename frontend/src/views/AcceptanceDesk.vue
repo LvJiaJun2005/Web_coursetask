@@ -237,7 +237,7 @@ onUnmounted(()=>closePreview())
           <img :src="previewUrl" :alt="previewFileName" />
         </div>
       </div>
-      <main v-else-if="!detail" class="panel empty-detail">
+      <main v-if="!detail" class="panel empty-detail">
         <h2>选择一条待验收工单</h2>
         <p class="muted">维修人员提交结果后，工单会出现在这里。</p>
       </main>
