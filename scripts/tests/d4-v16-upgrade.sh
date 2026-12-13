@@ -30,3 +30,5 @@ SELECT pg_get_functiondef('app.validate_fault_category_qualification_set_insert(
 SQL
 
 echo 'D4 V15-to-V16 populated upgrade passed: work-order history is unchanged; qualification snapshot concurrency uses advisory locks without immutable-table write privilege.'
+
+D1_SECURITY_CI=1 bash scripts/tests/d4-v17-upgrade.sh
