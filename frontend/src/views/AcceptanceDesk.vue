@@ -46,6 +46,7 @@ async function loadPending(preferredId?:number) {
 }
 
 async function loadDetail(id:number) {
+  closePreview()
   error.value=''
   try {
     const [detailResult,roundResult]=await Promise.all([acceptance.detail(id),repairs.rounds(id)])
