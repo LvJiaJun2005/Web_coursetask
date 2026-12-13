@@ -75,7 +75,8 @@ public class DispatchService {
               (SELECT count(*) FROM app.work_orders active_order
                WHERE active_order.current_technician_user_id=u.id
                  AND active_order.status IN ('DISPATCHED','IN_PROGRESS','REWORKING')) AS "activeTaskCount",
-              CASE WHEN ?::bigint IS NULL OR qualification.required_count=0 THEN 'NOT_REQUIRED'
+              CASE WHEN ?::bigint IS NULL THEN 'NOT_CONFIGURED'
+                WHEN qualification.required_count=0 THEN 'NOT_REQUIRED'
                 WHEN qualification.matched_required_count=qualification.required_count THEN 'MATCHED'
                 ELSE 'MISSING' END AS "qualificationAssessment",
               qualification.required_count AS "requiredQualificationCount",

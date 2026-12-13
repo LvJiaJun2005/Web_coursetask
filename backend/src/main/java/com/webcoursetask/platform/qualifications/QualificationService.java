@@ -420,7 +420,7 @@ public class QualificationService {
     }
 
     public QualificationAssessment assess(Long setId,long technicianId,long regionId) {
-        if(setId==null)return new QualificationAssessment("NOT_REQUIRED",List.of(),List.of(),false);
+        if(setId==null)return new QualificationAssessment("NOT_CONFIGURED",List.of(),List.of(),false);
         List<RequirementRow> requirements=jdbc.query("""
             SELECT q.id,q.qualification_code,q.name,r.requirement_level,
               EXISTS(
