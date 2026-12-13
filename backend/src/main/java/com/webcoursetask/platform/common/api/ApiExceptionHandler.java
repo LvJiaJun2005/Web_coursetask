@@ -214,6 +214,24 @@ public class ApiExceptionHandler {
         return response(HttpStatus.BAD_REQUEST,"VALIDATION_FAILED","Invalid multipart request.");
     }
 
+    @ExceptionHandler(com.webcoursetask.platform.workorders.AcceptanceService.AcceptanceNotFoundException.class)
+    public ResponseEntity<Map<String,Object>> acceptanceNotFound() {
+        return response(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND","The requested acceptance resource is unavailable.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.workorders.AcceptanceService.AcceptancePreconditionException.class)
+    public ResponseEntity<Map<String,Object>> acceptancePrecondition() {
+        return response(HttpStatus.PRECONDITION_REQUIRED,"PRECONDITION_REQUIRED","If-Match is required.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.workorders.AcceptanceService.AcceptanceConflictException.class)
+    public ResponseEntity<Map<String,Object>> acceptanceConflict() {
+        return response(HttpStatus.CONFLICT,"STATE_CONFLICT","The acceptance assignment, decision or work-order version has changed.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.workorders.AcceptanceService.AcceptanceBusinessRuleException.class)
+    public ResponseEntity<Map<String,Object>> acceptanceBusinessRule(
+        com.webcoursetask.platform.workorders.AcceptanceService.AcceptanceBusinessRuleException e) {
+        return response(HttpStatus.UNPROCESSABLE_ENTITY,"BUSINESS_RULE_VIOLATION",e.getMessage());
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> invalidArgument() {
         return response(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "The request contains invalid values.");
