@@ -235,6 +235,9 @@ request termination-admin POST "/api/work-order-termination-requests/$stale_requ
   '{"decision":"REJECT","reason":"The work order completed its repair and acceptance lifecycle; the old termination request is stale."}' \
   "$closed_order_version" d5-termination-stale-reject-001
 check '.data.status=="REJECTED"'
+[[ "$(sql "SELECT requested_work_order_status FROM app.work_order_termination_requests WHERE id=$stale_request_id")" == "PENDING_ACCEPTANCE" ]]
+[[ "$(sql "SELECT decided_work_order_status FROM app.work_order_termination_requests WHERE id=$stale_request_id")" == "CLOSED" ]]
+[[ "$(sql "SELECT decided_work_order_row_version FROM app.work_order_termination_requests WHERE id=$stale_request_id")" == "$closed_order_version" ]]
 # The original request version is stale after dispatch; a decision using it must conflict.
 request termination-admin POST "/api/work-order-termination-requests/$termination_request_id/decisions" 409 \
   '{"decision":"APPROVE","reason":"Independent review confirmed the facility decommissioning evidence."}' \
@@ -243,6 +246,10 @@ request termination-admin POST "/api/work-order-termination-requests/$terminatio
   '{"decision":"APPROVE","reason":"Independent review confirmed the facility decommissioning evidence."}' \
   "$termination_decision_version" d5-termination-approve-001
 check '.data.status=="APPROVED"'
+[[ "$(sql "SELECT requested_work_order_status FROM app.work_order_termination_requests WHERE id=$termination_request_id")" == "DISPATCHED" ]]
+[[ "$(sql "SELECT requested_work_order_row_version FROM app.work_order_termination_requests WHERE id=$termination_request_id")" == "$termination_version" ]]
+[[ "$(sql "SELECT decided_work_order_status FROM app.work_order_termination_requests WHERE id=$termination_request_id")" == "DISPATCHED" ]]
+[[ "$(sql "SELECT decided_work_order_row_version FROM app.work_order_termination_requests WHERE id=$termination_request_id")" == "$termination_decision_version" ]]
 request termination-admin POST "/api/work-order-termination-requests/$termination_request_id/decisions" 201 \
   '{"decision":"APPROVE","reason":"Independent review confirmed the facility decommissioning evidence."}' \
   "$termination_decision_version" d5-termination-approve-001
