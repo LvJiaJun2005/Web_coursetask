@@ -21,6 +21,21 @@ const loading=ref(false)
 const saving=ref(false)
 const error=ref('')
 const notice=ref('')
+const pendingIdempotency=ref<Record<string,string>>({})
+function commandSlot(scope:string,payload:unknown){return `${scope}:${JSON.stringify(payload)}`}
+function commandKey(scope:string,payload:unknown){
+  const slot=commandSlot(scope,payload)
+  const existing=pendingIdempotency.value[slot]
+  if(existing)return existing
+  const key=crypto.randomUUID()
+  pendingIdempotency.value={...pendingIdempotency.value,[slot]:key}
+  return key
+}
+function clearCommandKey(scope:string,payload:unknown){
+  const next={...pendingIdempotency.value}
+  delete next[commandSlot(scope,payload)]
+  pendingIdempotency.value=next
+}
 
 const canRequestTermination=computed(()=>!!detail.value
   &&['PENDING_DISPATCH','DISPATCHED','PENDING_ACCEPTANCE','REWORKING'].includes(detail.value.status))
@@ -78,9 +93,12 @@ async function changeAssignee(){
   if(!detail.value||!selectedId.value||!selectedAcceptorId.value||!assignmentReason.value.trim())return
   saving.value=true;error.value='';notice.value=''
   try{
-    await acceptance.changeAssignee(selectedId.value,{
-      acceptanceUserId:selectedAcceptorId.value,reason:assignmentReason.value.trim()
-    },detail.value.rowVersion,'d5-assignee-'+crypto.randomUUID())
+    const body={acceptanceUserId:selectedAcceptorId.value,reason:assignmentReason.value.trim()}
+    const scope=`acceptance-assignee:${selectedId.value}`
+    const payload=[selectedId.value,detail.value.rowVersion,body]
+    const key=commandKey(scope,payload)
+    await acceptance.changeAssignee(selectedId.value,body,detail.value.rowVersion,key)
+    clearCommandKey(scope,payload)
     notice.value='验收人员已变更，原指派历史已保留。'
     await loadOrder(selectedId.value)
     await loadOrdersWithoutSelection()
@@ -100,9 +118,12 @@ async function requestTermination(){
   if(!detail.value||!selectedId.value||!terminationReason.value.trim()||!terminationEvidence.value.trim())return
   saving.value=true;error.value='';notice.value=''
   try{
-    await acceptance.requestTermination(selectedId.value,detail.value.rowVersion,{
-      reason:terminationReason.value.trim(),evidenceDescription:terminationEvidence.value.trim()
-    },'d5-terminate-request-'+crypto.randomUUID())
+    const body={reason:terminationReason.value.trim(),evidenceDescription:terminationEvidence.value.trim()}
+    const scope=`termination-request:${selectedId.value}`
+    const payload=[selectedId.value,detail.value.rowVersion,body]
+    const key=commandKey(scope,payload)
+    await acceptance.requestTermination(selectedId.value,detail.value.rowVersion,body,key)
+    clearCommandKey(scope,payload)
     notice.value='特殊终止申请已提交，必须由另一名授权管理员审批。'
     await loadOrder(selectedId.value)
   }catch(e){error.value=message(e)}
@@ -113,9 +134,12 @@ async function decideTermination(item:TerminationRequest,decision:'APPROVE'|'REJ
   if(!detail.value||!decisionReason.value.trim())return
   saving.value=true;error.value='';notice.value=''
   try{
-    await acceptance.decideTermination(item.id,item.requestedWorkOrderRowVersion,{
-      decision,reason:decisionReason.value.trim()
-    },'d5-terminate-decision-'+crypto.randomUUID())
+    const body={decision,reason:decisionReason.value.trim()}
+    const scope=`termination-decision:${item.id}`
+    const payload=[item.id,item.requestedWorkOrderRowVersion,body]
+    const key=commandKey(scope,payload)
+    await acceptance.decideTermination(item.id,item.requestedWorkOrderRowVersion,body,key)
+    clearCommandKey(scope,payload)
     notice.value=decision==='APPROVE'?'特殊终止已批准，工单已终止。':'特殊终止申请已拒绝。'
     await loadOrder(item.workOrderId)
     await loadOrdersWithoutSelection()
