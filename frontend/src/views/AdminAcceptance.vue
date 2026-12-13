@@ -66,8 +66,7 @@ async function loadOrder(id:number){
     ])
     detail.value=d.data;assignments.value=a.data;eligible.value=users.data
     decisions.value=history.data;terminations.value=requests.data
-    selectedAcceptorId.value=a.data.find(item=>item.status==='ACTIVE')?.acceptorUserId
-      ??users.data[0]?.id??null
+    selectedAcceptorId.value=users.data[0]?.id??null
     assignmentReason.value='根据工单区域与人员资质调整验收责任。'
     terminationReason.value='';terminationEvidence.value='';decisionReason.value=''
   }catch(e){error.value=message(e);clearOrder()}
