@@ -463,6 +463,7 @@ export const acceptance={
   detail:(id:number)=>request<DataEnvelope<AcceptanceDetail>>('/work-orders/'+id+'/acceptance'),
   decide:(id:number,version:number,body:{decision:'ACCEPT'|'REJECT';opinion:string;rejectionReason:string|null;checks:AcceptanceCheckAnswer[]},key:string)=>
     request<DataEnvelope<AcceptanceDecision>>('/work-orders/'+id+'/acceptance-decisions','POST',body,version,false,key),
+  eligibleAcceptors:(id:number)=>request<DataEnvelope<AcceptanceAssignee[]>>('/work-orders/'+id+'/acceptance-eligible-users'),
   assignments:(id:number)=>request<DataEnvelope<AcceptanceAssignment[]>>('/work-orders/'+id+'/acceptance-assignments'),
   changeAssignee:(id:number,body:{acceptanceUserId:number;reason:string},version:number,key:string)=>
     request<DataEnvelope<AcceptanceAssignment>>('/work-orders/'+id+'/acceptance-assignments','POST',body,version,false,key),
