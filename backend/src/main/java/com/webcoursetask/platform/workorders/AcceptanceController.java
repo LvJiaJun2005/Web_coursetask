@@ -41,6 +41,13 @@ public class AcceptanceController {
             .body(Map.of("data",acceptance.decide(actor,workOrderId,version,key,body)));
     }
 
+    @GetMapping("/work-orders/{workOrderId}/acceptance-eligible-users")
+    @PreAuthorize("hasRole('BUSINESS_ADMIN')")
+    public Object eligibleAcceptors(@AuthenticationPrincipal AppUserPrincipal actor,
+        @PathVariable long workOrderId) {
+        return Map.of("data",acceptance.eligibleAcceptors(actor,workOrderId));
+    }
+
     @GetMapping("/work-orders/{workOrderId}/acceptance-assignments")
     @PreAuthorize("hasRole('BUSINESS_ADMIN')")
     public Object assignmentHistory(@AuthenticationPrincipal AppUserPrincipal actor,
