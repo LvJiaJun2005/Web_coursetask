@@ -163,9 +163,9 @@ BEGIN
    RAISE EXCEPTION 'A cleared safety assessment is required before repair work records';
  END IF;
  IF NEW.record_type='CORRECTION' AND NOT EXISTS(
-   SELECT 1 FROM app.work_order_repair_records old
-   WHERE old.id=NEW.corrects_record_id AND old.repair_round_id=NEW.repair_round_id
-     AND old.record_type NOT IN ('CORRECTION','TASK_ACCEPTED','STARTED')
+   SELECT 1 FROM app.work_order_repair_records AS prior_record
+   WHERE prior_record.id=NEW.corrects_record_id AND prior_record.repair_round_id=NEW.repair_round_id
+     AND prior_record.record_type NOT IN ('CORRECTION','TASK_ACCEPTED','STARTED')
  ) THEN
    RAISE EXCEPTION 'A correction must reference an original record in the same repair round';
  END IF;

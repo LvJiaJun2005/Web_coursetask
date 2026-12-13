@@ -218,6 +218,15 @@ request technician POST "/api/repair-rounds/$round_id/records" 201 "$note_body" 
 [[ "$(uid)" == "$note_id" ]]
 request technician POST "/api/repair-rounds/$round_id/records" 409   '{"recordType":"NOTE","content":"A different payload cannot reuse the same key."}' "" d4-repair-note-001
 
+# Corrections are append-only and must reference an original record in the same round.
+# This exercises the database trigger's CORRECTION branch, not only the service pre-check.
+correction_body=$(jq -nc --argjson id "$note_id" '{recordType:"CORRECTION",content:"Correction: clarified the inspection finding after re-checking the cable connection.",correctsRecordId:$id,correctionReason:"The original note needed a more precise description after verification."}')
+request technician POST "/api/repair-rounds/$round_id/records" 201 "$correction_body" "" d4-repair-correction-001
+correction_id=$(uid)
+check --argjson original "$note_id" '.data.recordType=="CORRECTION" and .data.correctsRecordId==$original and .data.correctionReason=="The original note needed a more precise description after verification."'
+request technician POST "/api/repair-rounds/$round_id/records" 201 "$correction_body" "" d4-repair-correction-001
+[[ "$(uid)" == "$correction_id" ]]
+
 # Force the database to reject publication after the service has promoted the file.
 # The transaction must roll back the metadata row and its afterCompletion callback must delete both files.
 storage_root="${ATTACHMENT_STORAGE_ROOT:-./var/private-attachments}"
