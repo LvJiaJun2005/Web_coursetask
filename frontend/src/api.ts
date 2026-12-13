@@ -363,7 +363,8 @@ export interface TerminationRequest {
   id:number;workOrderId:number;workOrderNo:string;requestedBy:number;requesterName:string;
   requestedAt:string;requestedStatus:string;requestedWorkOrderRowVersion:number;
   reason:string;evidenceDescription:string;status:'PENDING'|'APPROVED'|'REJECTED';
-  decidedBy:number|null;deciderName:string|null;decidedAt:string|null;decisionReason:string|null
+  decidedBy:number|null;deciderName:string|null;decidedAt:string|null;decisionReason:string|null;
+  decidedWorkOrderStatus:string|null;decidedWorkOrderRowVersion:number|null
 }
 export interface NotificationItem {
   id:number;categoryCode:'WORK_ORDER_PROGRESS'|'SYSTEM';notificationCode:string;title:string;message:string;
