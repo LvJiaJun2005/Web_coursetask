@@ -134,11 +134,12 @@ async function decideTermination(item:TerminationRequest,decision:'APPROVE'|'REJ
   if(!detail.value||!decisionReason.value.trim())return
   saving.value=true;error.value='';notice.value=''
   try{
+    const currentVersion=detail.value.rowVersion
     const body={decision,reason:decisionReason.value.trim()}
     const scope=`termination-decision:${item.id}`
-    const payload=[item.id,item.requestedWorkOrderRowVersion,body]
+    const payload=[item.id,currentVersion,body]
     const key=commandKey(scope,payload)
-    await acceptance.decideTermination(item.id,item.requestedWorkOrderRowVersion,body,key)
+    await acceptance.decideTermination(item.id,currentVersion,body,key)
     clearCommandKey(scope,payload)
     notice.value=decision==='APPROVE'?'特殊终止已批准，工单已终止。':'特殊终止申请已拒绝。'
     await loadOrder(item.workOrderId)
@@ -233,6 +234,10 @@ onMounted(()=>loadOrders())
             </div>
             <p>{{item.reason}}</p><small>证据说明：{{item.evidenceDescription}}</small>
             <p v-if="item.decisionReason" class="muted">审批意见：{{item.decisionReason}}</p>
+            <small v-if="item.decidedWorkOrderStatus!==null">
+              审批时工单状态：{{statusNames[item.decidedWorkOrderStatus]||item.decidedWorkOrderStatus}}
+              · 版本 {{item.decidedWorkOrderRowVersion}}
+            </small>
             <div v-if="item.status==='PENDING'&&Number(item.requestedBy)!==Number(auth.session.userId)" class="decision-form">
               <label>审批意见<textarea v-model="decisionReason" maxlength="1000" placeholder="填写批准或拒绝理由" /></label>
               <div class="actions">
