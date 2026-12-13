@@ -212,11 +212,15 @@ public class AcceptanceService {
                   AND a.region_id=?)
               AND NOT EXISTS(SELECT 1 FROM app.work_order_repair_rounds r
                 WHERE r.work_order_id=? AND r.technician_user_id=u.id)
+              AND NOT EXISTS(SELECT 1 FROM app.work_order_acceptance_current c
+                JOIN app.work_order_acceptance_assignments a
+                  ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id
+                WHERE c.work_order_id=? AND c.status='ACTIVE' AND a.acceptor_user_id=u.id)
             ORDER BY u.display_name,u.id
             """,(rs,row)->{
                 Map<String,Object> item=new LinkedHashMap<>();
                 item.put("id",rs.getLong("id"));item.put("displayName",rs.getString("displayName"));return item;
-            },order.regionId(),workOrderId);
+            },order.regionId(),workOrderId,workOrderId);
     }
 
     @Transactional
