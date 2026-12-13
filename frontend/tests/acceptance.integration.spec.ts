@@ -10,15 +10,15 @@ async function login(page: import('@playwright/test').Page, username: string, pa
 test('real backend: assigned acceptor reviews evidence and rejects into the rework state', async ({ page }) => {
   const username=process.env.D5_ACCEPTANCE_USERNAME
   const password=process.env.D5_ACCEPTANCE_PASSWORD
-  const workOrderId=process.env.D5_ACCEPTANCE_BROWSER_WORK_ORDER_ID
-  if(!username||!password||!workOrderId)
+  const workOrderNo=process.env.D5_ACCEPTANCE_BROWSER_WORK_ORDER_NO
+  if(!username||!password||!workOrderNo)
     throw new Error('D5 acceptance browser test requires an assigned acceptor and a submitted work order.')
 
   await login(page,username,password)
   await expect(page).toHaveURL(/\/acceptor$/)
   await page.goto('/acceptor/work-orders')
   await expect(page.getByRole('heading',{name:'我的待验收工单'})).toBeVisible()
-  await expect(page.getByText(workOrderId,{exact:false})).toBeVisible()
+  await expect(page.getByText(workOrderNo,{exact:false})).toBeVisible()
   await expect(page.getByText('维修结果')).toBeVisible()
   await expect(page.getByText('维修证据')).toBeVisible()
   await expect(page.getByText('repair-after.png')).toBeVisible()
