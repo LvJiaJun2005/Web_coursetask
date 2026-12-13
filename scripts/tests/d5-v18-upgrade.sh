@@ -32,18 +32,19 @@ after_notifications="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(n)::
 query <<'SQL' | grep -qx t
 SELECT
   (SELECT count(*) FROM app.work_order_acceptance_check_items WHERE active)=4
-  AND (SELECT count(*) FROM app.work_order_acceptance_assignments a
-       JOIN app.work_orders w ON w.id=a.work_order_id
-       WHERE w.status NOT IN ('CLOSED','CANCELLED','TERMINATED')
+  AND (SELECT count(*) FROM app.work_order_acceptance_current c
+       JOIN app.work_order_acceptance_assignments a
+         ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id
+       JOIN app.work_orders w ON w.id=c.work_order_id
+       WHERE c.status='ACTIVE' AND w.status NOT IN ('CLOSED','CANCELLED','TERMINATED')
          AND EXISTS(SELECT 1 FROM app.users u
-           WHERE u.id=w.current_acceptance_user_id AND u.role_code='ACCEPTOR' AND u.status='ACTIVE')
+           WHERE u.id=a.acceptor_user_id AND u.role_code='ACCEPTOR' AND u.status='ACTIVE')
          AND EXISTS(SELECT 1 FROM app.user_region_memberships m
            JOIN app.active_region_ancestry ar ON ar.ancestor_id=m.region_id
-           WHERE m.user_id=w.current_acceptance_user_id AND m.membership_type='SERVICE_AREA'
+           WHERE m.user_id=a.acceptor_user_id AND m.membership_type='SERVICE_AREA'
              AND ar.region_id=w.region_id_snapshot)
          AND NOT EXISTS(SELECT 1 FROM app.work_order_repair_rounds r
-           WHERE r.work_order_id=w.id AND r.technician_user_id=w.current_acceptance_user_id)
-         AND a.status='ACTIVE') =
+           WHERE r.work_order_id=w.id AND r.technician_user_id=a.acceptor_user_id)) =
       (SELECT count(*) FROM app.work_orders w
        WHERE w.status NOT IN ('CLOSED','CANCELLED','TERMINATED')
          AND EXISTS(SELECT 1 FROM app.users u
@@ -54,19 +55,29 @@ SELECT
              AND ar.region_id=w.region_id_snapshot)
          AND NOT EXISTS(SELECT 1 FROM app.work_order_repair_rounds r
            WHERE r.work_order_id=w.id AND r.technician_user_id=w.current_acceptance_user_id))
-  AND EXISTS(SELECT 1 FROM app.work_order_acceptance_assignments
-    WHERE work_order_id=(SELECT id FROM app.work_orders WHERE work_order_no='WO-20260101-00000001')
-      AND status='INACTIVE')
-  AND to_regclass('app.uq_work_order_acceptance_assignment_active') IS NOT NULL
+  AND EXISTS(
+    SELECT 1 FROM app.work_order_acceptance_current c
+    JOIN app.work_order_acceptance_assignments a
+      ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id
+    WHERE c.work_order_id=(SELECT id FROM app.work_orders WHERE work_order_no='WO-20260101-00000001')
+      AND c.status='INACTIVE')
+  AND to_regclass('app.uq_work_order_acceptance_assignment_superseded_once') IS NOT NULL
   AND to_regclass('app.uq_work_order_termination_pending') IS NOT NULL
   AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='app.work_orders'::regclass
     AND tgname='work_order_acceptance_assignment_bootstrap' AND NOT tgisinternal)
+  AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='app.work_order_acceptance_assignments'::regclass
+    AND tgname='work_order_acceptance_assignment_update_guard' AND NOT tgisinternal)
+  AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='app.work_order_acceptance_current'::regclass
+    AND tgname='work_order_acceptance_current_update_guard' AND NOT tgisinternal)
   AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='app.work_order_repair_rounds'::regclass
     AND tgname='work_order_repair_round_update_guard' AND NOT tgisinternal)
   AND has_table_privilege('app_runtime','app.work_order_acceptance_assignments','SELECT')
   AND has_column_privilege('app_runtime','app.work_order_acceptance_assignments','acceptor_user_id','INSERT')
-  AND has_column_privilege('app_runtime','app.work_order_acceptance_assignments','status','UPDATE')
+  AND NOT has_table_privilege('app_runtime','app.work_order_acceptance_assignments','UPDATE')
   AND NOT has_table_privilege('app_runtime','app.work_order_acceptance_assignments','DELETE')
+  AND has_table_privilege('app_runtime','app.work_order_acceptance_current','SELECT')
+  AND has_column_privilege('app_runtime','app.work_order_acceptance_current','status','UPDATE')
+  AND NOT has_table_privilege('app_runtime','app.work_order_acceptance_current','DELETE')
   AND has_table_privilege('app_runtime','app.work_order_acceptance_decisions','SELECT')
   AND has_column_privilege('app_runtime','app.work_order_acceptance_decisions','decision','INSERT')
   AND NOT has_table_privilege('app_runtime','app.work_order_acceptance_decisions','UPDATE')
