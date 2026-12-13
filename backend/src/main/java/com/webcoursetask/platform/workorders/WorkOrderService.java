@@ -220,9 +220,12 @@ public class WorkOrderService {
     }
 
     private Long currentQualificationRequirementSet(long globalCategoryVersionId) {
-        // The category-version lock serializes requirement-set publication with work-order creation.
+        // Share the same transaction lock with requirement-set publication without
+        // granting UPDATE on the immutable category-version table.
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",rs->null,
+            "fault-category-qualification-requirements:"+globalCategoryVersionId);
         jdbc.query("""
-            SELECT id FROM app.fault_category_versions WHERE id=? FOR SHARE
+            SELECT id FROM app.fault_category_versions WHERE id=?
             """,rs->{if(!rs.next())throw new WorkOrderNotFoundException();return rs.getLong(1);},globalCategoryVersionId);
         return jdbc.query("""
             SELECT id FROM app.fault_category_qualification_sets

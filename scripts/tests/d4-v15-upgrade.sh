@@ -34,3 +34,4 @@ SELECT has_table_privilege('app_runtime','app.fault_category_versions','SELECT')
 SQL
 
 echo 'D4 V14-to-V15 populated upgrade passed: business and repair history is unchanged; explicit read-only runtime access to immutable category versions verified.'
+D1_SECURITY_CI=1 bash scripts/tests/d4-v16-upgrade.sh

@@ -372,10 +372,11 @@ public class QualificationService {
                 ||!digest.equals(previous.get("digest")))throw new QualificationConflictException();
             return requirementSetDetail(((Number)previous.get("id")).longValue());
         }
+        lockIdempotency("fault-category-qualification-requirements:"+globalCategoryVersionId);
         Map<String,Object> categoryVersion=jdbc.query("""
             SELECT c.status,c.current_version,v.version
             FROM app.fault_category_versions v JOIN app.fault_categories c ON c.id=v.category_id
-            WHERE v.id=? FOR UPDATE OF v,c
+            WHERE v.id=?
             """,rs->{
                 if(!rs.next())throw new QualificationNotFoundException();
                 return Map.of("status",rs.getString(1),"currentVersion",rs.getLong(2),"version",rs.getLong(3));

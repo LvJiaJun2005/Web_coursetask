@@ -355,11 +355,12 @@ public class TechnicianQualificationService {
         String fingerprint=access.fingerprint(List.of(globalCategoryVersionId,reason,items));
         Long replay=access.replay(actor,"FAULT_CATEGORY_QUALIFICATION_REQUIREMENTS",key,fingerprint);
         if(replay!=null)return requirementSet(replay);
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",rs->null,
+            "fault-category-qualification-requirements:"+globalCategoryVersionId);
         Long categoryExists=jdbc.query("""
             SELECT v.id FROM app.fault_category_versions v
             JOIN app.fault_categories c ON c.id=v.category_id
             WHERE v.id=? AND v.version=c.current_version AND v.status='ACTIVE' AND c.status='ACTIVE'
-            FOR UPDATE OF v,c
             """,rs->rs.next()?rs.getLong(1):null,globalCategoryVersionId);
         if(categoryExists==null)throw new CatalogNotFoundException();
         Map<String,Object> current=jdbc.query("""
