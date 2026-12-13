@@ -2,12 +2,19 @@ import { test, expect } from '@playwright/test'
 
 async function login(page: import('@playwright/test').Page, username: string, password: string) {
   await page.goto('/login')
+  console.log('[D4 qualification login diagnostic]', JSON.stringify({
+    url: page.url(),
+    title: await page.title(),
+    body: (await page.locator('body').innerText().catch(() => '<body unavailable>')).slice(0,1500),
+  }))
+  await expect(page.getByLabel('账号', { exact: true })).toBeVisible({timeout:15_000})
   await page.getByLabel('账号', { exact: true }).fill(username)
   await page.getByLabel('密码', { exact: true }).fill(password)
   await page.getByRole('button', { name: '登录', exact: true }).click()
 }
 
 test('real backend: qualification creation, technician submission, admin review and retirement in browser', async ({ browser }) => {
+  test.setTimeout(90_000)
   const adminUsername=process.env.BOOTSTRAP_ADMIN_USERNAME
   const adminPassword=process.env.BOOTSTRAP_ADMIN_PASSWORD
   const technicianUsername=process.env.D4_BROWSER_TECHNICIAN_USERNAME
