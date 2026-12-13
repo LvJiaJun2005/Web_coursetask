@@ -228,7 +228,7 @@ public class DispatchService {
         requireRegion(actor, current.regionId(), "WORK_ORDER_READ_SCOPED");
         requireRegion(actor, current.regionId(), "WORK_ORDER_DISPATCH");
         if (current.rowVersion() != expectedVersion
-            || !List.of("PENDING_DISPATCH", "DISPATCHED").contains(current.status()))
+            || !List.of("PENDING_DISPATCH", "DISPATCHED", "REWORKING").contains(current.status()))
             throw new DispatchConflictException();
         requireTechnicianInRegion(body.technicianUserId(), current.regionId());
         requireTechnicianQualifications(body.technicianUserId(),current.regionId(),
@@ -237,6 +237,22 @@ public class DispatchService {
         AssignmentRow active = activeAssignment(workOrderId, true);
         if ("PENDING_DISPATCH".equals(current.status())) {
             if (active != null || current.technicianUserId() != null) throw new DispatchConflictException();
+        } else if ("REWORKING".equals(current.status())) {
+            // A rejected repair keeps its previous accepted assignment as history. Close that
+            // assignment through the ordinary D4 revocation path before creating the next round.
+            if (active == null || current.technicianUserId() == null
+                || active.assignedTo() != current.technicianUserId()) throw new DispatchConflictException();
+            if (reason == null)
+                throw new IllegalArgumentException("A reason is required when dispatching a rework round.");
+            jdbc.update("""
+                UPDATE app.work_order_assignments
+                SET status='REVOKED',resolved_by=?,resolved_at=?,resolution_reason=?
+                WHERE id=? AND status IN ('PENDING_RESPONSE','ACCEPTED')
+                """, actor.id(), Timestamp.from(dbNow), reason, active.id());
+            event(workOrderId, "ASSIGNMENT_REVOKED", actor.id(), Map.of(
+                "assignmentId", active.id(), "reason", reason, "reworkDispatch", true));
+            audit(actor.id(), "WORK_ORDER_ASSIGNMENT_REVOKE", active.id(),
+                Map.of("workOrderId", workOrderId, "reason", reason, "reworkDispatch", true));
         } else {
             if (active == null || current.technicianUserId() == null
                 || active.assignedTo() != current.technicianUserId()) throw new DispatchConflictException();
