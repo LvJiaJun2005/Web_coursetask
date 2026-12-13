@@ -74,6 +74,10 @@ original_assignment_id=$(sql "SELECT assignment_id FROM app.work_order_acceptanc
 [[ -n "$order_no" && -n "$region_id" && -n "$original_acceptor_id" && -n "$original_assignment_id" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_current c JOIN app.work_order_acceptance_assignments a ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id WHERE c.work_order_id=$order_id AND c.status='ACTIVE' AND a.acceptor_user_id=$original_acceptor_id")" == "1" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_assignments WHERE work_order_id=$order_id")" == "1" ]]
+[[ "$(sql "SELECT has_table_privilege(current_user,'app.work_order_acceptance_assignments','SELECT')")" == "t" ]]
+[[ "$(sql "SELECT has_table_privilege(current_user,'app.work_order_acceptance_assignments','INSERT')")" == "t" ]]
+[[ "$(sql "SELECT has_table_privilege(current_user,'app.work_order_acceptance_assignments','UPDATE')")" == "f" ]]
+[[ "$(sql "SELECT has_table_privilege(current_user,'app.work_order_acceptance_assignments','DELETE')")" == "f" ]]
 
 login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
 root_id=$(sql "SELECT id FROM app.users WHERE username='$BOOTSTRAP_ADMIN_USERNAME'")

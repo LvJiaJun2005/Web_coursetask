@@ -702,6 +702,7 @@ public class AcceptanceService {
         },id);
     }
 
+    // Assignment history is append-only and has no runtime UPDATE privilege; serialize through the mutable current pointer only.
     private ActiveAssignment activeAssignment(long workOrderId,boolean lock) {
         String sql="""
             SELECT a.id,a.assignment_no,a.acceptor_user_id,a.assigned_by,c.status
@@ -709,7 +710,7 @@ public class AcceptanceService {
             JOIN app.work_order_acceptance_assignments a
               ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id
             WHERE c.work_order_id=? AND c.status='ACTIVE'
-            """+(lock?" FOR UPDATE OF c,a":"");
+            """+(lock?" FOR UPDATE OF c":"");
         return jdbc.query(sql,rs->rs.next()?new ActiveAssignment(rs.getLong(1),rs.getInt(2),
             rs.getLong(3),rs.getLong(4),rs.getString(5)):null,workOrderId);
     }
@@ -721,7 +722,7 @@ public class AcceptanceService {
             JOIN app.work_order_acceptance_assignments a
               ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id
             WHERE c.work_order_id=?
-            """+(lock?" FOR UPDATE OF c,a":"");
+            """+(lock?" FOR UPDATE OF c":"");
         return jdbc.query(sql,rs->rs.next()?new ActiveAssignment(rs.getLong(1),rs.getInt(2),
             rs.getLong(3),rs.getLong(4),rs.getString(5)):null,workOrderId);
     }

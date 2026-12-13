@@ -189,3 +189,12 @@ CI 增加了并发组 `CI-PR-14`，同一 PR 有新提交时会取消旧运行�
 - 原因是 `requestTermination()` 的 `Boolean.TRUE.equals(jdbc.query(...))` 条件比所需多一个右括号。
 - 已删除多余右括号，保留“存在进行中的维修轮次时拒绝特殊终止申请”的业务约束。
 - 本次修复提交后的 Backend、Frontend、Database Integration 必须重新完整执行；Run #490 不作为修复后通过证据。
+
+
+### 10.5 验收决策的最小权限行锁修复（2026-12-14）
+
+- Run #494 的后端日志确认，验收决定接口返回 HTTP 500 的根因是 PostgreSQL 报告 `permission denied for table work_order_acceptance_assignments`，调用位置为 `AcceptanceService.activeAssignment()`。
+- D5 有意只向 `app_runtime` 授予验收指派历史表的 SELECT/INSERT 权限，禁止 UPDATE/DELETE，以维持追加式历史。
+- `activeAssignment()` 与 `currentAssignment()` 原先使用 `FOR UPDATE OF c,a`，同时尝试锁定可变的当前指针和不可变的历史指派行；PostgreSQL 对被 `FOR UPDATE` 锁定的历史表还要求 UPDATE 权限，与最小权限设计冲突。
+- 已将两个查询调整为只锁定当前指针 `c`。历史指派行保持不可修改，通过当前指针行锁串行化验收决策与人员变更，不授予历史表 UPDATE 权限。
+- D5 专项脚本新增运行账号 SELECT/INSERT 可用、UPDATE/DELETE 不可用的显式权限断言。下一轮完整 CI 将验证验收拒绝、人员变更、返修第二轮和最终验收流程。
