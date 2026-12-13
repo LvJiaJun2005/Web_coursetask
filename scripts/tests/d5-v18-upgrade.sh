@@ -71,6 +71,8 @@ SELECT
     AND tgname='work_order_acceptance_current_update_guard' AND NOT tgisinternal)
   AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='app.work_order_repair_rounds'::regclass
     AND tgname='work_order_repair_round_update_guard' AND NOT tgisinternal)
+  AND EXISTS(SELECT 1 FROM app.role_permissions
+    WHERE role_code='BUSINESS_ADMIN' AND permission_code='WORK_ORDER_ACCEPTANCE_MANAGE')
   AND has_table_privilege('app_runtime','app.work_order_acceptance_assignments','SELECT')
   AND has_column_privilege('app_runtime','app.work_order_acceptance_assignments','acceptor_user_id','INSERT')
   AND NOT has_table_privilege('app_runtime','app.work_order_acceptance_assignments','UPDATE')
