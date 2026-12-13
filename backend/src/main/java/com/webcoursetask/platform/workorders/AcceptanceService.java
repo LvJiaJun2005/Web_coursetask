@@ -125,12 +125,46 @@ public class AcceptanceService {
             SELECT a.id,a.assignment_no AS "assignmentNo",a.acceptor_user_id AS "acceptorUserId",
               acceptor.display_name AS "acceptorName",a.assigned_by AS "assignedBy",
               assigner.display_name AS "assignedByName",a.assigned_at AS "assignedAt",
-              a.reason,a.status,a.ended_by AS "endedBy",ender.display_name AS "endedByName",
-              a.ended_at AS "endedAt",a.end_reason AS "endReason"
+              a.reason,
+              CASE WHEN c.assignment_id=a.id THEN c.status
+                   WHEN replacement.id IS NOT NULL THEN 'REPLACED'
+                   WHEN resolved.id IS NOT NULL THEN 'RESOLVED'
+                   WHEN cancelled.id IS NOT NULL THEN 'CANCELLED'
+                   ELSE 'INACTIVE' END AS status,
+              COALESCE(c.updated_by,replacement.assigned_by,resolved.acceptor_user_id,cancelled.decided_by) AS "endedBy",
+              ender.display_name AS "endedByName",
+              COALESCE(
+                CASE WHEN c.assignment_id=a.id AND c.status IN ('RESOLVED','CANCELLED','INACTIVE') THEN c.updated_at END,
+                replacement.assigned_at,resolved.decided_at,cancelled.decided_at
+              ) AS "endedAt",
+              COALESCE(replacement.reason,resolved.opinion,cancelled.decision_reason) AS "endReason"
             FROM app.work_order_acceptance_assignments a
             JOIN app.users acceptor ON acceptor.id=a.acceptor_user_id
             JOIN app.users assigner ON assigner.id=a.assigned_by
-            LEFT JOIN app.users ender ON ender.id=a.ended_by
+            LEFT JOIN app.work_order_acceptance_current c ON c.work_order_id=a.work_order_id
+            LEFT JOIN LATERAL (
+              SELECT n.id,n.assigned_by,n.assigned_at,n.reason
+              FROM app.work_order_acceptance_assignments n
+              WHERE n.work_order_id=a.work_order_id AND n.supersedes_assignment_id=a.id
+              ORDER BY n.assignment_no LIMIT 1
+            ) replacement ON TRUE
+            LEFT JOIN LATERAL (
+              SELECT d.acceptor_user_id,d.decided_at,d.opinion
+              FROM app.work_order_acceptance_decisions d
+              WHERE d.acceptance_assignment_id=a.id AND d.decision='ACCEPT'
+              ORDER BY d.id DESC LIMIT 1
+            ) resolved ON TRUE
+            LEFT JOIN LATERAL (
+              SELECT t.decided_by,t.decided_at,t.decision_reason
+              FROM app.work_order_termination_requests t
+              JOIN app.work_order_events e ON e.work_order_id=t.work_order_id
+              WHERE t.work_order_id=a.work_order_id AND t.status='APPROVED'
+                AND e.event_code='WORK_ORDER_TERMINATION_APPROVED'
+                AND e.details->>'acceptanceAssignmentId'=a.id::text
+              ORDER BY t.decided_at DESC LIMIT 1
+            ) cancelled ON TRUE
+            LEFT JOIN app.users ender ON ender.id=COALESCE(c.updated_by,replacement.assigned_by,
+              resolved.acceptor_user_id,cancelled.decided_by)
             WHERE a.work_order_id=? ORDER BY a.assignment_no,a.id
             """,(rs,row)->{
                 Map<String,Object> item=new LinkedHashMap<>();
@@ -207,9 +241,10 @@ public class AcceptanceService {
             throw new AcceptanceBusinessRuleException("A terminal work order cannot change its acceptance assignee.");
         if(!eligibleAcceptor(body.acceptanceUserId(),current.regionId(),workOrderId))
             throw new AcceptanceBusinessRuleException("The selected user must be an active regional acceptor who has never repaired this work order.");
-        ActiveAssignment active=activeAssignment(workOrderId,true);
-        if(active==null)throw new AcceptanceConflictException();
-        if(active.acceptorId()==body.acceptanceUserId())
+        ActiveAssignment active=currentAssignment(workOrderId,true);
+        if(active==null||!List.of("ACTIVE","INACTIVE").contains(active.status()))
+            throw new AcceptanceConflictException();
+        if("ACTIVE".equals(active.status())&&active.acceptorId()==body.acceptanceUserId())
             throw new AcceptanceBusinessRuleException("The selected user is already the active acceptance assignee.");
         Integer next=jdbc.queryForObject("""
             SELECT COALESCE(max(assignment_no),0)+1
@@ -222,16 +257,18 @@ public class AcceptanceService {
         eventDetails.put("assignmentNo",next);
         eventDetails.put("reason",reason);
         event(workOrderId,"ACCEPTANCE_ASSIGNEE_CHANGED",actor.id(),eventDetails);
-        jdbc.update("""
-            UPDATE app.work_order_acceptance_assignments
-            SET status='REPLACED',ended_by=?,ended_at=?,end_reason=?
-            WHERE id=? AND status='ACTIVE'
-            """,actor.id(),now,reason,active.id());
         Long assignmentId=jdbc.queryForObject("""
             INSERT INTO app.work_order_acceptance_assignments(
-              work_order_id,assignment_no,acceptor_user_id,assigned_by,reason,status,idempotency_key,request_digest
-            ) VALUES (?,?,?,?,?,'ACTIVE',?,?) RETURNING id
-            """,Long.class,workOrderId,next,body.acceptanceUserId(),actor.id(),reason,key,digest);
+              work_order_id,assignment_no,acceptor_user_id,assigned_by,reason,
+              supersedes_assignment_id,idempotency_key,request_digest
+            ) VALUES (?,?,?,?,?,?,?,?) RETURNING id
+            """,Long.class,workOrderId,next,body.acceptanceUserId(),actor.id(),reason,active.id(),key,digest);
+        int pointerChanged=jdbc.update("""
+            UPDATE app.work_order_acceptance_current
+            SET assignment_id=?,status='ACTIVE',updated_by=?,updated_at=clock_timestamp()
+            WHERE work_order_id=? AND assignment_id=? AND status IN ('ACTIVE','INACTIVE')
+            """,assignmentId,actor.id(),workOrderId,active.id());
+        if(pointerChanged!=1)throw new AcceptanceConflictException();
         int changed=jdbc.update("""
             UPDATE app.work_orders
             SET acceptance_version=acceptance_version+1,row_version=row_version+1,updated_at=clock_timestamp()
@@ -311,11 +348,12 @@ public class AcceptanceService {
             """,roundStatus,round.id(),round.rowVersion());
         if(roundChanged!=1)throw new AcceptanceConflictException();
         if("ACCEPT".equals(decision)) {
-            jdbc.update("""
-                UPDATE app.work_order_acceptance_assignments
-                SET status='RESOLVED',ended_by=?,ended_at=clock_timestamp(),end_reason=?
-                WHERE id=? AND status='ACTIVE'
-                """,actor.id(),"验收通过",assignment.id());
+            int resolved=jdbc.update("""
+                UPDATE app.work_order_acceptance_current
+                SET status='RESOLVED',updated_by=?,updated_at=clock_timestamp()
+                WHERE work_order_id=? AND assignment_id=? AND status='ACTIVE'
+                """,actor.id(),workOrderId,assignment.id());
+            if(resolved!=1)throw new AcceptanceConflictException();
         }
         String orderStatus="ACCEPT".equals(decision)?"CLOSED":"REWORKING";
         int orderChanged=jdbc.update("""
@@ -481,11 +519,12 @@ public class AcceptanceService {
                 """,actor.id(),now,"工单特殊终止获批",dispatchId);
         }
         if(acceptance!=null) {
-            jdbc.update("""
-                UPDATE app.work_order_acceptance_assignments
-                SET status='CANCELLED',ended_by=?,ended_at=?,end_reason=?
-                WHERE id=? AND status='ACTIVE'
-                """,actor.id(),now,"工单特殊终止获批",acceptance.id());
+            int cancelled=jdbc.update("""
+                UPDATE app.work_order_acceptance_current
+                SET status='CANCELLED',updated_by=?,updated_at=?
+                WHERE work_order_id=? AND assignment_id=? AND status='ACTIVE'
+                """,actor.id(),now,workOrderId,acceptance.id());
+            if(cancelled!=1)throw new AcceptanceConflictException();
         }
         jdbc.update("""
             UPDATE app.work_order_termination_requests
@@ -643,10 +682,24 @@ public class AcceptanceService {
 
     private ActiveAssignment activeAssignment(long workOrderId,boolean lock) {
         String sql="""
-            SELECT id,assignment_no,acceptor_user_id,assigned_by,status
-            FROM app.work_order_acceptance_assignments
-            WHERE work_order_id=? AND status='ACTIVE'
-            """+(lock?" FOR UPDATE":"");
+            SELECT a.id,a.assignment_no,a.acceptor_user_id,a.assigned_by,c.status
+            FROM app.work_order_acceptance_current c
+            JOIN app.work_order_acceptance_assignments a
+              ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id
+            WHERE c.work_order_id=? AND c.status='ACTIVE'
+            """+(lock?" FOR UPDATE OF c,a":"");
+        return jdbc.query(sql,rs->rs.next()?new ActiveAssignment(rs.getLong(1),rs.getInt(2),
+            rs.getLong(3),rs.getLong(4),rs.getString(5)):null,workOrderId);
+    }
+
+    private ActiveAssignment currentAssignment(long workOrderId,boolean lock) {
+        String sql="""
+            SELECT a.id,a.assignment_no,a.acceptor_user_id,a.assigned_by,c.status
+            FROM app.work_order_acceptance_current c
+            JOIN app.work_order_acceptance_assignments a
+              ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id
+            WHERE c.work_order_id=?
+            """+(lock?" FOR UPDATE OF c,a":"");
         return jdbc.query(sql,rs->rs.next()?new ActiveAssignment(rs.getLong(1),rs.getInt(2),
             rs.getLong(3),rs.getLong(4),rs.getString(5)):null,workOrderId);
     }
@@ -718,10 +771,20 @@ public class AcceptanceService {
         return jdbc.query("""
             SELECT a.id,a.work_order_id AS "workOrderId",a.assignment_no AS "assignmentNo",
               a.acceptor_user_id AS "acceptorUserId",u.display_name AS "acceptorName",
-              a.assigned_by AS "assignedBy",a.assigned_at AS "assignedAt",a.reason,a.status,
-              a.ended_by AS "endedBy",a.ended_at AS "endedAt",a.end_reason AS "endReason"
+              a.assigned_by AS "assignedBy",a.assigned_at AS "assignedAt",a.reason,
+              CASE WHEN c.assignment_id=a.id THEN c.status
+                   WHEN EXISTS(SELECT 1 FROM app.work_order_acceptance_assignments n
+                     WHERE n.work_order_id=a.work_order_id AND n.supersedes_assignment_id=a.id)
+                     THEN 'REPLACED'
+                   WHEN EXISTS(SELECT 1 FROM app.work_order_acceptance_decisions d
+                     WHERE d.acceptance_assignment_id=a.id AND d.decision='ACCEPT')
+                     THEN 'RESOLVED'
+                   ELSE 'INACTIVE' END AS status,
+              NULL::BIGINT AS "endedBy",NULL::timestamptz AS "endedAt",NULL::text AS "endReason"
             FROM app.work_order_acceptance_assignments a
-            JOIN app.users u ON u.id=a.acceptor_user_id WHERE a.id=?
+            JOIN app.users u ON u.id=a.acceptor_user_id
+            LEFT JOIN app.work_order_acceptance_current c ON c.work_order_id=a.work_order_id
+            WHERE a.id=?
             """,rs->{
                 if(!rs.next())throw new AcceptanceNotFoundException();
                 Map<String,Object> item=new LinkedHashMap<>();
