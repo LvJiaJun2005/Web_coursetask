@@ -533,6 +533,13 @@ public class AcceptanceService {
                 WHERE id=? AND status IN ('PENDING_RESPONSE','ACCEPTED')
                 """,actor.id(),now,"工单特殊终止获批",dispatchId);
         }
+        int requestChanged=jdbc.update("""
+            UPDATE app.work_order_termination_requests
+            SET status='APPROVED',decided_by=?,decided_at=?,decision_reason=?,
+              decision_idempotency_key=?,decision_request_digest=?
+            WHERE id=? AND status='PENDING'
+            """,actor.id(),now,reason,key,digest,requestId);
+        if(requestChanged!=1)throw new AcceptanceConflictException();
         if(acceptance!=null) {
             int cancelled=jdbc.update("""
                 UPDATE app.work_order_acceptance_current
@@ -541,12 +548,6 @@ public class AcceptanceService {
                 """,actor.id(),now,workOrderId,acceptance.id());
             if(cancelled!=1)throw new AcceptanceConflictException();
         }
-        jdbc.update("""
-            UPDATE app.work_order_termination_requests
-            SET status='APPROVED',decided_by=?,decided_at=?,decision_reason=?,
-              decision_idempotency_key=?,decision_request_digest=?
-            WHERE id=? AND status='PENDING'
-            """,actor.id(),now,reason,key,digest,requestId);
         int changed=jdbc.update("""
             UPDATE app.work_orders
             SET status='TERMINATED',current_technician_user_id=NULL,
