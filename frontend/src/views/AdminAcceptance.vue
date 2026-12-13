@@ -98,7 +98,7 @@ async function requestTermination(){
   if(!detail.value||!selectedId.value||!terminationReason.value.trim()||!terminationEvidence.value.trim())return
   saving.value=true;error.value='';notice.value=''
   try{
-    await acceptance.requestTermination(selectedId.value,{
+    await acceptance.requestTermination(selectedId.value,detail.value.rowVersion,{
       reason:terminationReason.value.trim(),evidenceDescription:terminationEvidence.value.trim()
     },'d5-terminate-request-'+crypto.randomUUID())
     notice.value='特殊终止申请已提交，必须由另一名授权管理员审批。'
