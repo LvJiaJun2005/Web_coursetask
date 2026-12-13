@@ -70,8 +70,9 @@ order_id=$(sql "SELECT id FROM app.work_orders WHERE event_description='D4-2 ele
 order_no=$(sql "SELECT work_order_no FROM app.work_orders WHERE id=$order_id")
 region_id=$(sql "SELECT region_id_snapshot FROM app.work_orders WHERE id=$order_id")
 original_acceptor_id=$(sql "SELECT current_acceptance_user_id FROM app.work_orders WHERE id=$order_id")
-[[ -n "$order_no" && -n "$region_id" && -n "$original_acceptor_id" ]]
-[[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_assignments WHERE work_order_id=$order_id AND status='ACTIVE' AND acceptor_user_id=$original_acceptor_id")" == "1" ]]
+original_assignment_id=$(sql "SELECT assignment_id FROM app.work_order_acceptance_current WHERE work_order_id=$order_id AND status='ACTIVE'")
+[[ -n "$order_no" && -n "$region_id" && -n "$original_acceptor_id" && -n "$original_assignment_id" ]]
+[[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_current c JOIN app.work_order_acceptance_assignments a ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id WHERE c.work_order_id=$order_id AND c.status='ACTIVE' AND a.acceptor_user_id=$original_acceptor_id")" == "1" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_assignments WHERE work_order_id=$order_id")" == "1" ]]
 
 # Exercise the real acceptance UI and reject the first repair round.
@@ -108,8 +109,8 @@ request root POST "/api/work-orders/$order_id/acceptance-assignments" 201 "$chan
 request root POST "/api/work-orders/$order_id/acceptance-assignments" 409 \
   "$(jq -nc --argjson a "$original_acceptor_id" '{acceptanceUserId:$a,reason:"A different payload cannot reuse the same key."}')" \
   "$version" d5-assignee-change-001
-[[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_assignments WHERE work_order_id=$order_id AND status='REPLACED'")" == "1" ]]
-[[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_assignments WHERE work_order_id=$order_id AND status='ACTIVE' AND acceptor_user_id=$second_acceptor_id")" == "1" ]]
+[[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_assignments WHERE work_order_id=$order_id AND supersedes_assignment_id=$original_assignment_id")" == "1" ]]
+[[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_current c JOIN app.work_order_acceptance_assignments a ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id WHERE c.work_order_id=$order_id AND c.status='ACTIVE' AND a.acceptor_user_id=$second_acceptor_id")" == "1" ]]
 [[ "$(sql "SELECT acceptance_version FROM app.work_orders WHERE id=$order_id")" == "1" ]]
 
 # Reuse D4 dispatch and repair services for the second round; no parallel D5 repair implementation is allowed.
@@ -192,12 +193,12 @@ request termination-admin POST "/api/work-order-termination-requests/$terminatio
   "$termination_version" d5-termination-approve-001
 check '.data.status=="APPROVED"'
 [[ "$(sql "SELECT status FROM app.work_orders WHERE id=$termination_order_id")" == "TERMINATED" ]]
-[[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_assignments WHERE work_order_id=$termination_order_id AND status='ACTIVE'")" == "0" ]]
-[[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_assignments WHERE work_order_id=$termination_order_id AND status='CANCELLED'")" == "1" ]]
+[[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_current WHERE work_order_id=$termination_order_id AND status='ACTIVE'")" == "0" ]]
+[[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_current WHERE work_order_id=$termination_order_id AND status='CANCELLED'")" == "1" ]]
 
 # Runtime privileges must preserve immutable decision history and the single-active-assignee invariant.
-[[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_assignments WHERE work_order_id=$order_id AND status='ACTIVE'")" == "0" ]]
-[[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_assignments WHERE work_order_id=$order_id AND status='RESOLVED'")" == "1" ]]
+[[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_current WHERE work_order_id=$order_id AND status='ACTIVE'")" == "0" ]]
+[[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_current WHERE work_order_id=$order_id AND status='RESOLVED'")" == "1" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_events WHERE work_order_id=$order_id AND event_code='WORK_ORDER_REWORK_REQUIRED'")" == "1" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_events WHERE work_order_id=$order_id AND event_code='WORK_ORDER_ACCEPTED'")" == "1" ]]
 
