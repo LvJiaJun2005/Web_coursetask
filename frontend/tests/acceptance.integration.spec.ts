@@ -43,10 +43,12 @@ test('real backend: assigned acceptor reviews evidence and rejects into the rewo
   logBrowserTiming('decision-response-headers')
   const responseBody=await decisionResponse.text()
   logBrowserTiming('decision-response-body')
-  const alertText=await page.getByRole('alert').textContent().catch(()=>null)
-  const statusCount=await page.getByRole('status').count().catch(()=>-1)
-  const bodyText=await page.locator('body').innerText().catch(()=>'<body unavailable>')
   logBrowserTiming('before-dom-diagnostic')
+  const alertLocator=page.getByRole('alert')
+  const alertCount=await alertLocator.count()
+  const alertText=alertCount?await alertLocator.first().textContent({timeout:1_000}).catch(()=>null):null
+  const statusCount=await page.getByRole('status').count()
+  const bodyText=await page.locator('body').textContent({timeout:1_000}).catch(()=>'<body unavailable>')
   console.log('[D5 decision diagnostic]', JSON.stringify({
     responseStatus:decisionResponse.status(),
     responseBody,

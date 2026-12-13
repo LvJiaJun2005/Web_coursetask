@@ -104,6 +104,8 @@ request root POST "/api/work-orders/$order_id/termination-requests" 201 "$stale_
 stale_request_id=$(uid)
 
 # Exercise the real acceptance UI and reject the first repair round.
+backend_log_marker=0
+if [[ -f /tmp/backend.log ]]; then backend_log_marker=$(wc -l < /tmp/backend.log); fi
 export D5_ACCEPTANCE_USERNAME=d3-acceptor-a1
 export D5_ACCEPTANCE_PASSWORD="$acceptor_password"
 export D5_ACCEPTANCE_BROWSER_WORK_ORDER_NO="$order_no"
@@ -113,7 +115,7 @@ if npx playwright test tests/acceptance.integration.spec.ts; then
 else
   echo "D5 acceptance browser test failed; filtered backend exceptions follow." >&2
   if [[ -f /tmp/backend.log ]]; then
-    grep -E 'D5_TIMING|ERROR|Exception|Caused by|SQLState|PSQLException|AcceptanceService' /tmp/backend.log | tail -n 180 >&2 || true
+    tail -n +$((backend_log_marker+1)) /tmp/backend.log | grep -E 'D5_TIMING|ERROR|Exception|Caused by|SQLState|PSQLException|AcceptanceService' | tail -n 180 >&2 || true
   fi
   exit 1
 fi
