@@ -122,7 +122,8 @@ check '.data.status=="ACCEPTED"'
 login technician-race-a d4-qualification-tech "$fixture_password"
 login technician-race-b d4-qualification-tech "$fixture_password"
 parallel_start() {
-  local actor="$1" output="$2" jar="$work/$actor.cookies" token status
+  local actor="$1" output="$2" jar token status
+  jar="$work/$actor.cookies"
   token=$(awk '$6=="XSRF-TOKEN"{print $7}' "$jar" | tail -1)
   status=$(curl -sS --max-time 40 -X POST -b "$jar" -c "$jar" \
     -H "X-XSRF-TOKEN: $token" -H "If-Match: \"$start_version\"" \
