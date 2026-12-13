@@ -33,7 +33,7 @@ public class RepairController {
     }
 
     @GetMapping("/work-orders/{workOrderId}/repair-rounds")
-    @PreAuthorize("hasAnyRole('TECHNICIAN','BUSINESS_ADMIN')")
+    @PreAuthorize("hasAnyRole('TECHNICIAN','BUSINESS_ADMIN','ACCEPTOR')")
     public Object listRounds(@AuthenticationPrincipal AppUserPrincipal actor,@PathVariable long workOrderId) {
         return Map.of("data",repairs.listRounds(actor,workOrderId));
     }
@@ -48,7 +48,7 @@ public class RepairController {
     }
 
     @GetMapping("/repair-rounds/{roundId}/records")
-    @PreAuthorize("hasAnyRole('TECHNICIAN','BUSINESS_ADMIN')")
+    @PreAuthorize("hasAnyRole('TECHNICIAN','BUSINESS_ADMIN','ACCEPTOR')")
     public Object records(@AuthenticationPrincipal AppUserPrincipal actor,@PathVariable long roundId) {
         return Map.of("data",repairs.records(actor,roundId));
     }
@@ -63,7 +63,7 @@ public class RepairController {
     }
 
     @GetMapping("/repair-rounds/{roundId}/safety-checklist")
-    @PreAuthorize("hasAnyRole('TECHNICIAN','BUSINESS_ADMIN')")
+    @PreAuthorize("hasAnyRole('TECHNICIAN','BUSINESS_ADMIN','ACCEPTOR')")
     public Object safetyChecklist(@AuthenticationPrincipal AppUserPrincipal actor,@PathVariable long roundId) {
         return Map.of("data",repairs.safetyChecklist(actor,roundId));
     }
@@ -78,7 +78,7 @@ public class RepairController {
     }
 
     @GetMapping("/repair-rounds/{roundId}/attachments")
-    @PreAuthorize("hasAnyRole('TECHNICIAN','BUSINESS_ADMIN')")
+    @PreAuthorize("hasAnyRole('TECHNICIAN','BUSINESS_ADMIN','ACCEPTOR')")
     public Object listAttachments(@AuthenticationPrincipal AppUserPrincipal actor,@PathVariable long roundId) {
         List<RepairAttachmentService.AttachmentView> items=attachments.list(actor,roundId);
         return Map.of("data",items);
@@ -96,7 +96,7 @@ public class RepairController {
     }
 
     @GetMapping("/repair-rounds/{roundId}/attachments/{attachmentId}/content")
-    @PreAuthorize("hasAnyRole('TECHNICIAN','BUSINESS_ADMIN')")
+    @PreAuthorize("hasAnyRole('TECHNICIAN','BUSINESS_ADMIN','ACCEPTOR')")
     public ResponseEntity<byte[]> downloadAttachment(@AuthenticationPrincipal AppUserPrincipal actor,
         @PathVariable long roundId,@PathVariable long attachmentId) {
         RepairAttachmentService.AttachmentContent content=attachments.download(actor,roundId,attachmentId);
