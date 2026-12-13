@@ -72,3 +72,4 @@ SELECT to_regclass('app.work_order_repair_safety_items') IS NOT NULL
 SQL
 
 echo 'D4 V13-to-V14 populated upgrade passed: prior business and repair history is unchanged; arrival/result evidence classification, safety checklist, immutable assessment triggers and least-privilege grants verified.'
+D1_SECURITY_CI=1 bash scripts/tests/d4-v15-upgrade.sh

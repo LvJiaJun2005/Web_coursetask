@@ -48,6 +48,12 @@ SQL
 
 query <<'SQL' | grep -qx t
 SELECT has_table_privilege('app_runtime','app.technician_qualifications','SELECT')
+ AND has_table_privilege('app_runtime','app.fault_category_versions','SELECT')
+ AND has_table_privilege('app_runtime','app.region_fault_category_versions','SELECT')
+ AND NOT has_table_privilege('app_runtime','app.fault_category_versions','UPDATE')
+ AND NOT has_table_privilege('app_runtime','app.fault_category_versions','DELETE')
+ AND NOT has_table_privilege('app_runtime','app.region_fault_category_versions','UPDATE')
+ AND NOT has_table_privilege('app_runtime','app.region_fault_category_versions','DELETE')
  AND NOT has_table_privilege('app_runtime','app.technician_qualifications','INSERT')
  AND NOT has_table_privilege('app_runtime','app.technician_qualifications','UPDATE')
  AND NOT has_table_privilege('app_runtime','app.technician_qualifications','DELETE')
