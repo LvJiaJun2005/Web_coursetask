@@ -54,8 +54,11 @@ public class AcceptanceService {
               s.diagnosis,s.action_taken AS "actionTaken",s.result_summary AS "resultSummary",
               technician.display_name AS "technicianName"
             FROM app.work_orders w
+            JOIN app.work_order_acceptance_current c
+              ON c.work_order_id=w.id AND c.status='ACTIVE'
             JOIN app.work_order_acceptance_assignments a
-              ON a.work_order_id=w.id AND a.status='ACTIVE' AND a.acceptor_user_id=?
+              ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id
+                AND a.acceptor_user_id=?
             JOIN LATERAL (
               SELECT rr.* FROM app.work_order_repair_rounds rr
               WHERE rr.work_order_id=w.id ORDER BY rr.round_no DESC,rr.id DESC LIMIT 1
@@ -729,8 +732,11 @@ public class AcceptanceService {
     private void requireCurrentAcceptor(AppUserPrincipal actor,WorkOrder order) {
         if(!"PENDING_ACCEPTANCE".equals(order.status())
             ||!Boolean.TRUE.equals(jdbc.query("""
-              SELECT EXISTS(SELECT 1 FROM app.work_order_acceptance_assignments
-                WHERE work_order_id=? AND acceptor_user_id=? AND status='ACTIVE')
+              SELECT EXISTS(
+                SELECT 1 FROM app.work_order_acceptance_current c
+                JOIN app.work_order_acceptance_assignments a
+                  ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id
+                WHERE c.work_order_id=? AND c.status='ACTIVE' AND a.acceptor_user_id=?)
                AND EXISTS(SELECT 1 FROM app.user_region_memberships m
                 JOIN app.active_region_ancestry a ON a.ancestor_id=m.region_id
                 WHERE m.user_id=? AND m.membership_type='SERVICE_AREA' AND a.region_id=?)
