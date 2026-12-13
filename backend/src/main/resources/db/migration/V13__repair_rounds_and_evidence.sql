@@ -338,7 +338,7 @@ DECLARE
  assignment_status VARCHAR(24);
  assignment_actor BIGINT;
  required_event VARCHAR(40);
- repair_round_id BIGINT;
+ v_repair_round_id BIGINT;
 BEGIN
  IF NEW.id IS DISTINCT FROM OLD.id
     OR NEW.work_order_no IS DISTINCT FROM OLD.work_order_no
@@ -423,14 +423,14 @@ BEGIN
  IF NEW.status='IN_PROGRESS' AND OLD.status='DISPATCHED'
     AND NEW.current_technician_user_id=OLD.current_technician_user_id
     AND NEW.current_technician_user_id IS NOT NULL THEN
-   SELECT id INTO repair_round_id FROM app.work_order_repair_rounds
+   SELECT id INTO v_repair_round_id FROM app.work_order_repair_rounds
    WHERE work_order_id=OLD.id AND technician_user_id=NEW.current_technician_user_id
      AND status='IN_PROGRESS' ORDER BY round_no DESC LIMIT 1;
-   IF repair_round_id IS NULL OR NOT EXISTS(
+   IF v_repair_round_id IS NULL OR NOT EXISTS(
      SELECT 1 FROM app.work_order_events e
      WHERE e.work_order_id=OLD.id AND e.event_code='REPAIR_ROUND_STARTED'
        AND e.actor_id=NEW.current_technician_user_id
-       AND e.details->>'repairRoundId'=repair_round_id::text
+       AND e.details->>'repairRoundId'=v_repair_round_id::text
        AND e.created_at>=transaction_timestamp()
    ) THEN
      RAISE EXCEPTION 'Starting repair requires a current repair round and matching event';
@@ -441,19 +441,19 @@ BEGIN
  IF NEW.status='PENDING_ACCEPTANCE' AND OLD.status='IN_PROGRESS'
     AND NEW.current_technician_user_id=OLD.current_technician_user_id
     AND NEW.current_technician_user_id IS NOT NULL THEN
-   SELECT id INTO repair_round_id FROM app.work_order_repair_rounds
+   SELECT id INTO v_repair_round_id FROM app.work_order_repair_rounds
    WHERE work_order_id=OLD.id AND technician_user_id=NEW.current_technician_user_id
      AND status='SUBMITTED' AND submitted_at>=transaction_timestamp()
    ORDER BY round_no DESC LIMIT 1;
-   IF repair_round_id IS NULL OR NOT EXISTS(
+   IF v_repair_round_id IS NULL OR NOT EXISTS(
      SELECT 1 FROM app.work_order_repair_submissions s
-     WHERE s.repair_round_id=repair_round_id AND s.work_order_id=OLD.id
+     WHERE s.repair_round_id=v_repair_round_id AND s.work_order_id=OLD.id
        AND s.technician_user_id=NEW.current_technician_user_id
    ) OR NOT EXISTS(
      SELECT 1 FROM app.work_order_events e
      WHERE e.work_order_id=OLD.id AND e.event_code='REPAIR_SUBMITTED'
        AND e.actor_id=NEW.current_technician_user_id
-       AND e.details->>'repairRoundId'=repair_round_id::text
+       AND e.details->>'repairRoundId'=v_repair_round_id::text
        AND e.created_at>=transaction_timestamp()
    ) THEN
      RAISE EXCEPTION 'Repair submission and event are required before entering pending acceptance';
