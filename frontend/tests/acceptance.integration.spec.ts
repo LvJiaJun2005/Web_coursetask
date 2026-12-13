@@ -28,7 +28,16 @@ test('real backend: assigned acceptor reviews evidence and rejects into the rewo
   await failedCheck.locator('textarea').fill('复测时设备仍有间歇性断电，故障尚未彻底排除。')
   await page.getByLabel('验收意见').fill('本轮维修结果未达到验收要求，需要继续返修。')
   await page.getByLabel('返修原因（验收不通过时必填）').fill('设备复测仍存在间歇性断电，请检查接线端子及供电回路。')
+  const decisionResponsePromise=page.waitForResponse(response =>
+    /\/api\/work-orders\/\d+\/acceptance-decisions$/.test(new URL(response.url()).pathname)
+      && response.request().method()==='POST')
   await page.getByRole('button',{name:'验收不通过，退回返修'}).click()
+  const decisionResponse=await decisionResponsePromise
+  const responseBody=await decisionResponse.text()
+  const alertText=await page.getByRole('alert').textContent().catch(()=>null)
+  expect(decisionResponse.status(),
+    `Acceptance decision failed: HTTP ${decisionResponse.status()}; response=${responseBody}; UI error=${alertText}`
+  ).toBe(201)
   await expect(page.getByRole('status')).toContainText('验收未通过，工单已进入返修流程。')
   await expect(page.getByText('目前没有分配给你的待验收任务。')).toBeVisible()
 });
