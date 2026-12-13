@@ -644,6 +644,7 @@ public class RepairService {
     }
 
     private void authorizeAcceptorRead(AppUserPrincipal actor,long workOrderId,long regionId) {
+        authorization.assertCurrentActor(actor);
         if(actor.roleCode()!=RoleCode.ACCEPTOR
             ||!rolePermission("ACCEPTOR","ACCEPTANCE_CURRENT_ASSIGNMENT")
             ||!coversRegion(actor.id(),regionId))
