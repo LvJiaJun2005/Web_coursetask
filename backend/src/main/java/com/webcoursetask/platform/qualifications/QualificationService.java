@@ -277,7 +277,6 @@ public class QualificationService {
         long expected=version(ifMatch);
         Map<String,Object> current=recordDetail(recordId);
         authorizeReviewer(actor,((Number)current.get("regionId")).longValue());
-        if(((Number)current.get("rowVersion")).longValue()!=expected)throw new QualificationConflictException();
         String digest=fingerprint(List.of(recordId,expected,decision,reason));
         lockIdempotency("qualification-review:"+actor.id()+":"+key);
         Map<String,Object> previous=jdbc.query("""
@@ -290,6 +289,7 @@ public class QualificationService {
                 throw new QualificationConflictException();
             return recordDetail(recordId);
         }
+        if(((Number)current.get("rowVersion")).longValue()!=expected)throw new QualificationConflictException();
         String currentStatus=(String)current.get("status");
         if(("APPROVE".equals(decision)&&!"PENDING".equals(currentStatus))
             ||("REJECT".equals(decision)&&!"PENDING".equals(currentStatus))
