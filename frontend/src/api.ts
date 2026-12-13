@@ -468,8 +468,8 @@ export const acceptance={
   changeAssignee:(id:number,body:{acceptanceUserId:number;reason:string},version:number,key:string)=>
     request<DataEnvelope<AcceptanceAssignment>>('/work-orders/'+id+'/acceptance-assignments','POST',body,version,false,key),
   decisions:(id:number)=>request<DataEnvelope<AcceptanceDecision[]>>('/work-orders/'+id+'/acceptance-decisions'),
-  requestTermination:(id:number,body:{reason:string;evidenceDescription:string},key:string)=>
-    request<DataEnvelope<TerminationRequest>>('/work-orders/'+id+'/termination-requests','POST',body,undefined,false,key),
+  requestTermination:(id:number,version:number,body:{reason:string;evidenceDescription:string},key:string)=>
+    request<DataEnvelope<TerminationRequest>>('/work-orders/'+id+'/termination-requests','POST',body,version,false,key),
   terminations:(id:number)=>request<DataEnvelope<TerminationRequest[]>>('/work-orders/'+id+'/termination-requests'),
   decideTermination:(requestId:number,version:number,body:{decision:'APPROVE'|'REJECT';reason:string},key:string)=>
     request<DataEnvelope<TerminationRequest>>('/work-order-termination-requests/'+requestId+'/decisions','POST',body,version,false,key),
