@@ -170,8 +170,10 @@ public class AcceptanceService {
                 AND e.details->>'acceptanceAssignmentId'=a.id::text
               ORDER BY t.decided_at DESC LIMIT 1
             ) cancelled ON TRUE
-            LEFT JOIN app.users ender ON ender.id=COALESCE(c.updated_by,replacement.assigned_by,
-              resolved.acceptor_user_id,cancelled.decided_by)
+            LEFT JOIN app.users ender ON ender.id=COALESCE(
+              CASE WHEN c.assignment_id=a.id AND c.status IN ('RESOLVED','CANCELLED')
+                THEN c.updated_by END,
+              replacement.assigned_by,resolved.acceptor_user_id,cancelled.decided_by)
             WHERE a.work_order_id=? ORDER BY a.assignment_no,a.id
             """,(rs,row)->{
                 Map<String,Object> item=new LinkedHashMap<>();
