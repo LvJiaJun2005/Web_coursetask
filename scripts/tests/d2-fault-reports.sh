@@ -7,7 +7,7 @@ echo "D2-3/D2-4 API preflight: GITHUB_ACTIONS=${GITHUB_ACTIONS:-unset}, D2_REPOR
 : "${BOOTSTRAP_ADMIN_USERNAME:?}" "${BOOTSTRAP_ADMIN_PASSWORD:?}" "${DB_PASSWORD:?}"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-base=http://localhost:8080
+base="${BACKEND_BASE_URL:-http://localhost:8080}"
 fixture_password='D2TestOnly-2026-Strong!'
 count=0
 request() {
