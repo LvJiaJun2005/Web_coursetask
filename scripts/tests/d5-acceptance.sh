@@ -75,6 +75,14 @@ original_assignment_id=$(sql "SELECT assignment_id FROM app.work_order_acceptanc
 [[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_current c JOIN app.work_order_acceptance_assignments a ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id WHERE c.work_order_id=$order_id AND c.status='ACTIVE' AND a.acceptor_user_id=$original_acceptor_id")" == "1" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_assignments WHERE work_order_id=$order_id")" == "1" ]]
 
+login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
+root_id=$(sql "SELECT id FROM app.users WHERE username='$BOOTSTRAP_ADMIN_USERNAME'")
+# Keep a termination request pending while the first acceptance decision changes the work order.
+stale_request_body='{"reason":"Review whether the submitted repair should be stopped.","evidenceDescription":"The facility owner submitted a decommissioning notice for independent review."}'
+stale_request_version=$(sql "SELECT row_version FROM app.work_orders WHERE id=$order_id")
+request root POST "/api/work-orders/$order_id/termination-requests" 201 "$stale_request_body" "$stale_request_version" d5-termination-stale-order-001
+stale_request_id=$(uid)
+
 # Exercise the real acceptance UI and reject the first repair round.
 export D5_ACCEPTANCE_USERNAME=d3-acceptor-a1
 export D5_ACCEPTANCE_PASSWORD="$acceptor_password"
@@ -86,8 +94,6 @@ cd ..
 [[ "$(sql "SELECT status FROM app.work_order_repair_rounds WHERE work_order_id=$order_id ORDER BY round_no DESC LIMIT 1")" == "REWORK_REQUIRED" ]]
 [[ "$(sql "SELECT decision FROM app.work_order_acceptance_decisions WHERE work_order_id=$order_id ORDER BY id DESC LIMIT 1")" == "REJECT" ]]
 
-login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
-root_id=$(sql "SELECT id FROM app.users WHERE username='$BOOTSTRAP_ADMIN_USERNAME'")
 tech_id=$(sql "SELECT id FROM app.users WHERE username='d4-qualification-tech' AND role_code='TECHNICIAN' AND status='ACTIVE'")
 [[ -n "$tech_id" ]]
 
