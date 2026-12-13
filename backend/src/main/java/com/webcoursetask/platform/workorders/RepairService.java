@@ -322,8 +322,11 @@ public class RepairService {
             """,round.workOrderId(),actor.id(),order.rowVersion());
         if(orderChanged!=1)throw new RepairConflictException();
         Map<String,Object> acceptance=jdbc.query("""
-            SELECT work_order_no AS "workOrderNo",current_acceptance_user_id AS "acceptanceUserId"
-            FROM app.work_orders WHERE id=?
+            SELECT w.work_order_no AS "workOrderNo",a.acceptor_user_id AS "acceptanceUserId"
+            FROM app.work_orders w
+            JOIN app.work_order_acceptance_assignments a
+              ON a.work_order_id=w.id AND a.status='ACTIVE'
+            WHERE w.id=? AND w.status='PENDING_ACCEPTANCE'
             """,rs->{
                 if(!rs.next())throw new RepairNotFoundException();
                 return Map.<String,Object>of("workOrderNo",rs.getString("workOrderNo"),
@@ -614,6 +617,10 @@ public class RepairService {
             if(!Boolean.TRUE.equals(own))throw new RepairNotFoundException();
             return;
         }
+        if(actor.roleCode()==RoleCode.ACCEPTOR){
+            authorizeAcceptorRead(actor,order.id(),order.regionId());
+            return;
+        }
         if(actor.roleCode()!=RoleCode.BUSINESS_ADMIN
             ||!authorization.canAccessRegion(actor.id(),order.regionId(),"WORK_ORDER_READ_SCOPED"))
             throw new RegionAuthorizationService.RegionScopeDeniedException();
@@ -627,9 +634,28 @@ public class RepairService {
                 throw new RepairNotFoundException();
             return;
         }
+        if(actor.roleCode()==RoleCode.ACCEPTOR){
+            authorizeAcceptorRead(actor,round.workOrderId(),round.regionId());
+            return;
+        }
         if(actor.roleCode()!=RoleCode.BUSINESS_ADMIN
             ||!authorization.canAccessRegion(actor.id(),round.regionId(),"WORK_ORDER_READ_SCOPED"))
             throw new RegionAuthorizationService.RegionScopeDeniedException();
+    }
+
+    private void authorizeAcceptorRead(AppUserPrincipal actor,long workOrderId,long regionId) {
+        if(actor.roleCode()!=RoleCode.ACCEPTOR
+            ||!rolePermission("ACCEPTOR","ACCEPTANCE_CURRENT_ASSIGNMENT")
+            ||!coversRegion(actor.id(),regionId))
+            throw new RepairNotFoundException();
+        Boolean assigned=jdbc.query("""
+            SELECT EXISTS(
+              SELECT 1 FROM app.work_order_acceptance_assignments a
+              JOIN app.work_orders w ON w.id=a.work_order_id
+              WHERE a.work_order_id=? AND a.acceptor_user_id=? AND a.status='ACTIVE'
+                AND w.status='PENDING_ACCEPTANCE')
+            """,rs->rs.next()&&rs.getBoolean(1),workOrderId,actor.id());
+        if(!Boolean.TRUE.equals(assigned))throw new RepairNotFoundException();
     }
 
     private void authorizeTechnician(AppUserPrincipal actor) {
