@@ -123,7 +123,7 @@ public class AcceptanceService {
     @Transactional(readOnly=true)
     public List<Map<String,Object>> assignmentHistory(AppUserPrincipal actor,long workOrderId) {
         WorkOrder order=order(workOrderId,false);
-        requireAdministrator(actor,order.regionId());
+        requireAcceptanceManager(actor,order.regionId());
         return jdbc.query("""
             SELECT a.id,a.assignment_no AS "assignmentNo",a.acceptor_user_id AS "acceptorUserId",
               acceptor.display_name AS "acceptorName",a.assigned_by AS "assignedBy",
@@ -201,7 +201,7 @@ public class AcceptanceService {
     @Transactional(readOnly=true)
     public List<Map<String,Object>> eligibleAcceptors(AppUserPrincipal actor,long workOrderId) {
         WorkOrder order=order(workOrderId,false);
-        requireAdministrator(actor,order.regionId());
+        requireAcceptanceManager(actor,order.regionId());
         return jdbc.query("""
             SELECT u.id,u.display_name AS "displayName"
             FROM app.users u
@@ -239,12 +239,12 @@ public class AcceptanceService {
         if(previous!=null) {
             if(((Number)previous.get("workOrderId")).longValue()!=workOrderId
                 ||!digest.equals(previous.get("digest")))throw new AcceptanceConflictException();
-            WorkOrder prior=order(workOrderId,false);requireAdministrator(actor,prior.regionId());
+            WorkOrder prior=order(workOrderId,false);requireAcceptanceManager(actor,prior.regionId());
             return assignmentDetail(((Number)previous.get("id")).longValue());
         }
 
         WorkOrder current=order(workOrderId,true);
-        requireAdministrator(actor,current.regionId());
+        requireAcceptanceManager(actor,current.regionId());
         if(current.rowVersion()!=expected)throw new AcceptanceConflictException();
         if(List.of("CLOSED","CANCELLED","TERMINATED").contains(current.status()))
             throw new AcceptanceBusinessRuleException("A terminal work order cannot change its acceptance assignee.");
@@ -763,6 +763,12 @@ public class AcceptanceService {
         if(actor.roleCode()!=RoleCode.BUSINESS_ADMIN
             ||!authorization.canAccessRegion(actor.id(),regionId,"WORK_ORDER_READ_SCOPED")
             ||!authorization.canAccessRegion(actor.id(),regionId,"WORK_ORDER_DISPATCH"))
+            throw new RegionAuthorizationService.RegionScopeDeniedException();
+    }
+
+    private void requireAcceptanceManager(AppUserPrincipal actor,long regionId) {
+        requireAdministrator(actor,regionId);
+        if(!authorization.canAccessRegion(actor.id(),regionId,"WORK_ORDER_ACCEPTANCE_MANAGE"))
             throw new RegionAuthorizationService.RegionScopeDeniedException();
     }
 
