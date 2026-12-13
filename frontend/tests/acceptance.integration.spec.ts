@@ -8,6 +8,10 @@ async function login(page: import('@playwright/test').Page, username: string, pa
 }
 
 test('real backend: assigned acceptor reviews evidence and rejects into the rework state', async ({ page }) => {
+  page.on('pageerror', error => console.log('[D5 browser pageerror]', error.message))
+  page.on('console', message => {
+    if (message.type() === 'error') console.log('[D5 browser console error]', message.text())
+  })
   const username=process.env.D5_ACCEPTANCE_USERNAME
   const password=process.env.D5_ACCEPTANCE_PASSWORD
   const workOrderNo=process.env.D5_ACCEPTANCE_BROWSER_WORK_ORDER_NO
@@ -35,6 +39,17 @@ test('real backend: assigned acceptor reviews evidence and rejects into the rewo
   const decisionResponse=await decisionResponsePromise
   const responseBody=await decisionResponse.text()
   const alertText=await page.getByRole('alert').textContent().catch(()=>null)
+  await page.waitForTimeout(250)
+  const statusCount=await page.getByRole('status').count()
+  const bodyText=await page.locator('body').innerText().catch(()=>'<body unavailable>')
+  console.log('[D5 decision diagnostic]', JSON.stringify({
+    responseStatus:decisionResponse.status(),
+    responseBody,
+    alertText,
+    url:page.url(),
+    statusCount,
+    bodyText:bodyText.slice(0,5000),
+  }))
   expect(decisionResponse.status(),
     `Acceptance decision failed: HTTP ${decisionResponse.status()}; response=${responseBody}; UI error=${alertText}`
   ).toBe(201)
