@@ -100,7 +100,19 @@ SELECT
     WHERE conrelid='app.work_order_events'::regclass
       AND conname='ck_work_order_events_event_code'
       AND pg_get_constraintdef(oid) LIKE '%WORK_ORDER_ACCEPTED%'
-      AND pg_get_constraintdef(oid) LIKE '%WORK_ORDER_TERMINATION_APPROVED%');
+      AND pg_get_constraintdef(oid) LIKE '%WORK_ORDER_TERMINATION_APPROVED%')
+   AND position('v_repair_round_id BIGINT;' IN
+     pg_get_functiondef('app.validate_work_order_update()'::regprocedure))>0
+   AND position('s.repair_round_id=v_repair_round_id' IN
+     pg_get_functiondef('app.validate_work_order_update()'::regprocedure))>0
+   AND position('s.repair_round_id=repair_round_id' IN
+     pg_get_functiondef('app.validate_work_order_update()'::regprocedure))=0
+   AND position('v_acceptance_assignment_id BIGINT;' IN
+     pg_get_functiondef('app.validate_work_order_update()'::regprocedure))>0
+   AND position('d.acceptance_assignment_id=v_acceptance_assignment_id' IN
+     pg_get_functiondef('app.validate_work_order_update()'::regprocedure))>0
+   AND position('d.acceptance_assignment_id=acceptance_assignment_id' IN
+     pg_get_functiondef('app.validate_work_order_update()'::regprocedure))=0;
 SQL
 
 echo 'D5 V17-to-V18 populated upgrade passed: D3/D4 work-order, event and notification history is unchanged; legacy ineligible assignees are retained as inactive history; V18 indexes, triggers and least-privilege grants are verified.'

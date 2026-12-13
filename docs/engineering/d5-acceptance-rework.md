@@ -91,13 +91,13 @@ PENDING_ACCEPTANCE
 
 - `scripts/tests/d5-acceptance.sh`：在 D4 真实维修集成数据上运行真实浏览器验收拒绝、指派变更、第二轮派单/维修、最终验收、幂等重放、申请后工单版本变化、终止申请过期后拒绝，以及独立终止审批。
 - `scripts/tests/d5-v18-upgrade.sh`：在已升级至 V17 的隔离数据库验证 V17→V18、历史数据保持、旧的无效验收账号回填为 INACTIVE、触发器和最小权限。
-- 两个 D5 脚本分别由既有 D4 测试链调用，确保现有 CI 在 D4 数据库集成完成后继续运行 D5。
+- CI 工作流已在 D4 真实维修集成之后显式调用 `D5_ACCEPTANCE_CI=1 bash scripts/tests/d5-acceptance.sh`；在 V7→V17 存量升级链完成后，再调用 `D1_SECURITY_CI=1 bash scripts/tests/d5-v18-upgrade.sh` 验证 V17→V18。
 - 真实人工验收尚未执行；CI 自动化不能替代人工验收。
 
 ## 7. 当前待完成事项
 
-1. 等待 PR #14 最新 CI 运行从 Queued 进入执行；已核验 Run #485（Run #483 是前一代码提交对应的运行记录）仍排队。最近一次只读检查确认仓库唯一的 self-hosted Runner 正忙于另一个 workflow，三个 D5 Job 正等待 Runner 空闲。
-2. 最新 CI 启动后，检查 Backend、Frontend、Database Integration 全部结果；重点确认 V18 迁移、V17→V18 存量升级、D5 浏览器验收/返修流程、特殊终止审批和幂等测试。
+1. 等待本轮修复提交触发的最新 PR #14 CI 启动；此前 Run #457 已失败，Run #486 是修复前提交的排队记录，均不能作为修复后通过证据。
+2. 检查 Backend、Frontend、Database Integration 全部结果；重点确认 Java 编译、D4-3 schema 回归、V18 迁移、V17→V18 存量升级、D5 浏览器验收/返修流程、特殊终止审批和幂等测试。
 3. 如发现编译、迁移、权限、并发或集成问题，修复后在最新提交重新执行完整 CI；不得把排队状态记录为通过。
 4. 重点人工验证：验收人员不能验收自己维修的工单；不同区域不可越权；两名管理员独立审批；通知失败时事务回滚；浏览器证据预览。
 5. D4 PR #13 合入 develop 并完成合并后 CI 后，再将 D5 PR #14 的目标分支切换为 develop，并重新跑完整 CI。
@@ -130,6 +130,29 @@ PENDING_ACCEPTANCE
 ### 8.3 最新 PR 与 CI
 
 - D4 PR #13：Run #432 的三个 Job 全部成功（3/3），但 PR 仍为 Draft，人工验收待完成。
-- D5 PR #14：Run #485 的三个 Job 均 Queued，尚无 D5 测试结果。只读检查显示仓库只有一个 Runner，检查时它正忙于其他 workflow；D5 Job 等待 Runner 空闲。
+- D5 PR #14：历史 Run #457 的 Backend 与 Database Integration 失败、Frontend 通过；D5 专项脚本此前未被 CI 调用。本轮已修复编译和 V18 触发函数变量冲突，并接入 D5 API/浏览器与 V17→V18 升级测试，修复后的 CI 结果尚待执行。
 - 本轮没有合并 PR、没有部署，也没有修改 `main` 或 `develop`。本次文档同步会触发新的 PR CI；合并前以 PR #14 Checks 页最新运行结果为准。
-- PR head 每次更新都会触发新 CI；Run #483 是前一代码提交对应的记录，后续文档提交会生成新的 Run。合并前以 PR #14 Checks 页最新一次完整结果为准。
+- PR head 每次更新都会触发新 CI；Run #457 和 #486 均对应修复前代码，不得用作本轮修复的验收证据。合并前以 PR #14 Checks 页最新一次完整结果为准。
+
+
+## 9. 本轮 CI 根因修复与工作流补齐（2026-12-13）
+
+### 9.1 Backend 编译错误
+
+- 历史 Run #457 的 Maven 编译器在 `AcceptanceService.java` 第 488 行报告 `')' expected`。
+- 原因是特殊终止审批的状态保护条件中，`if`、逻辑分组、`Boolean.TRUE.equals` 与 JDBC 查询的右括号少一个。
+- 已补齐括号；没有放宽特殊终止状态约束。
+
+### 9.2 V18 对 D4 状态触发函数的回归
+
+- V18 必须保留 D4 的维修轮次校验。原函数使用 `v_repair_round_id`，V18 重写时改成 `repair_round_id`，并出现 `s.repair_round_id=repair_round_id`，与表列同名，重新引入 PL/pgSQL 变量/列歧义。
+- 同一函数还把变量命名为 `acceptance_assignment_id`，并在 `d.acceptance_assignment_id=acceptance_assignment_id` 中使用，存在相同歧义。
+- 已分别改为 `v_repair_round_id` 与 `v_acceptance_assignment_id`，保持原有状态分支与条件不变；D4-3 schema 检查和 D5 V17→V18 升级测试均增加对应断言，防止回归。
+
+### 9.3 CI 工作流补齐
+
+- 在 D4 维修集成之后增加 `D5_ACCEPTANCE_CI=1 bash scripts/tests/d5-acceptance.sh`，执行真实 API 与 Playwright 浏览器验收/返修/独立终止审批。
+- 在 V7→V17 存量升级链之后增加 `D1_SECURITY_CI=1 bash scripts/tests/d5-v18-upgrade.sh`，验证已有业务数据从 V17 升级到 V18 时保持不变，并检查历史指派回填、触发器和运行账号最小权限。
+- 历史 Run #457：Backend 编译失败、Database Integration 的 D4-3 schema 检查失败、Frontend 通过。修复后完整 CI 尚待执行。
+
+本轮未合并 PR、未部署，也未修改 `main` 或 `develop`.

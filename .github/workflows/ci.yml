@@ -370,6 +370,7 @@ jobs:
           D4_DISPATCH_CI=1 bash scripts/tests/d4-dispatch.sh
           D4_QUALIFICATIONS_CI=1 bash scripts/tests/d4-qualifications.sh
           D4_REPAIR_CI=1 bash scripts/tests/d4-repair.sh
+          D5_ACCEPTANCE_CI=1 bash scripts/tests/d5-acceptance.sh
 
       - name: Verify populated V3 to V4 upgrade in separate database
         run: D1_SECURITY_CI=1 bash scripts/tests/d1-v4-upgrade.sh
@@ -381,6 +382,8 @@ jobs:
         run: D1_SECURITY_CI=1 bash scripts/tests/d2-v7-upgrade.sh
       - name: Verify populated V7 to V17 upgrade chain in separate database
         run: D1_SECURITY_CI=1 bash scripts/tests/d2-v8-upgrade.sh
+      - name: Verify populated V17 to V18 upgrade in separate database
+        run: D1_SECURITY_CI=1 bash scripts/tests/d5-v18-upgrade.sh
       - name: Stop PostGIS
         if: always() && hashFiles('.env') != ''
         run: docker compose down -v
