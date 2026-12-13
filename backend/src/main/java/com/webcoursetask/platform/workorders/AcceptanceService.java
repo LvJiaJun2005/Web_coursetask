@@ -468,28 +468,25 @@ public class AcceptanceService {
         WorkOrder current=order(workOrderId,true);
         requireAdministrator(actor,current.regionId());
         Map<String,Object> request=jdbc.query("""
-            SELECT requested_by,requested_work_order_status,requested_work_order_row_version,status
+            SELECT requested_by,status
             FROM app.work_order_termination_requests WHERE id=? FOR UPDATE
             """,rs->{
                 if(!rs.next())throw new AcceptanceNotFoundException();
                 Map<String,Object> value=new LinkedHashMap<>();
                 value.put("requestedBy",rs.getLong("requested_by"));
-                value.put("requestedStatus",rs.getString("requested_work_order_status"));
-                value.put("requestedVersion",rs.getLong("requested_work_order_row_version"));
                 value.put("status",rs.getString("status"));return value;
             },requestId);
         if(((Number)request.get("requestedBy")).longValue()==actor.id())
             throw new AcceptanceBusinessRuleException("The requester cannot approve or reject their own termination request.");
-        if(!"PENDING".equals(request.get("status"))||current.rowVersion()!=expected
-            ||((Number)request.get("requestedVersion")).longValue()!=current.rowVersion()
-            ||!current.status().equals(request.get("requestedStatus")))
+        if(!"PENDING".equals(request.get("status"))||current.rowVersion()!=expected)
             throw new AcceptanceConflictException();
-        if(!List.of("PENDING_DISPATCH","DISPATCHED","PENDING_ACCEPTANCE","REWORKING").contains(current.status())
-            ||Boolean.TRUE.equals(jdbc.query("""
-              SELECT EXISTS(SELECT 1 FROM app.work_order_repair_rounds
-                WHERE work_order_id=? AND status='IN_PROGRESS')
-              """,rs->rs.next()&&rs.getBoolean(1),workOrderId)))
-            throw new AcceptanceBusinessRuleException("The current work-order state is not safely terminable.");
+        if("APPROVE".equals(decision)
+            &&(!List.of("PENDING_DISPATCH","DISPATCHED","PENDING_ACCEPTANCE","REWORKING").contains(current.status())
+              ||Boolean.TRUE.equals(jdbc.query("""
+                SELECT EXISTS(SELECT 1 FROM app.work_order_repair_rounds
+                  WHERE work_order_id=? AND status='IN_PROGRESS')
+                """,rs->rs.next()&&rs.getBoolean(1),workOrderId)))
+            throw new AcceptanceBusinessRuleException("The current work-order state is not safely terminable; the request may still be rejected.");
 
         Timestamp now=databaseNow();
         Map<String,Object> terminationEvent=new LinkedHashMap<>();
@@ -506,9 +503,10 @@ public class AcceptanceService {
             jdbc.update("""
                 UPDATE app.work_order_termination_requests
                 SET status='REJECTED',decided_by=?,decided_at=?,decision_reason=?,
-                  decision_idempotency_key=?,decision_request_digest=?
+                  decision_idempotency_key=?,decision_request_digest=?,
+                  decided_work_order_status=?,decided_work_order_row_version=?
                 WHERE id=? AND status='PENDING'
-                """,actor.id(),now,reason,key,digest,requestId);
+                """,actor.id(),now,reason,key,digest,current.status(),current.rowVersion(),requestId);
             audit(actor.id(),"WORK_ORDER_TERMINATION_REJECT",requestId,
                 Map.of("workOrderId",workOrderId,"reason",reason));
             notifications.notifyUser(((Number)request.get("requestedBy")).longValue(),
@@ -536,9 +534,10 @@ public class AcceptanceService {
         int requestChanged=jdbc.update("""
             UPDATE app.work_order_termination_requests
             SET status='APPROVED',decided_by=?,decided_at=?,decision_reason=?,
-              decision_idempotency_key=?,decision_request_digest=?
+              decision_idempotency_key=?,decision_request_digest=?,
+              decided_work_order_status=?,decided_work_order_row_version=?
             WHERE id=? AND status='PENDING'
-            """,actor.id(),now,reason,key,digest,requestId);
+            """,actor.id(),now,reason,key,digest,current.status(),current.rowVersion(),requestId);
         if(requestChanged!=1)throw new AcceptanceConflictException();
         if(acceptance!=null) {
             int cancelled=jdbc.update("""
@@ -572,7 +571,9 @@ public class AcceptanceService {
               t.requested_at AS "requestedAt",t.requested_work_order_status AS "requestedStatus",
               t.reason,t.evidence_description AS "evidenceDescription",t.status,
               t.decided_by AS "decidedBy",decider.display_name AS "deciderName",
-              t.decided_at AS "decidedAt",t.decision_reason AS "decisionReason"
+              t.decided_at AS "decidedAt",t.decision_reason AS "decisionReason",
+              t.decided_work_order_status AS "decidedWorkOrderStatus",
+              t.decided_work_order_row_version AS "decidedWorkOrderRowVersion"
             FROM app.work_order_termination_requests t
             JOIN app.users requester ON requester.id=t.requested_by
             LEFT JOIN app.users decider ON decider.id=t.decided_by
@@ -586,7 +587,9 @@ public class AcceptanceService {
                 item.put("evidenceDescription",rs.getString("evidenceDescription"));item.put("status",rs.getString("status"));
                 item.put("decidedBy",rs.getObject("decidedBy"));item.put("deciderName",rs.getString("deciderName"));
                 Timestamp decided=rs.getTimestamp("decidedAt");item.put("decidedAt",decided==null?null:decided.toInstant().toString());
-                item.put("decisionReason",rs.getString("decisionReason"));return item;
+                item.put("decisionReason",rs.getString("decisionReason"));
+                item.put("decidedWorkOrderStatus",rs.getString("decidedWorkOrderStatus"));
+                item.put("decidedWorkOrderRowVersion",rs.getObject("decidedWorkOrderRowVersion"));return item;
             },workOrderId);
     }
 
@@ -856,7 +859,9 @@ public class AcceptanceService {
               t.requested_work_order_row_version AS "requestedWorkOrderRowVersion",
               t.reason,t.evidence_description AS "evidenceDescription",t.status,
               t.decided_by AS "decidedBy",decider.display_name AS "deciderName",
-              t.decided_at AS "decidedAt",t.decision_reason AS "decisionReason"
+              t.decided_at AS "decidedAt",t.decision_reason AS "decisionReason",
+              t.decided_work_order_status AS "decidedWorkOrderStatus",
+              t.decided_work_order_row_version AS "decidedWorkOrderRowVersion"
             FROM app.work_order_termination_requests t
             JOIN app.work_orders w ON w.id=t.work_order_id
             JOIN app.users requester ON requester.id=t.requested_by
@@ -875,7 +880,9 @@ public class AcceptanceService {
                 item.put("status",rs.getString("status"));item.put("decidedBy",rs.getObject("decidedBy"));
                 item.put("deciderName",rs.getString("deciderName"));
                 Timestamp decided=rs.getTimestamp("decidedAt");item.put("decidedAt",decided==null?null:decided.toInstant().toString());
-                item.put("decisionReason",rs.getString("decisionReason"));return item;
+                item.put("decisionReason",rs.getString("decisionReason"));
+                item.put("decidedWorkOrderStatus",rs.getString("decidedWorkOrderStatus"));
+                item.put("decidedWorkOrderRowVersion",rs.getObject("decidedWorkOrderRowVersion"));return item;
             },id);
     }
 
