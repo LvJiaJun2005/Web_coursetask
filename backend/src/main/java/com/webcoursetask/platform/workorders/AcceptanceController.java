@@ -77,10 +77,11 @@ public class AcceptanceController {
     @PreAuthorize("hasRole('BUSINESS_ADMIN')")
     public ResponseEntity<?> requestTermination(@AuthenticationPrincipal AppUserPrincipal actor,
         @PathVariable long workOrderId,
+        @RequestHeader(value="If-Match",required=false) String version,
         @RequestHeader(value="Idempotency-Key",required=false) String key,
         @RequestBody AcceptanceService.TerminationRequestBody body) {
         return ResponseEntity.status(HttpStatus.CREATED)
-            .body(Map.of("data",acceptance.requestTermination(actor,workOrderId,key,body)));
+            .body(Map.of("data",acceptance.requestTermination(actor,workOrderId,version,key,body)));
     }
 
     @GetMapping("/work-orders/{workOrderId}/termination-requests")
