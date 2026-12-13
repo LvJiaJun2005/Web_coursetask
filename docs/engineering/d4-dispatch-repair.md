@@ -184,10 +184,21 @@ D4 至少覆盖 V1.5 的 T32—T41：
 5. 每个小阶段均在本分支提交；CI、专项测试、代码审查全部通过后才合并至 `develop`。人工验收未完成必须明确列出，不得宣称最终验收通过。
 
 
-## 8. 最新 CI 跟进（2026-12-13）
+## 8. 历史 CI 问题记录（Run #431）
 
 - PR #13 当前仍为 Draft，目标分支为 `develop`；本次验证使用本地 Self-hosted Runner，不涉及 GitHub-hosted Runner。
 - Run #431（HEAD `3694127a4d979b9e6e6a4f63d233d40a65b9171582b5499d1b062d8a29aed3b1`）：Frontend 与 Backend Job 通过；Database Integration Job 已成功启动 PostGIS、完成 Flyway V1—V16 迁移，并通过 D2-3、D4-1、D4-2、D4-3 schema 检查。
 - Run #431 在 D4-3 真实维修结果提交流程中失败。后端日志确认根因是通知服务插入 `REPAIR_SUBMITTED` 时，V11 创建的 `user_notifications_notification_code_check` 约束没有包含该通知代码；不是 Runner 离线、数据库未启动或 Flyway 迁移失败。
 - 修复采用新增 Flyway V17，扩展通知代码允许集合并保留 V11 的既有代码；不修改已发布的 V1—V16 迁移。同步增加 schema 断言及 V16→V17 存量升级测试，并将 V7→V17 完整升级链纳入 CI。
 - 修复提交后的 CI 结果尚待执行；D4 人工验收也仍未完成。不能以本次静态修复或 schema 检查替代真实浏览器与数据库集成验收。
+
+
+## 9. 最新 CI 与交付状态（2026-12-13）
+
+- PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13) 的当前 head 为 `bb482956f9472d583917f918f4530416990c045f058f23c31302f85ceae8fb58)，目标分支为 `develop`，仍为 Draft，尚未合并。
+- CI [Run #432](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49108251007) 已完成，Backend、Frontend、Database Integration 三个 Job 全部成功（3/3）。
+- Frontend 已通过依赖安装、Lint、TypeScript 类型检查、构建和 Playwright 浏览器 UI 测试；Backend 的 `mvn -B -pl backend verify` 通过。
+- Database Integration 已成功启动 PostGIS、执行 Flyway V1–V17 迁移，完成 D2-3、D4-1、D4-2、D4-3 schema 检查、认证与 Session 集成验证，以及 V3→V4、V4→V5、V5→V6、V6→V7、V7→V17 存量升级链。
+- D4 自动化结果可以作为 PR #13 当前提交的 CI 证据，但真实业务环境人工验收仍未完成；PR #13 保持 Draft，不因 CI 通过自动合并。
+- D5 PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 叠加在 D4 之上。其 CI [Run #483](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49126852837) 的三个 Job 均处于 Queued。只读检查确认仓库仅有一个 self-hosted Runner（`ROGSTRIX-LJJ`，Linux x64，标签 `web-coursetask-ci`）；检查时它正忙于另一个 workflow，D5 Job 显示等待 Runner 接取。当前排队属于单 Runner 调度等待，不能误判为标签错误或 Runner 离线。
+- PR #14 的 D5 专项验收和 V17→V18 存量升级测试尚未执行；需等待 Run #483 启动并根据结果处理。人工验收仍单独列为待办。

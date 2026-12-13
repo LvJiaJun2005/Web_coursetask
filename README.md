@@ -2,7 +2,7 @@
 
 本仓库用于建设单校区试点的公共设施报修、工单协同、维修验收、GIS 分析与预测预警平台。
 
-> 当前阶段：D0、D1、D2-1 至 D2-4、D3 重复故障关联与工单管理均已进入 develop。D3 自动化 CI 与真实浏览器联调通过，但真实业务环境人工验收仍待完成；D4 派单与维修、D5 验收与返修尚未开发。自动化 CI 通过不代表人工验收完成；本项目仍处于课程开发阶段，不应直接部署公网。
+> 当前阶段（2026-12-13）：D0、D1、D2-1 至 D2-4、D3 已进入 `develop`。D4 派单与维修已在功能分支实现，PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13) 仍为 Draft、尚未合并；其 CI Run [#432](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49108251007) 的 Backend、Frontend、Database Integration 三个 Job 均通过，人工业务验收仍待完成。D5 专业验收与返修在 `feature/d5-acceptance-rework` 上继续开发，PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 仍为 Draft 并堆叠在 D4 之上；CI Run [#483](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49126852837) 的三个 Job 尚在排队，不能宣称 D5 自动化验证通过。自动化 CI 通过不代表人工验收完成；本项目仍处于课程开发阶段，不应直接部署公网。
 
 ## 技术基线
 
@@ -167,4 +167,22 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 
 ## D3 重复故障关联与工单管理
 
-见 [D3 工单关联与管理工程说明](docs/engineering/d3-work-order-linking.md)。V9 新增工单、报告关联、纠正历史、优先级历史和工单事件；支持管理员人工决定关联已有工单或创建独立工单，不自动合并。工单保存设施、区域及分类快照，所有写操作执行角色与区域权限校验。D3 自动化 API、真实浏览器联调和 V8→V9 存量升级 CI 已通过；人工业务验收仍待完成。派单与维修属于 D4，验收与返修属于 D5，当前均未实现。
+见 [D3 工单关联与管理工程说明](docs/engineering/d3-work-order-linking.md)。V9 新增工单、报告关联、纠正历史、优先级历史和工单事件；支持管理员人工决定关联已有工单或创建独立工单，不自动合并。工单保存设施、区域及分类快照，所有写操作执行角色与区域权限校验。D3 自动化 API、真实浏览器联调和 V8→V9 存量升级 CI 已通过；人工业务验收仍待完成。D4 与 D5 的当前开发状态及验收边界见下文。
+
+
+## D4 派单与维修
+
+见 [D4 派单与维修工程说明](docs/engineering/d4-dispatch-repair.md)。功能分支已实现普通/强制派单、维修人员接收/拒绝、超时记录、维修资质校验、维修轮次、追加式维修时间轴、安全到场确认、维修证据和维修结果提交；提交后工单进入待验收，不允许 D4 绕过 D5 直接结单。D4 使用 V10–V17 增量迁移。
+
+- PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13) 仍为 Draft，目标为 `develop`，尚未合并。
+- CI [Run #432](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49108251007) 的 Backend、Frontend、Database Integration 均通过（3/3）。
+- 真实业务人工验收仍待完成；CI 通过不等于 D4 已完成发布。
+
+## D5 专业验收、返修与特殊终止
+
+见 [D5 专业验收、返修闭环与特殊终止说明](docs/engineering/d5-acceptance-rework.md)。D5 使用 V18 增量迁移，提供追加式验收指派历史、验收结论与检查项、拒绝验收后的返修闭环，以及双业务管理员审批的特殊终止。返修沿用原工单编号并调用 D4 维修流程创建下一维修轮次。
+
+- PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 仍为 Draft，当前堆叠在 D4 分支之上，尚未合并。
+- CI [Run #483](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49126852837) 的 Backend、Frontend、Database Integration 均处于 Queued，尚无测试结论。仓库当前只有一个 self-hosted Runner；最近检查时 Runner 正在处理其他 workflow，D5 Job 等待其空闲。
+- 特殊终止审批保留申请时的工单快照，并记录决策时的当前状态与版本；过期申请仍可由另一名管理员拒绝，审批通过则必须重新验证当前工单状态。
+- D5 自动化与人工验收均未完成前，不得合并 PR #14 或宣称 D5 已完成。

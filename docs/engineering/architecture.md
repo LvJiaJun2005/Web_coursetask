@@ -25,4 +25,17 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 - 业务管理员的区域范围由服务端授权关系解析；创建和撤销区域授权必须校验授权者自身范围并保留审计记录。
 
 ## 阶段边界
-D0 建立工程骨架、数据库连接、PostGIS、Flyway、Session/CSRF、健康检查和 CI。D1 实现真实账号、登录、四类业务角色、账号启停，以及对象/区域/字段授权和越权测试。
+
+- D0：工程骨架、数据库连接、PostGIS、Flyway、Session/CSRF、健康检查和 CI。
+- D1：真实账号、登录、四类业务角色、账号启停，以及对象/区域/字段授权和越权测试。
+- D2：区域/设施目录、批量导入、故障分类、故障报告和报告附件。
+- D3：重复故障人工关联、工单创建/查询、优先级历史和关联纠正。
+- D4：普通/强制派单、接收/拒绝/超时、维修资质、维修轮次、追加式维修记录、证据与维修结果提交。
+- D5：验收指派历史、验收决定、返修新轮次、事务化结单和双管理员特殊终止审批。
+
+## 当前交付状态（2026-12-13）
+
+- D0–D3 已进入 `develop`。
+- D4 位于功能分支并通过 PR #13 的 CI Run #432（Backend、Frontend、Database Integration 3/3）；PR #13 仍为 Draft，人工验收未完成。
+- D5 位于 `feature/d5-acceptance-rework`，以 D4 为基线堆叠开发；PR #14 仍为 Draft。CI Run #483 的三个 Job 尚在排队，不能视为测试通过。
+- D4/D5 尚未合并至 `develop`，也未部署。后续合并顺序必须先 D4、后 D5。
