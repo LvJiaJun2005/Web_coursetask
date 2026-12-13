@@ -350,9 +350,13 @@ BEGIN
    RETURN NEW;
  END IF;
  IF NEW.status='CANCELLED' AND OLD.status='ACTIVE' AND EXISTS(
-   SELECT 1 FROM app.work_order_events e
-   WHERE e.work_order_id=OLD.work_order_id AND e.event_code='WORK_ORDER_TERMINATION_APPROVED'
-     AND e.actor_id=NEW.updated_by AND e.details->>'acceptanceAssignmentId'=OLD.assignment_id::text
+   SELECT 1 FROM app.work_order_termination_requests t
+   JOIN app.work_order_events e ON e.work_order_id=t.work_order_id
+   WHERE t.work_order_id=OLD.work_order_id AND t.status='APPROVED'
+     AND t.decided_by=NEW.updated_by AND t.decided_at>=transaction_timestamp()
+     AND e.event_code='WORK_ORDER_TERMINATION_APPROVED' AND e.actor_id=NEW.updated_by
+     AND e.details->>'terminationRequestId'=t.id::text
+     AND e.details->>'acceptanceAssignmentId'=OLD.assignment_id::text
      AND e.created_at>=transaction_timestamp()
  ) THEN
    RETURN NEW;
