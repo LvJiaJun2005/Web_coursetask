@@ -66,8 +66,18 @@ async function selectTask(id:number) {
   await loadDetail(id)
 }
 
+function checkFor(itemCode:string):AcceptanceCheckAnswer {
+  return checks.value.find(check=>check.itemCode===itemCode)
+    ??{itemCode,result:'PASS',note:null}
+}
+function setCheckResult(itemCode:string,value:string) {
+  const item=checks.value.find(check=>check.itemCode===itemCode)
+  if(item&&['PASS','FAIL','NOT_APPLICABLE'].includes(value))
+    item.result=value as AcceptanceCheckAnswer['result']
+}
 function setCheckNote(item:AcceptanceCheckAnswer,value:string) {
-  item.note=value
+  const current=checks.value.find(check=>check.itemCode===item.itemCode)
+  if(current)current.note=value
 }
 
 async function viewEvidence(item:RepairAttachment) {
@@ -191,15 +201,16 @@ onMounted(()=>loadPending())
               <strong>{{item.label}}</strong>
               <small>{{item.critical?'关键检查项':'一般检查项'}}</small>
             </div>
-            <select v-model="checks.find(check=>check.itemCode===item.itemCode)!.result">
+            <select :value="checkFor(item.itemCode).result"
+              @change="setCheckResult(item.itemCode,($event.target as HTMLSelectElement).value)">
               <option value="PASS">通过</option>
               <option value="FAIL">未通过</option>
               <option v-if="!item.critical" value="NOT_APPLICABLE">不适用</option>
             </select>
-            <textarea v-if="['FAIL','NOT_APPLICABLE'].includes(checks.find(check=>check.itemCode===item.itemCode)!.result)"
-              :value="checks.find(check=>check.itemCode===item.itemCode)!.note||''"
+            <textarea v-if="['FAIL','NOT_APPLICABLE'].includes(checkFor(item.itemCode).result)"
+              :value="checkFor(item.itemCode).note||''"
               placeholder="填写原因或证据说明"
-              @input="setCheckNote(checks.find(check=>check.itemCode===item.itemCode)!,($event.target as HTMLTextAreaElement).value)" />
+              @input="setCheckNote(checkFor(item.itemCode),($event.target as HTMLTextAreaElement).value)" />
           </div>
           <label>验收意见<textarea v-model="opinion" maxlength="2000" required /></label>
           <label>返修原因（验收不通过时必填）<textarea v-model="rejectionReason" maxlength="1000" /></label>
