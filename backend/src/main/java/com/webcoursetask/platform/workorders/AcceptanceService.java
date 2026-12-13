@@ -155,6 +155,27 @@ public class AcceptanceService {
         return decisionHistoryInternal(workOrderId);
     }
 
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> eligibleAcceptors(AppUserPrincipal actor,long workOrderId) {
+        WorkOrder order=order(workOrderId,false);
+        requireAdministrator(actor,order.regionId());
+        return jdbc.query("""
+            SELECT u.id,u.display_name AS "displayName"
+            FROM app.users u
+            WHERE u.role_code='ACCEPTOR' AND u.status='ACTIVE'
+              AND EXISTS(SELECT 1 FROM app.user_region_memberships m
+                JOIN app.active_region_ancestry a ON a.ancestor_id=m.region_id
+                WHERE m.user_id=u.id AND m.membership_type='SERVICE_AREA'
+                  AND a.region_id=?)
+              AND NOT EXISTS(SELECT 1 FROM app.work_order_repair_rounds r
+                WHERE r.work_order_id=? AND r.technician_user_id=u.id)
+            ORDER BY u.display_name,u.id
+            """,(rs,row)->{
+                Map<String,Object> item=new LinkedHashMap<>();
+                item.put("id",rs.getLong("id"));item.put("displayName",rs.getString("displayName"));return item;
+            },order.regionId(),workOrderId);
+    }
+
     @Transactional
     public Map<String,Object> changeAssignee(AppUserPrincipal actor,long workOrderId,String ifMatch,
         String idempotencyKey,AssignAcceptorRequest body) {
