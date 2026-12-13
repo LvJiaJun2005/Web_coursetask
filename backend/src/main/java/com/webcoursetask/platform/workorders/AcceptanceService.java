@@ -420,7 +420,7 @@ public class AcceptanceService {
         if(Boolean.TRUE.equals(jdbc.query("""
             SELECT EXISTS(SELECT 1 FROM app.work_order_repair_rounds
               WHERE work_order_id=? AND status='IN_PROGRESS')
-            """,rs->rs.next()&&rs.getBoolean(1),workOrderId))))
+            """,rs->rs.next()&&rs.getBoolean(1),workOrderId)))
             throw new AcceptanceBusinessRuleException("An active repair round must be safely resolved before termination can be requested.");
         Long requestId=jdbc.queryForObject("""
             INSERT INTO app.work_order_termination_requests(

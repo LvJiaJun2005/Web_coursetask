@@ -96,7 +96,7 @@ PENDING_ACCEPTANCE
 
 ## 7. 当前待完成事项
 
-1. 等待当前 PR #14 head 对应的完整 CI 结束；Run #457 是失败的历史运行，Run #486/#487/#488/#489 均为修复前或已被新提交替代的运行，不得作为当前提交通过证据。
+1. 等待当前 PR #14 head 对应的完整 CI 结束；Run #457 的第 488 行编译错误、Run #490 的第 423 行编译错误均为已修复的历史问题；Run #486/#487/#488/#489 也已被新提交替代，不得作为当前提交通过证据。
 2. 检查 Backend、Frontend、Database Integration 全部结果；重点确认 Java 编译、D4-3 schema 回归、V18 迁移、V17→V18 存量升级、D5 浏览器验收/返修流程、特殊终止审批和幂等测试。
 3. 如发现编译、迁移、权限、并发或集成问题，修复后在最新提交重新执行完整 CI；不得把排队状态记录为通过。
 4. 重点人工验证：验收人员不能验收自己维修的工单；不同区域不可越权；两名管理员独立审批；通知失败时事务回滚；浏览器证据预览。
@@ -178,6 +178,14 @@ CI 增加了并发组 `CI-PR-14`，同一 PR 有新提交时会取消旧运行�
 
 ### 10.3 最新验证状态
 
-- 历史 Run #457 的 Java 编译错误和 V18 D4 状态触发函数变量名回归已在后续提交修复；Frontend 已通过相应历史运行。
+- 历史 Run #457 的 Java 编译错误和 V18 D4 状态触发函数变量名回归已在后续提交修复；Run #490 又暴露 requestTermination 中一处多余右括号，该错误也已修复。Run #490 的 Frontend 仍在执行阶段，不能据此宣称整轮 CI 通过。
 - 本轮代码与文档同步提交会触发新的 PR #14 CI；当前尚无本轮提交的 CI 结果。必须等待 Backend、Frontend、Database Integration 全部成功，再进行人工验收和合并评估。
 - PR #13 仍须先于 PR #14 合并；本轮没有合并 PR、没有部署，也没有修改 `main` 或 `develop`。
+
+
+### 10.4 第二处 Java 语法问题
+
+- Run #490 的 Backend 在 `AcceptanceService.java` 第 423 行报告 `illegal start of expression`。
+- 原因是 `requestTermination()` 的 `Boolean.TRUE.equals(jdbc.query(...))` 条件比所需多一个右括号。
+- 已删除多余右括号，保留“存在进行中的维修轮次时拒绝特殊终止申请”的业务约束。
+- 本次修复提交后的 Backend、Frontend、Database Integration 必须重新完整执行；Run #490 不作为修复后通过证据。

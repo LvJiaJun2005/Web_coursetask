@@ -37,5 +37,5 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 
 - D0–D3 已进入 `develop`。
 - D4 位于功能分支并通过 PR #13 的 CI Run #432（Backend、Frontend、Database Integration 3/3）；PR #13 仍为 Draft，人工验收未完成。
-- D5 位于 `feature/d5-acceptance-rework`，以 D4 为基线堆叠开发；PR #14 仍为 Draft。历史 CI 暴露的 Java 编译错误与 V18 对 D4 状态触发函数的变量名回归已修复；D5 浏览器/API 集成与 V17→V18 存量升级测试已接入 CI，且 D5 专项脚本只在 D4 fixture 准备后执行一次。特殊终止历史 API 现在返回申请时状态/版本与审批时状态/版本，管理员界面同时展示两组快照。最新 PR head 的完整 CI 尚待通过；CI 使用同一 PR 并发组取消过时运行。
+- D5 位于 `feature/d5-acceptance-rework`，以 D4 为基线堆叠开发；PR #14 仍为 Draft。历史 CI 暴露的 Java 编译错误（Run #457 第 488 行缺少右括号、Run #490 第 423 行多余右括号）与 V18 对 D4 状态触发函数的变量名回归已修复；D5 浏览器/API 集成与 V17→V18 存量升级测试已接入 CI，且 D5 专项脚本只在 D4 fixture 准备后执行一次。特殊终止历史 API 现在返回申请时状态/版本与审批时状态/版本，管理员界面同时展示两组快照。最新 PR head 的完整 CI 尚待通过；CI 使用同一 PR 并发组取消过时运行。
 - D4/D5 尚未合并至 `develop`，也未部署。后续合并顺序必须先 D4、后 D5。
