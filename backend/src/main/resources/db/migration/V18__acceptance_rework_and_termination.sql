@@ -35,81 +35,68 @@ CREATE TABLE app.work_order_acceptance_assignments (
  assigned_by BIGINT NOT NULL REFERENCES app.users(id),
  assigned_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
  reason VARCHAR(1000) NOT NULL CHECK(length(btrim(reason))>0),
- status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'
-   CHECK(status IN ('ACTIVE','REPLACED','RESOLVED','CANCELLED','INACTIVE')),
- ended_by BIGINT REFERENCES app.users(id),
- ended_at TIMESTAMPTZ,
- end_reason VARCHAR(1000),
+ supersedes_assignment_id BIGINT,
  idempotency_key VARCHAR(80) NOT NULL CHECK(idempotency_key ~ '^[A-Za-z0-9._:-]{8,80}$'),
  request_digest CHAR(64) NOT NULL CHECK(request_digest ~ '^[0-9a-f]{64}$'),
  created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
  CONSTRAINT uq_work_order_acceptance_assignment_no UNIQUE(work_order_id,assignment_no),
  CONSTRAINT uq_work_order_acceptance_assignment_request UNIQUE(assigned_by,idempotency_key),
- CONSTRAINT ck_work_order_acceptance_assignment_end CHECK(
-   (status='ACTIVE' AND ended_by IS NULL AND ended_at IS NULL AND end_reason IS NULL)
-   OR
-   (status<>'ACTIVE' AND ended_by IS NOT NULL AND ended_at IS NOT NULL
-     AND end_reason IS NOT NULL AND length(btrim(end_reason))>0)
- )
+ CONSTRAINT uq_work_order_acceptance_assignment_identity UNIQUE(work_order_id,id),
+ CONSTRAINT fk_work_order_acceptance_assignment_supersedes
+   FOREIGN KEY(work_order_id,supersedes_assignment_id)
+   REFERENCES app.work_order_acceptance_assignments(work_order_id,id)
 );
 
-CREATE UNIQUE INDEX uq_work_order_acceptance_assignment_active
- ON app.work_order_acceptance_assignments(work_order_id) WHERE status='ACTIVE';
+CREATE UNIQUE INDEX uq_work_order_acceptance_assignment_superseded_once
+ ON app.work_order_acceptance_assignments(work_order_id,supersedes_assignment_id)
+ WHERE supersedes_assignment_id IS NOT NULL;
 CREATE INDEX ix_work_order_acceptance_assignment_history
  ON app.work_order_acceptance_assignments(work_order_id,assignment_no DESC);
 CREATE INDEX ix_work_order_acceptance_assignment_user
- ON app.work_order_acceptance_assignments(acceptor_user_id,status,assigned_at DESC);
+ ON app.work_order_acceptance_assignments(acceptor_user_id,assigned_at DESC);
 
--- Backfill every existing order. Open orders retain one active assignee; terminal orders
--- retain an inactive historical row without pretending that D5 acceptance occurred.
+-- The assignment history itself is strictly append-only. This small current-pointer table
+-- holds only the mutable state of the latest assignment and never rewrites historical rows.
+CREATE TABLE app.work_order_acceptance_current (
+ work_order_id BIGINT PRIMARY KEY REFERENCES app.work_orders(id),
+ assignment_id BIGINT NOT NULL UNIQUE,
+ status VARCHAR(16) NOT NULL CHECK(status IN ('ACTIVE','RESOLVED','CANCELLED','INACTIVE')),
+ updated_by BIGINT NOT NULL REFERENCES app.users(id),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+ CONSTRAINT fk_work_order_acceptance_current_assignment
+   FOREIGN KEY(work_order_id,assignment_id)
+   REFERENCES app.work_order_acceptance_assignments(work_order_id,id)
+);
+
+-- Backfill one immutable assignment row for every existing work order.
 INSERT INTO app.work_order_acceptance_assignments(
- work_order_id,assignment_no,acceptor_user_id,assigned_by,assigned_at,reason,status,
- ended_by,ended_at,end_reason,idempotency_key,request_digest
+ work_order_id,assignment_no,acceptor_user_id,assigned_by,assigned_at,reason,
+ supersedes_assignment_id,idempotency_key,request_digest
 )
 SELECT w.id,1,w.current_acceptance_user_id,w.created_by,w.created_at,
- 'D5 V18 migration: original D3 acceptance assignee',
- CASE WHEN w.status IN ('CLOSED','CANCELLED','TERMINATED') OR NOT EXISTS(
-   SELECT 1 FROM app.users u
-   WHERE u.id=w.current_acceptance_user_id AND u.role_code='ACCEPTOR' AND u.status='ACTIVE'
-     AND EXISTS(SELECT 1 FROM app.user_region_memberships m
-       JOIN app.active_region_ancestry a ON a.ancestor_id=m.region_id
-       WHERE m.user_id=u.id AND m.membership_type='SERVICE_AREA' AND a.region_id=w.region_id_snapshot)
-     AND NOT EXISTS(SELECT 1 FROM app.work_order_repair_rounds r
-       WHERE r.work_order_id=w.id AND r.technician_user_id=u.id)
- ) THEN 'INACTIVE' ELSE 'ACTIVE' END,
- CASE WHEN w.status IN ('CLOSED','CANCELLED','TERMINATED') OR NOT EXISTS(
-   SELECT 1 FROM app.users u
-   WHERE u.id=w.current_acceptance_user_id AND u.role_code='ACCEPTOR' AND u.status='ACTIVE'
-     AND EXISTS(SELECT 1 FROM app.user_region_memberships m
-       JOIN app.active_region_ancestry a ON a.ancestor_id=m.region_id
-       WHERE m.user_id=u.id AND m.membership_type='SERVICE_AREA' AND a.region_id=w.region_id_snapshot)
-     AND NOT EXISTS(SELECT 1 FROM app.work_order_repair_rounds r
-       WHERE r.work_order_id=w.id AND r.technician_user_id=u.id)
- ) THEN w.created_by ELSE NULL END,
- CASE WHEN w.status IN ('CLOSED','CANCELLED','TERMINATED') OR NOT EXISTS(
-   SELECT 1 FROM app.users u
-   WHERE u.id=w.current_acceptance_user_id AND u.role_code='ACCEPTOR' AND u.status='ACTIVE'
-     AND EXISTS(SELECT 1 FROM app.user_region_memberships m
-       JOIN app.active_region_ancestry a ON a.ancestor_id=m.region_id
-       WHERE m.user_id=u.id AND m.membership_type='SERVICE_AREA' AND a.region_id=w.region_id_snapshot)
-     AND NOT EXISTS(SELECT 1 FROM app.work_order_repair_rounds r
-       WHERE r.work_order_id=w.id AND r.technician_user_id=u.id)
- ) THEN w.updated_at ELSE NULL END,
- CASE WHEN w.status IN ('CLOSED','CANCELLED','TERMINATED') OR NOT EXISTS(
-   SELECT 1 FROM app.users u
-   WHERE u.id=w.current_acceptance_user_id AND u.role_code='ACCEPTOR' AND u.status='ACTIVE'
-     AND EXISTS(SELECT 1 FROM app.user_region_memberships m
-       JOIN app.active_region_ancestry a ON a.ancestor_id=m.region_id
-       WHERE m.user_id=u.id AND m.membership_type='SERVICE_AREA' AND a.region_id=w.region_id_snapshot)
-     AND NOT EXISTS(SELECT 1 FROM app.work_order_repair_rounds r
-       WHERE r.work_order_id=w.id AND r.technician_user_id=u.id)
- )
-      THEN 'Migrated historical assignment; the original assignee is not eligible for a D5 active assignment.' ELSE NULL END,
+ 'D5 V18 migration: original D3 acceptance assignee',NULL,
  'd5-migrate-'||w.id::text,repeat('0',64)
 FROM app.work_orders w
 WHERE NOT EXISTS(
  SELECT 1 FROM app.work_order_acceptance_assignments a WHERE a.work_order_id=w.id
 );
+
+-- Legacy accounts that no longer qualify remain visible in history but are not made active.
+INSERT INTO app.work_order_acceptance_current(work_order_id,assignment_id,status,updated_by,updated_at)
+SELECT w.id,a.id,
+ CASE WHEN w.status IN ('CLOSED','CANCELLED','TERMINATED') OR NOT EXISTS(
+   SELECT 1 FROM app.users u
+   WHERE u.id=w.current_acceptance_user_id AND u.role_code='ACCEPTOR' AND u.status='ACTIVE'
+     AND EXISTS(SELECT 1 FROM app.user_region_memberships m
+       JOIN app.active_region_ancestry ar ON ar.ancestor_id=m.region_id
+       WHERE m.user_id=u.id AND m.membership_type='SERVICE_AREA' AND ar.region_id=w.region_id_snapshot)
+     AND NOT EXISTS(SELECT 1 FROM app.work_order_repair_rounds r
+       WHERE r.work_order_id=w.id AND r.technician_user_id=u.id)
+ ) THEN 'INACTIVE' ELSE 'ACTIVE' END,
+ w.created_by,w.updated_at
+FROM app.work_orders w
+JOIN app.work_order_acceptance_assignments a
+ ON a.work_order_id=w.id AND a.assignment_no=1;
 
 CREATE TABLE app.work_order_acceptance_decisions (
  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
