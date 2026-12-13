@@ -185,6 +185,11 @@ stale_termination_version=$((termination_version+1))
 request root POST "/api/work-orders/$termination_order_id/termination-requests" 409 "$termination_body" "$stale_termination_version" d5-termination-stale-version
 request root POST "/api/work-orders/$termination_order_id/termination-requests" 201 "$termination_body" "$termination_version" d5-termination-request-001
 termination_request_id=$(uid)
+request root POST "/api/work-orders/$termination_order_id/termination-requests" 201 "$termination_body" "$termination_version" d5-termination-request-001
+[[ "$(uid)" == "$termination_request_id" ]]
+request root POST "/api/work-orders/$termination_order_id/termination-requests" 409 \
+  '{"reason":"Different payload cannot reuse the request key.","evidenceDescription":"Different evidence description."}' \
+  "$termination_version" d5-termination-request-001
 request root POST "/api/work-order-termination-requests/$termination_request_id/decisions" 422 \
   '{"decision":"APPROVE","reason":"Self approval must be denied."}' "$termination_version" d5-termination-self-001
 check '.error.code=="BUSINESS_RULE_VIOLATION"'
@@ -197,6 +202,13 @@ request termination-admin POST "/api/work-order-termination-requests/$terminatio
   '{"decision":"APPROVE","reason":"Independent review confirmed the facility decommissioning evidence."}' \
   "$termination_version" d5-termination-approve-001
 check '.data.status=="APPROVED"'
+request termination-admin POST "/api/work-order-termination-requests/$termination_request_id/decisions" 201 \
+  '{"decision":"APPROVE","reason":"Independent review confirmed the facility decommissioning evidence."}' \
+  "$termination_version" d5-termination-approve-001
+check '.data.status=="APPROVED"'
+request termination-admin POST "/api/work-order-termination-requests/$termination_request_id/decisions" 409 \
+  '{"decision":"REJECT","reason":"A different decision cannot reuse the same key."}' \
+  "$termination_version" d5-termination-approve-001
 [[ "$(sql "SELECT status FROM app.work_orders WHERE id=$termination_order_id")" == "TERMINATED" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_current WHERE work_order_id=$termination_order_id AND status='ACTIVE'")" == "0" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_current WHERE work_order_id=$termination_order_id AND status='CANCELLED'")" == "1" ]]
