@@ -21,7 +21,7 @@ test('real backend: assigned acceptor reviews evidence and rejects into the rewo
   await expect(page.getByText(workOrderNo,{exact:false})).toBeVisible()
   await expect(page.getByText('维修结果')).toBeVisible()
   await expect(page.getByText('维修证据')).toBeVisible()
-  await expect(page.getByText('repair-after.png')).toBeVisible()
+  await expect(page.getByText('arrival-before.png')).toBeVisible()
 
   const failedCheck=page.locator('.acceptance-check').filter({hasText:'故障现象已排除'})
   await failedCheck.locator('select').selectOption('FAIL')
