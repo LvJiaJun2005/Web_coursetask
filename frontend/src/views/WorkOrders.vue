@@ -253,7 +253,7 @@ onMounted(async()=>{
         普通派单已失败 {{dispatchSummary.normalFailureCount}} 次，建议管理员评估是否采用强制派单。
       </p>
       <p v-if="dispatchSummary&&!dispatchSummary.qualificationAssessmentConfigured" class="muted">
-        该工单创建时未绑定资质要求集，不会追溯套用后来发布的资质规则。
+        当前版本尚未配置维修技能/资质字典；该工单创建时未绑定资质要求集，不会追溯套用后来发布的资质规则。
       </p>
       <p v-else-if="dispatchSummary" class="muted">
         工单绑定资质要求集 #{{dispatchSummary.qualificationRequirementSetId}}。必需资质缺失的人员不可派单；优先资质只参与推荐，不构成硬性拦截。
