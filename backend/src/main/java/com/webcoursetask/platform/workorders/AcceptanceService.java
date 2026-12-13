@@ -134,7 +134,11 @@ public class AcceptanceService {
                    WHEN resolved.id IS NOT NULL THEN 'RESOLVED'
                    WHEN cancelled.id IS NOT NULL THEN 'CANCELLED'
                    ELSE 'INACTIVE' END AS status,
-              COALESCE(c.updated_by,replacement.assigned_by,resolved.acceptor_user_id,cancelled.decided_by) AS "endedBy",
+              COALESCE(
+                CASE WHEN c.assignment_id=a.id AND c.status IN ('RESOLVED','CANCELLED','INACTIVE')
+                  THEN c.updated_by END,
+                replacement.assigned_by,resolved.acceptor_user_id,cancelled.decided_by
+              ) AS "endedBy",
               ender.display_name AS "endedByName",
               COALESCE(
                 CASE WHEN c.assignment_id=a.id AND c.status IN ('RESOLVED','CANCELLED','INACTIVE') THEN c.updated_at END,
