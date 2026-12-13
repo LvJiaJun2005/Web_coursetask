@@ -13,13 +13,14 @@
 
 ### 2.1 验收指派历史
 
-`app.work_order_acceptance_assignments` 是 D5 当前验收责任的唯一来源。
+`app.work_order_acceptance_assignments` 保存严格追加式的验收指派历史；`app.work_order_acceptance_current` 是每张工单唯一的当前指针。
 
-- 一张工单最多一条 `ACTIVE` 指派，由部分唯一索引保证。
-- 历史行保留；只允许 ACTIVE 单向关闭为 REPLACED、RESOLVED 或 CANCELLED。
+- 指派历史行不可更新或删除；每次替换都追加新行，并通过 `supersedes_assignment_id` 串联前后关系。
+- 当前指针表以 `work_order_id` 为主键，每张工单只有一个当前指针；其状态为 ACTIVE、RESOLVED、CANCELLED 或 INACTIVE。
+- 指派变更只移动当前指针，不改写旧历史行；历史查询根据 supersedes 关系推导旧指派为 REPLACED。
 - D3 的 `work_orders.current_acceptance_user_id` 保持原样，不被 D5 更新。
 - V18 为既有工单回填原验收用户；如果历史账号已不是有效区域验收人员，保留为 INACTIVE 历史，不伪造为有效指派。
-- 新工单通过数据库 AFTER INSERT 触发器自动建立初始指派。
+- 新工单通过数据库 AFTER INSERT 触发器自动建立初始指派和当前指针。
 
 ### 2.2 验收决定
 
@@ -37,6 +38,8 @@
 - 申请人必须是有区域派单权限的业务管理员。
 - 审批人必须是另一名有相同区域权限的业务管理员。
 - 申请内容不可修改，只允许 PENDING 单向变为 APPROVED 或 REJECTED。
+- 申请时记录工单状态和版本；审批时另行记录审批时的当前状态和版本。
+- 工单在申请后发生状态/版本变化时，审批人必须基于最新版本作出决定；当前状态不允许终止时不能批准，但仍可拒绝过期申请，避免待审批记录永久锁死。
 - 审批通过时，同事务关闭活动派单、验收指派并将工单置为 TERMINATED。
 
 ## 3. 状态机
@@ -74,7 +77,7 @@ PENDING_ACCEPTANCE
 | GET | `/api/work-orders/{id}/termination-requests` | 特殊终止申请历史 |
 | POST | `/api/work-order-termination-requests/{id}/decisions` | 独立管理员审批 |
 
-写操作使用 If-Match 和 Idempotency-Key；版本冲突为 409，缺少 If-Match 为 428。重复请求必须具有相同摘要。
+写操作使用 If-Match 和 Idempotency-Key；版本冲突为 409，缺少 If-Match 为 428。重复请求必须具有相同摘要。特殊终止审批使用当前工单版本，而不是申请时的历史版本；审批记录保存本次决定所依据的状态和版本。
 
 ## 5. D4 集成点
 
@@ -86,7 +89,7 @@ PENDING_ACCEPTANCE
 
 ## 6. 测试安排
 
-- `scripts/tests/d5-acceptance.sh`：在 D4 真实维修集成数据上运行真实浏览器验收拒绝、指派变更、第二轮派单/维修、最终验收、幂等重放和独立终止审批。
+- `scripts/tests/d5-acceptance.sh`：在 D4 真实维修集成数据上运行真实浏览器验收拒绝、指派变更、第二轮派单/维修、最终验收、幂等重放、申请后工单版本变化、终止申请过期后拒绝，以及独立终止审批。
 - `scripts/tests/d5-v18-upgrade.sh`：在已升级至 V17 的隔离数据库验证 V17→V18、历史数据保持、旧的无效验收账号回填为 INACTIVE、触发器和最小权限。
 - 两个 D5 脚本分别由既有 D4 测试链调用，确保现有 CI 在 D4 数据库集成完成后继续运行 D5。
 - 真实人工验收尚未执行；CI 自动化不能替代人工验收。
