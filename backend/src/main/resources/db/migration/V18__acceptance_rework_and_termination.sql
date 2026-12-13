@@ -402,9 +402,11 @@ BEGIN
       WHERE s.repair_round_id=NEW.repair_round_id AND s.work_order_id=NEW.work_order_id
     )
     OR NOT EXISTS(
-      SELECT 1 FROM app.work_order_acceptance_assignments a
-      WHERE a.id=NEW.acceptance_assignment_id AND a.work_order_id=NEW.work_order_id
-        AND a.acceptor_user_id=NEW.acceptor_user_id AND a.status='ACTIVE'
+      SELECT 1 FROM app.work_order_acceptance_current c
+      JOIN app.work_order_acceptance_assignments a
+        ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id
+      WHERE c.work_order_id=NEW.work_order_id AND c.assignment_id=NEW.acceptance_assignment_id
+        AND c.status='ACTIVE' AND a.acceptor_user_id=NEW.acceptor_user_id
     )
     OR NOT EXISTS(SELECT 1 FROM app.users
       WHERE id=NEW.acceptor_user_id AND role_code='ACCEPTOR' AND status='ACTIVE')
@@ -697,8 +699,10 @@ BEGIN
       OR NEW.current_technician_user_id IS DISTINCT FROM OLD.current_technician_user_id
       OR NOT EXISTS(
         SELECT 1 FROM app.work_order_events e
+        JOIN app.work_order_acceptance_current c
+          ON c.work_order_id=e.work_order_id AND c.status='ACTIVE'
         JOIN app.work_order_acceptance_assignments a
-          ON a.work_order_id=e.work_order_id AND a.status='ACTIVE'
+          ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id
         WHERE e.work_order_id=OLD.id AND e.event_code='ACCEPTANCE_ASSIGNEE_CHANGED'
           AND e.actor_id=a.assigned_by
           AND e.details->>'newAcceptorUserId'=a.acceptor_user_id::text
@@ -820,17 +824,17 @@ BEGIN
    ) THEN
      RAISE EXCEPTION 'Closing or returning a work order requires a matching final acceptance decision and event';
    END IF;
-   IF NEW.status='CLOSED' AND EXISTS(
-     SELECT 1 FROM app.work_order_acceptance_assignments
-     WHERE work_order_id=OLD.id AND status='ACTIVE'
+   IF NEW.status='CLOSED' AND NOT EXISTS(
+     SELECT 1 FROM app.work_order_acceptance_current
+     WHERE work_order_id=OLD.id AND status='RESOLVED'
    ) THEN
-     RAISE EXCEPTION 'An accepted work order must resolve its active acceptance assignment';
+     RAISE EXCEPTION 'An accepted work order must resolve its current acceptance assignment';
    END IF;
    IF NEW.status='REWORKING' AND NOT EXISTS(
-     SELECT 1 FROM app.work_order_acceptance_assignments
+     SELECT 1 FROM app.work_order_acceptance_current
      WHERE work_order_id=OLD.id AND status='ACTIVE'
    ) THEN
-     RAISE EXCEPTION 'A rework order must retain an active acceptance assignment';
+     RAISE EXCEPTION 'A rework order must retain its current active acceptance assignment';
    END IF;
    RETURN NEW;
  END IF;
@@ -847,7 +851,7 @@ BEGIN
      SELECT 1 FROM app.work_order_assignments
      WHERE work_order_id=OLD.id AND status IN ('PENDING_RESPONSE','ACCEPTED')
    ) OR EXISTS(
-     SELECT 1 FROM app.work_order_acceptance_assignments
+     SELECT 1 FROM app.work_order_acceptance_current
      WHERE work_order_id=OLD.id AND status='ACTIVE'
    ) OR EXISTS(
      SELECT 1 FROM app.work_order_repair_rounds
@@ -869,11 +873,17 @@ END $d5_work_order_update$;
 -- Runtime may append history and close only the explicitly permitted state columns.
 REVOKE INSERT,UPDATE,DELETE ON app.work_order_acceptance_assignments FROM app_runtime;
 GRANT SELECT ON app.work_order_acceptance_assignments TO app_runtime;
-GRANT INSERT (work_order_id,assignment_no,acceptor_user_id,assigned_by,reason,status,idempotency_key,request_digest)
- ON app.work_order_acceptance_assignments TO app_runtime;
-GRANT UPDATE (status,ended_by,ended_at,end_reason)
+GRANT INSERT (work_order_id,assignment_no,acceptor_user_id,assigned_by,reason,
+ supersedes_assignment_id,idempotency_key,request_digest)
  ON app.work_order_acceptance_assignments TO app_runtime;
 GRANT USAGE,SELECT ON SEQUENCE app.work_order_acceptance_assignments_id_seq TO app_runtime;
+
+REVOKE INSERT,UPDATE,DELETE ON app.work_order_acceptance_current FROM app_runtime;
+GRANT SELECT ON app.work_order_acceptance_current TO app_runtime;
+GRANT INSERT (work_order_id,assignment_id,status,updated_by)
+ ON app.work_order_acceptance_current TO app_runtime;
+GRANT UPDATE (assignment_id,status,updated_by,updated_at)
+ ON app.work_order_acceptance_current TO app_runtime;
 
 REVOKE INSERT,UPDATE,DELETE ON app.work_order_acceptance_decisions FROM app_runtime;
 GRANT SELECT ON app.work_order_acceptance_decisions TO app_runtime;
@@ -895,7 +905,9 @@ GRANT SELECT ON app.work_order_acceptance_check_items TO app_runtime;
 GRANT UPDATE(acceptance_version) ON app.work_orders TO app_runtime;
 
 COMMENT ON TABLE app.work_order_acceptance_assignments IS
- 'Append-only acceptance assignment history. The only permitted mutation closes an active row once; a partial unique index enforces one active assignee.';
+ 'Strictly append-only acceptance assignment history. Supersedes links preserve every historical assignment without updating prior rows.';
+COMMENT ON TABLE app.work_order_acceptance_current IS
+ 'Single mutable pointer to the current acceptance assignment and its lifecycle state; assignment history remains immutable.';
 COMMENT ON TABLE app.work_order_acceptance_decisions IS
  'Immutable final acceptance decisions. Each repair round has at most one decision and acceptance/rework transitions are transactionally coupled.';
 COMMENT ON TABLE app.work_order_termination_requests IS
