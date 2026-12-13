@@ -86,6 +86,8 @@ SELECT
   AND NOT has_table_privilege('app_runtime','app.work_order_acceptance_decisions','DELETE')
   AND has_table_privilege('app_runtime','app.work_order_termination_requests','SELECT')
   AND has_column_privilege('app_runtime','app.work_order_termination_requests','status','UPDATE')
+  AND has_column_privilege('app_runtime','app.work_order_termination_requests','decided_work_order_status','UPDATE')
+  AND has_column_privilege('app_runtime','app.work_order_termination_requests','decided_work_order_row_version','UPDATE')
   AND NOT has_table_privilege('app_runtime','app.work_order_termination_requests','DELETE')
   AND has_column_privilege('app_runtime','app.work_orders','acceptance_version','UPDATE')
   AND NOT has_column_privilege('app_runtime','app.work_orders','current_acceptance_user_id','UPDATE')
