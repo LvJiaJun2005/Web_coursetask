@@ -87,6 +87,7 @@ cd ..
 [[ "$(sql "SELECT decision FROM app.work_order_acceptance_decisions WHERE work_order_id=$order_id ORDER BY id DESC LIMIT 1")" == "REJECT" ]]
 
 login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
+root_id=$(sql "SELECT id FROM app.users WHERE username='$BOOTSTRAP_ADMIN_USERNAME'")
 tech_id=$(sql "SELECT id FROM app.users WHERE username='d4-qualification-tech' AND role_code='TECHNICIAN' AND status='ACTIVE'")
 [[ -n "$tech_id" ]]
 
@@ -113,6 +114,15 @@ request root POST "/api/work-orders/$order_id/acceptance-assignments" 409 \
 [[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_assignments WHERE work_order_id=$order_id AND supersedes_assignment_id=$original_assignment_id")" == "1" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_current c JOIN app.work_order_acceptance_assignments a ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id WHERE c.work_order_id=$order_id AND c.status='ACTIVE' AND a.acceptor_user_id=$second_acceptor_id")" == "1" ]]
 [[ "$(sql "SELECT acceptance_version FROM app.work_orders WHERE id=$order_id")" == "1" ]]
+if sql "UPDATE app.work_order_acceptance_assignments SET reason='tampered' WHERE id=$original_assignment_id" >/dev/null 2>&1; then
+  echo "FAIL: app_runtime unexpectedly modified append-only acceptance assignment history." >&2; exit 1
+fi
+if sql "DELETE FROM app.work_order_acceptance_assignments WHERE id=$original_assignment_id" >/dev/null 2>&1; then
+  echo "FAIL: app_runtime unexpectedly deleted append-only acceptance assignment history." >&2; exit 1
+fi
+if sql "UPDATE app.work_order_acceptance_current SET status='RESOLVED',updated_by=$root_id,updated_at=clock_timestamp() WHERE work_order_id=$order_id" >/dev/null 2>&1; then
+  echo "FAIL: app_runtime unexpectedly resolved an acceptance pointer without a matching ACCEPT decision." >&2; exit 1
+fi
 
 # Reuse D4 dispatch and repair services for the second round; no parallel D5 repair implementation is allowed.
 version=$(sql "SELECT row_version FROM app.work_orders WHERE id=$order_id")
