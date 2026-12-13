@@ -233,6 +233,8 @@ onMounted(()=>loadOrders())
               <small>{{item.requesterName}} · {{new Date(item.requestedAt).toLocaleString()}}</small>
             </div>
             <p>{{item.reason}}</p><small>证据说明：{{item.evidenceDescription}}</small>
+            <small>申请时工单状态：{{statusNames[item.requestedStatus]||item.requestedStatus}}
+              · 版本 {{item.requestedWorkOrderRowVersion}}</small>
             <p v-if="item.decisionReason" class="muted">审批意见：{{item.decisionReason}}</p>
             <small v-if="item.decidedWorkOrderStatus!==null">
               审批时工单状态：{{statusNames[item.decidedWorkOrderStatus]||item.decidedWorkOrderStatus}}

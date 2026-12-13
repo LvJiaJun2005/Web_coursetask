@@ -358,5 +358,3 @@ fi
 
 printf 'D4-3 repair integration passed: %s HTTP checks plus real-browser repair start, arrival photo, mandatory safety checklist, timeline, purpose-bound evidence, result submission and append-only database assertions.\n' "$count"
 
-# D5 is intentionally stacked on D4: run its acceptance/rework lifecycle after the D4 repair fixture exists.
-D5_ACCEPTANCE_CI=1 bash scripts/tests/d5-acceptance.sh

@@ -569,6 +569,7 @@ public class AcceptanceService {
         return jdbc.query("""
             SELECT t.id,t.requested_by AS "requestedBy",requester.display_name AS "requesterName",
               t.requested_at AS "requestedAt",t.requested_work_order_status AS "requestedStatus",
+              t.requested_work_order_row_version AS "requestedWorkOrderRowVersion",
               t.reason,t.evidence_description AS "evidenceDescription",t.status,
               t.decided_by AS "decidedBy",decider.display_name AS "deciderName",
               t.decided_at AS "decidedAt",t.decision_reason AS "decisionReason",
@@ -583,7 +584,9 @@ public class AcceptanceService {
                 item.put("id",rs.getLong("id"));item.put("requestedBy",rs.getLong("requestedBy"));
                 item.put("requesterName",rs.getString("requesterName"));
                 item.put("requestedAt",rs.getTimestamp("requestedAt").toInstant().toString());
-                item.put("requestedStatus",rs.getString("requestedStatus"));item.put("reason",rs.getString("reason"));
+                item.put("requestedStatus",rs.getString("requestedStatus"));
+                item.put("requestedWorkOrderRowVersion",rs.getLong("requestedWorkOrderRowVersion"));
+                item.put("reason",rs.getString("reason"));
                 item.put("evidenceDescription",rs.getString("evidenceDescription"));item.put("status",rs.getString("status"));
                 item.put("decidedBy",rs.getObject("decidedBy"));item.put("deciderName",rs.getString("deciderName"));
                 Timestamp decided=rs.getTimestamp("decidedAt");item.put("decidedAt",decided==null?null:decided.toInstant().toString());

@@ -2,7 +2,7 @@
 
 本仓库用于建设单校区试点的公共设施报修、工单协同、维修验收、GIS 分析与预测预警平台。
 
-> 当前阶段（2026-12-13）：D0、D1、D2-1 至 D2-4、D3 已进入 `develop`。D4 派单与维修已在功能分支实现，PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13) 仍为 Draft、尚未合并；其 CI Run [#432](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49108251007) 的 Backend、Frontend、Database Integration 三个 Job 均通过，人工业务验收仍待完成。D5 专业验收与返修在 `feature/d5-acceptance-rework` 上继续开发，PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 仍为 Draft 并堆叠在 D4 之上；CI Run [#485](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49129760098) 的三个 Job 尚在排队，不能宣称 D5 自动化验证通过。自动化 CI 通过不代表人工验收完成；本项目仍处于课程开发阶段，不应直接部署公网。
+> 当前阶段（2026-12-14）：D0、D1、D2-1 至 D2-4、D3 已进入 `develop`。D4 派单与维修已在功能分支实现，PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13) 仍为 Draft、尚未合并；其 CI Run [#432](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49108251007) 的 Backend、Frontend、Database Integration 三个 Job 均通过，人工业务验收仍待完成。D5 专业验收与返修在 `feature/d5-acceptance-rework` 上继续开发，PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 仍为 Draft 并堆叠在 D4 之上。历史 CI 已暴露并定位 Java 编译错误与 V18 对 D4 状态触发函数的变量名回归，当前代码已修复这两项；本轮补齐 D5 专项 CI 的单次执行，并完善特殊终止历史 API 的申请时版本返回与页面展示。最新 PR head 的完整 CI 尚待通过，不能宣称 D5 自动化验收完成。自动化 CI 通过不代表人工验收完成；本项目仍处于课程开发阶段，不应直接部署公网。
 
 ## 技术基线
 
@@ -184,6 +184,6 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 
 - PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 仍为 Draft，当前堆叠在 D4 分支之上，尚未合并。
 - 历史 CI [Run #457](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49120674523) 未通过：Backend 在 `AcceptanceService.java` 第 488 行编译失败，Database Integration 在 D4-3 schema 断言处失败，Frontend 通过。根因是缺少 Java 右括号，以及 V18 重写 D4 工单状态触发函数时重新引入了 PL/pgSQL 变量与列名冲突。
-- 本轮已修复 Java 编译错误和两个变量命名冲突，并将 `d5-acceptance.sh`、`d5-v18-upgrade.sh` 正式接入 CI。修复后的 Run #488 已触发但仍处于 Queued，尚无验证结论。为避免单 Runner 环境积压过时任务，CI 已增加按 PR 分组的并发控制，新提交会取消同一 PR 的旧运行。
+- 已修复历史 Backend 编译错误和 V18 中 D4 维修轮次/验收指派变量名回归；D5 API/Playwright 集成测试与 V17→V18 存量升级测试已接入 CI。D5 集成测试由工作流在 D4 维修 fixture 创建后显式调用一次，避免重复执行同一组幂等键和状态变更。当前又补齐特殊终止历史 API 的申请时版本字段，并在管理员页面同时展示申请时与审批时状态/版本。最新代码提交将触发完整 CI；必须以 PR #14 Checks 页最新一次完整结果为准。CI 按 PR 分组并发，同一 PR 新提交会取消过时运行，避免唯一 Runner 被旧提交占用。
 - 特殊终止审批保留申请时的工单快照，并记录决策时的当前状态与版本；过期申请仍可由另一名管理员拒绝，审批通过则必须重新验证当前工单状态。
 - D5 自动化与人工验收均未完成前，不得合并 PR #14 或宣称 D5 已完成。每次 PR head 更新都会触发新的 CI；合并前必须以 PR #14 Checks 页最新一次完整结果为准。
