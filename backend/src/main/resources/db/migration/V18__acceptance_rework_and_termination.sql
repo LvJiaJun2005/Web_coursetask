@@ -227,7 +227,12 @@ BEGIN
       SELECT 1 FROM app.effective_region_permissions p
       JOIN app.active_region_ancestry a ON p.region_id IS NULL OR p.region_id=a.ancestor_id
       WHERE p.user_id=NEW.assigned_by AND a.region_id=order_region
-        AND p.permission_code IN ('WORK_ORDER_CREATE','WORK_ORDER_DISPATCH','WORK_ORDER_ACCEPTANCE_MANAGE')
+        AND (
+          (NEW.supersedes_assignment_id IS NULL
+            AND p.permission_code IN ('WORK_ORDER_CREATE','WORK_ORDER_DISPATCH','WORK_ORDER_ACCEPTANCE_MANAGE'))
+          OR (NEW.supersedes_assignment_id IS NOT NULL
+            AND p.permission_code='WORK_ORDER_ACCEPTANCE_MANAGE')
+        )
     ) THEN
    RAISE EXCEPTION 'Acceptance assignment requires an active administrator with regional authority';
  END IF;
