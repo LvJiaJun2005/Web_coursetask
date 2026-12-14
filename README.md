@@ -184,6 +184,16 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 
 - PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 仍为 Draft，当前目标分支为 `develop`，开发基线包含 D4，尚未合并。
 - 历史问题 Run #457–#506 已逐项修复；完整验证以当前 head 对应的 Run #508 为准。
-- CI [Run #507](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49223143354) 与最新 [Run #508](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49224709799) 均完成 3/3：Backend 24 项测试通过；Frontend Lint、TypeScript、Build、Playwright 通过；Database Integration 通过 D1–D4 回归、D5 48 项 HTTP/真实浏览器验收返修测试，以及 V3→V17、V17→V19 存量升级链。V17→V19 迁移前后工单、指派、维修轮次、验收决定、事件和通知历史保持一致。
+- CI [Run #507](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49223143354)、[Run #508](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49224709799) 与最新 [Run #509](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49236569349) 均完成 3/3：Backend 24 项测试通过；Frontend Lint、TypeScript、Build、Playwright 通过；Database Integration 通过 D1–D4 回归、D5 48 项 HTTP/真实浏览器验收返修测试，以及 V3→V17、V17→V19 存量升级链。V17→V19 迁移前后工单、指派、维修轮次、验收决定、事件和通知历史保持一致。
 - D5 自动化验收已通过；仍待 D4/D5 真实业务人工验收和 PR 代码审查。PR #13 必须先于 PR #14 合并；PR #14 当前已经以 `develop` 为目标，D4 合并后需确认差异仅剩 D5 增量并再次核验完整 CI。当前不合并、不部署、不修改 `main`。
 - 特殊终止审批保留申请时工单快照，并记录决策时的当前状态与版本；过期申请仍可由另一名管理员拒绝，审批通过则必须重新验证当前工单状态。CI 按 PR 分组并发，同一 PR 新提交会取消过时运行。
+
+
+## D6 GIS 空间地图与区域热力分析
+
+见 [D6 GIS 空间地图与区域热力分析说明](docs/engineering/d6-gis-spatial-analysis.md)。D6 新增 V20 空间快照、坐标质量台账和 GIS_READ 权限；提供按角色裁剪的 GeoJSON 地图、区域热力、PostGIS 附近设施搜索及数据质量查询。前端使用本地 SVG 矢量渲染，不调用第三方地图瓦片；没有已发布边界或核验坐标时显示空状态。
+
+- PR [#15](https://github.com/LvJiaJun2005/Web_coursetask/pull/15) 为 D6 Draft PR，基于 D5 最新提交，依赖 D4 PR #13 与 D5 PR #14 的既有业务基线；当前仍未合并。
+- D6 初始 CI [Run #510](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49284694009) 暴露 GIS Service Java 文本块语法错误，Backend 与依赖启动的 Database Integration 未通过。后续提交已修复语法、补齐 GIS 前端、D6 API/快照测试、V19→V20 存量升级测试和 CI 步骤；修复提交的完整 CI 结果待运行。
+- D6 公开地图不返回工单和坐标质量问题；未核验坐标不提供精确位置。公众热力图执行小样本抑制；业务管理员的可见范围取 GIS、区域、设施和工单权限交集。
+- 目前不合并、不部署、不修改 main/develop。真实校园边界导入、不同角色浏览器人工验收及代码审查仍需单独完成。

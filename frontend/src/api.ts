@@ -497,3 +497,94 @@ export const workOrders={
   respond:(workOrderId:number,assignmentId:number,body:{decision:'ACCEPT'|'DECLINE';reason?:string|null},key:string)=>
     request<DataEnvelope<DispatchAssignmentResult>>('/work-orders/'+workOrderId+'/assignments/'+assignmentId+'/response','POST',body,undefined,false,key),
 }
+
+
+export interface GisGeometry {
+  type: string
+  coordinates?: unknown
+  geometries?: GisGeometry[]
+}
+export interface GisFeature {
+  type: 'Feature'
+  id?: number | string
+  geometry: GisGeometry | null
+  properties: Record<string, unknown>
+}
+export interface GisFeatureCollection {
+  type: 'FeatureCollection'
+  features: GisFeature[]
+}
+export interface GisMapData {
+  generatedAt: string
+  roleCode: Role
+  filters: Record<string, unknown>
+  boundaries: GisFeatureCollection
+  facilities: GisFeatureCollection
+  workOrders: GisFeatureCollection
+  dataQualityIssues: GisFeatureCollection
+  summary: {
+    boundaryCount: number
+    facilityCount: number
+    verifiedFacilityCount: number
+    unverifiedFacilityCount: number
+    workOrderCount: number
+    openDataQualityIssueCount: number
+  }
+  basemap: { mode: string; externalTiles: boolean; notice: string }
+}
+export interface GisHeatmapRegion {
+  regionId: number
+  regionCode: string
+  regionName: string
+  boundaryVersion: number | null
+  geometry: GisGeometry | null
+  eventCount: number | null
+  affectedFacilityCount: number | null
+  inServiceFacilityCount: number | null
+  eventRatePer100Facilities: number | null
+  openWorkOrderCount: number | null
+  coordinateCoveragePercent: number | null
+  coordinateVerifiedCount: number | null
+  coordinateFacilityCount: number | null
+  suppressed: boolean
+  suppressionLabel: string | null
+  value: number | null
+  heatLevel: string
+}
+export interface GisHeatmapData {
+  generatedAt: string
+  period: { from: string; to: string; semantics: string; timeZone: string }
+  metric: string
+  thresholds: number[]
+  regions: GisHeatmapRegion[]
+  faultCategoryDistribution: { categoryName: string; eventCount: number }[]
+  trend: { bucket: string; eventCount: number | null }[]
+  summary: {
+    totalEventCount: number | null
+    totalOpenWorkOrderCount: number | null
+    aggregateEventRatePer100Facilities: number | null
+    totalMetricValue: number | null
+    metricLabel: string
+    suppressedRegionCount: number
+    coordinateCoveragePercent: number
+    metric: string
+    unit: string
+  }
+  notice: string
+}
+export const gis = {
+  map: (params = new URLSearchParams()) => {
+    const query = params.toString()
+    return request<{ data: GisMapData }>('/gis/map' + (query ? '?' + query : ''))
+  },
+  heatmap: (params = new URLSearchParams()) =>
+    request<{ data: GisHeatmapData }>('/gis/heatmap?' + params.toString()),
+  nearby: (longitude: number, latitude: number, radiusMeters = 3000) =>
+    request<{ data: { facilityNo: string; name: string; longitude: number; latitude: number; distanceMeters: number }[] }>(
+      '/gis/nearby?' + new URLSearchParams({
+        longitude: String(longitude), latitude: String(latitude), radiusMeters: String(radiusMeters),
+      }).toString()),
+  dataQuality: (regionId?: number) =>
+    request<{ data: Record<string, unknown>[] }>('/gis/data-quality' +
+      (regionId === undefined ? '' : '?regionId=' + encodeURIComponent(String(regionId)))),
+}

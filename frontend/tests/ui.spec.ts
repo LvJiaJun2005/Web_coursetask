@@ -25,6 +25,23 @@ async function mock(page: Page, initial = false) {
     if (denied) return route.fulfill({ status: denied, json: { error: { code: 'ACCESS_DENIED' } } })
     if (path === '/api/users') return route.fulfill({ json: { items: [], total: 0, page: 1, size: 20 } })
     if (path === '/api/admin/region-grants') return route.fulfill({ json: [] })
+    if (path === '/api/gis/map') return route.fulfill({ json: { data: {
+      generatedAt: '2026-12-14T00:00:00Z', roleCode: 'BUSINESS_ADMIN', filters: {},
+      boundaries: { type: 'FeatureCollection', features: [] },
+      facilities: { type: 'FeatureCollection', features: [] },
+      workOrders: { type: 'FeatureCollection', features: [] },
+      dataQualityIssues: { type: 'FeatureCollection', features: [] },
+      summary: { boundaryCount: 0, facilityCount: 0, verifiedFacilityCount: 0, unverifiedFacilityCount: 0, workOrderCount: 0, openDataQualityIssueCount: 0 },
+      basemap: { mode: 'LOCAL_VECTOR', externalTiles: false, notice: 'fixture' }
+    } } })
+    if (path === '/api/gis/heatmap') return route.fulfill({ json: { data: {
+      generatedAt: '2026-12-14T00:00:00Z',
+      period: { from: '2026-12-01T00:00:00Z', to: '2026-12-14T00:00:00Z', semantics: '[from,to)', timeZone: 'Asia/Shanghai' },
+      metric: 'EVENT_COUNT', thresholds: [1, 3, 5, 10], regions: [],
+      faultCategoryDistribution: [], trend: [],
+      summary: { totalEventCount: 0, totalOpenWorkOrderCount: 0, aggregateEventRatePer100Facilities: 0, totalMetricValue: 0, metricLabel: '故障事件总量', suppressedRegionCount: 0, coordinateCoveragePercent: 0, metric: 'EVENT_COUNT', unit: '起故障事件' },
+      notice: 'fixture'
+    } } })
     return route.fulfill({ status: 404 })
   })
   return { deny: (status: number) => { denied = status }, loginStatus: (status: number) => { loginStatus = status }, expire: () => { active = false } }
@@ -79,4 +96,14 @@ test('anonymous session on explicit refresh returns to login', async ({ page }) 
   server.expire()
   await page.getByRole('button', { name: '检查当前会话' }).click()
   await expect(page).toHaveURL(/\/login$/)
+})
+
+test('GIS dashboard renders scoped vector map and regional heatmap', async ({ page }) => {
+  await mock(page, true)
+  await page.goto('/admin/gis')
+  await expect(page.getByRole('heading', { name: 'GIS 地图与区域热力分析' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '校园空间分布' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '区域热力统计' })).toBeVisible()
+  await expect(page.getByText('当前没有可绘制的空间要素。')).toBeVisible()
+  await expect(page.getByText('本地图不调用第三方地图瓦片服务。')).toBeVisible()
 })

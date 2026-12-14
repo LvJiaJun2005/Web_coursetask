@@ -26,18 +26,22 @@ async function signOut() {
     <nav v-if="auth.authenticated && auth.session.roleCode" class="nav" aria-label="主导航">
       <RouterLink :to="homes[auth.session.roleCode]">工作台</RouterLink>
       <RouterLink v-if="auth.session.roleCode === 'CAMPUS_USER'" to="/user/notifications">消息中心</RouterLink>
+      <RouterLink v-if="auth.session.roleCode === 'CAMPUS_USER'" to="/campus/gis">校园地图</RouterLink>
       <RouterLink v-if="auth.session.roleCode === 'ACCEPTOR'" to="/acceptor/notifications">消息中心</RouterLink>
+      <RouterLink v-if="auth.session.roleCode === 'ACCEPTOR'" to="/acceptor/gis">验收地图</RouterLink>
       <template v-if="auth.session.roleCode === 'TECHNICIAN'">
         <RouterLink to="/technician/assignments">我的派单</RouterLink>
         <RouterLink to="/technician/repairs">维修执行</RouterLink>
         <RouterLink to="/technician/qualifications">技能与资质</RouterLink>
         <RouterLink to="/technician/notifications">消息中心</RouterLink>
+        <RouterLink to="/technician/gis">任务地图</RouterLink>
       </template>
       <template v-if="auth.session.roleCode === 'BUSINESS_ADMIN'">
         <RouterLink to="/admin/notifications">消息中心</RouterLink>
         <RouterLink to="/admin/users">用户管理</RouterLink>
         <RouterLink to="/admin/grants">区域授权</RouterLink>
         <RouterLink to="/admin/regions">区域与分类</RouterLink>
+        <RouterLink to="/admin/gis">GIS 地图</RouterLink>
         <RouterLink to="/admin/facilities">设施档案</RouterLink>
         <RouterLink to="/admin/facilities/imports">批量导入</RouterLink>
         <RouterLink to="/admin/fault-categories">故障分类</RouterLink>

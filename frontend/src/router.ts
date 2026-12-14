@@ -16,6 +16,7 @@ import TechnicianQualifications from './views/TechnicianQualifications.vue'
 import Notifications from './views/Notifications.vue'
 import AcceptanceDesk from './views/AcceptanceDesk.vue'
 import AdminAcceptance from './views/AdminAcceptance.vue'
+import GisDashboard from './views/GisDashboard.vue'
 import type { Role } from './api'
 export const homes: Record<Role, string> = {
   CAMPUS_USER: '/campus', BUSINESS_ADMIN: '/admin', TECHNICIAN: '/technician', ACCEPTOR: '/acceptor',
@@ -35,6 +36,10 @@ export const router = createRouter({
     { path: '/admin/fault-reports', component: FaultReports, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/admin/work-orders', component: WorkOrders, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/admin/acceptance', component: AdminAcceptance, meta: { role: 'BUSINESS_ADMIN' } },
+    { path: '/admin/gis', component: GisDashboard, meta: { role: 'BUSINESS_ADMIN' } },
+    { path: '/campus/gis', component: GisDashboard, meta: { role: 'CAMPUS_USER' } },
+    { path: '/technician/gis', component: GisDashboard, meta: { role: 'TECHNICIAN' } },
+    { path: '/acceptor/gis', component: GisDashboard, meta: { role: 'ACCEPTOR' } },
     { path: '/acceptor/work-orders', component: AcceptanceDesk, meta: { role: 'ACCEPTOR' } },
     { path: '/admin/technician-qualifications', component: TechnicianQualifications, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/technician/assignments', component: TechnicianAssignments, meta: { role: 'TECHNICIAN' } },

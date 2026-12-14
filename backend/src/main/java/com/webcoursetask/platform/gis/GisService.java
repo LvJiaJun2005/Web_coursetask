@@ -96,15 +96,19 @@ public class GisService {
         Scope scope = scope(actor, filter.regionId());
 
         List<Map<String,Object>> regionRows = queryHeatRegions(scope.boundaryRegions());
-        Map<Long,EventStats> events = queryEventStats(scope.orderRegions(), filter, window);
-        Map<Long,Long> denominators = queryFacilityDenominators(scope.facilityRegions(), window.to());
-        Map<Long,Long> openCounts = queryOpenCounts(scope.orderRegions());
-        Map<Long,CountPair> coverage = queryCoordinateCoverage(scope.facilityRegions());
+        Map<Long,EventStats> events = queryEventStats(scope.orderRegions(), filter, window, scope.publicUser());
+        Map<Long,Long> denominators = queryFacilityDenominators(scope.facilityRegions(), window.to(),
+            filter.facilityCategoryId(), scope.publicUser());
+        Map<Long,Long> openCounts = queryOpenCounts(scope.orderRegions(), filter, scope.publicUser());
+        Map<Long,CountPair> coverage = queryCoordinateCoverage(scope.facilityRegions(),
+            filter.facilityCategoryId(), scope.publicUser());
         List<Map<String,Object>> distribution = queryFaultDistribution(scope.orderRegions(), filter, window, scope.publicUser());
         List<Map<String,Object>> trend = queryTrend(scope.orderRegions(), filter, window, scope.publicUser());
 
         List<Map<String,Object>> regions = new ArrayList<>();
         long totalEvents = 0;
+        long totalOpenWorkOrders = 0;
+        long totalFacilityDenominator = 0;
         long suppressedRegions = 0;
         for (Map<String,Object> raw : regionRows) {
             long id = number(raw.get("id"));
@@ -114,8 +118,15 @@ public class GisService {
             CountPair pair = coverage.getOrDefault(id,new CountPair(0,0));
             double rate = denominator == 0 ? 0d : event.events() * 100d / denominator;
             double coverageRate = pair.total() == 0 ? 0d : pair.verified() * 100d / pair.total();
-            boolean suppressed = scope.publicUser() && event.events() < 3;
-            if (suppressed) suppressedRegions++; else totalEvents += event.events();
+            boolean suppressed = scope.publicUser() &&
+                (event.events() < 3 || ("OPEN_WORK_ORDERS".equals(metric) && open < 3));
+            if (suppressed) {
+                suppressedRegions++;
+            } else {
+                totalEvents += event.events();
+                totalOpenWorkOrders += open;
+                totalFacilityDenominator += denominator;
+            }
 
             Map<String,Object> item = new LinkedHashMap<>();
             item.put("regionId", id);
@@ -144,7 +155,19 @@ public class GisService {
         }
 
         Map<String,Object> summary = new LinkedHashMap<>();
-        summary.put("totalEventCount", scope.publicUser() && suppressedRegions>0 ? null : totalEvents);
+        boolean suppressSummary = scope.publicUser() && suppressedRegions>0;
+        Object aggregateRate = totalFacilityDenominator==0 ? 0d :
+            round(totalEvents*100d/totalFacilityDenominator);
+        Object metricValue = suppressSummary ? null : switch(metric) {
+            case "EVENT_RATE_PER_100" -> aggregateRate;
+            case "OPEN_WORK_ORDERS" -> totalOpenWorkOrders;
+            default -> totalEvents;
+        };
+        summary.put("totalEventCount", suppressSummary ? null : totalEvents);
+        summary.put("totalOpenWorkOrderCount", suppressSummary ? null : totalOpenWorkOrders);
+        summary.put("aggregateEventRatePer100Facilities", suppressSummary ? null : aggregateRate);
+        summary.put("totalMetricValue", metricValue);
+        summary.put("metricLabel", metricLabel(metric));
         summary.put("suppressedRegionCount", suppressedRegions);
         summary.put("coordinateCoveragePercent", aggregateCoverage(coverage));
         summary.put("metric", metric);
@@ -201,9 +224,10 @@ public class GisService {
             JOIN LATERAL (SELECT h.* FROM app.facility_location_history h
               WHERE h.facility_id=f.id ORDER BY h.recorded_at DESC,h.id DESC LIMIT 1) l ON TRUE
             JOIN LATERAL (SELECT b.id,b.boundary FROM app.region_boundary_versions b
-              WHERE b.region_id=f.region_id ORDER BY b.effective_from DESC,b.version DESC LIMIT 1) rb ON TRUE
+              WHERE b.region_id=f.region_id AND b.effective_from<=CURRENT_TIMESTAMP ORDER BY b.effective_from DESC,b.version DESC LIMIT 1) rb ON TRUE
             JOIN LATERAL (SELECT b.id,b.boundary FROM app.region_boundary_versions b
               JOIN app.regions root ON root.id=b.region_id AND root.parent_id IS NULL
+              WHERE b.effective_from<=CURRENT_TIMESTAMP
               ORDER BY b.effective_from DESC,b.version DESC LIMIT 1) cb ON TRUE
             WHERE f.status='ACTIVE' AND l.verification='VERIFIED'
               AND l.region_boundary_id=rb.id AND l.campus_boundary_id=cb.id
@@ -267,18 +291,23 @@ public class GisService {
     }
 
     private List<Long> assignedRegions(long userId, boolean technician) {
-        String sql = technician ? """
-            SELECT DISTINCT w.region_id_snapshot FROM app.work_orders w
-            WHERE w.current_technician_user_id=? AND w.status IN
-              ('DISPATCHED','IN_PROGRESS','PENDING_ACCEPTANCE','REWORKING')
-            ORDER BY w.region_id_snapshot
-            """ : """
-            SELECT DISTINCT w.region_id_snapshot FROM app.work_orders w
-            JOIN app.work_order_acceptance_current c ON c.work_order_id=w.id AND c.status='ACTIVE'
-            JOIN app.work_order_acceptance_assignments a ON a.id=c.assignment_id AND a.acceptor_user_id=?
-            WHERE w.status='PENDING_ACCEPTANCE'
-            ORDER BY w.region_id_snapshot
-            """;
+        String sql;
+        if (technician) {
+            sql = """
+                SELECT DISTINCT w.region_id_snapshot FROM app.work_orders w
+                WHERE w.current_technician_user_id=? AND w.status IN
+                  ('DISPATCHED','IN_PROGRESS','PENDING_ACCEPTANCE','REWORKING')
+                ORDER BY w.region_id_snapshot
+                """;
+        } else {
+            sql = """
+                SELECT DISTINCT w.region_id_snapshot FROM app.work_orders w
+                JOIN app.work_order_acceptance_current c ON c.work_order_id=w.id AND c.status='ACTIVE'
+                JOIN app.work_order_acceptance_assignments a ON a.id=c.assignment_id AND a.acceptor_user_id=?
+                WHERE w.status='PENDING_ACCEPTANCE'
+                ORDER BY w.region_id_snapshot
+                """;
+        }
         return jdbc.queryForList(sql,Long.class,userId);
     }
 
@@ -316,52 +345,51 @@ public class GisService {
 
     private List<Map<String,Object>> queryFacilities(AppUserPrincipal actor,Scope scope,MapFilter filter) {
         if (scope.facilityRegions().isEmpty()) return List.of();
-        String verified = """
-            (l.verification='VERIFIED' AND l.region_boundary_id=rb.id AND l.campus_boundary_id=cb.id
-              AND public.ST_Contains(rb.boundary,l.point) AND public.ST_Contains(cb.boundary,l.point))
-            """;
-        String geometry = scope.publicUser() || scope.technician() || scope.acceptor()
-            ? "CASE WHEN "+verified+" THEN l.point END"
+        String verified = "(l.verification='VERIFIED' AND l.region_boundary_id=rb.id " +
+            "AND l.campus_boundary_id=cb.id AND public.ST_Contains(rb.boundary,l.point) " +
+            "AND public.ST_Contains(cb.boundary,l.point))";
+        boolean hideUnverifiedCoordinates = scope.publicUser() || scope.technician() || scope.acceptor();
+        String geometry = hideUnverifiedCoordinates
+            ? "CASE WHEN " + verified + " THEN l.point END"
             : "l.point";
-        StringBuilder sql = new StringBuilder("""
-            SELECT f.id,f.facility_no AS "facilityNo",f.name,fc.name AS "categoryName",
-              r.id AS "regionId",r.region_name AS "regionName",f.location_text AS "locationText",
-              f.status,CASE WHEN l.point IS NULL THEN 'MISSING' WHEN """+verified+"""
-                THEN 'VERIFIED' ELSE 'UNVERIFIED' END AS verification,
-              l.quality_issue AS "qualityIssue",public.ST_AsGeoJSON("""+geometry+""") AS geometry
-            FROM app.facilities f
-            JOIN app.regions r ON r.id=f.region_id
-            JOIN app.facility_categories fc ON fc.id=f.category_id
-            LEFT JOIN LATERAL (SELECT h.* FROM app.facility_location_history h
-              WHERE h.facility_id=f.id ORDER BY h.recorded_at DESC,h.id DESC LIMIT 1) l ON TRUE
-            LEFT JOIN LATERAL (SELECT b.id,b.boundary FROM app.region_boundary_versions b
-              WHERE b.region_id=f.region_id ORDER BY b.effective_from DESC,b.version DESC LIMIT 1) rb ON TRUE
-            LEFT JOIN LATERAL (SELECT b.id,b.boundary FROM app.region_boundary_versions b
-              JOIN app.regions root ON root.id=b.region_id AND root.parent_id IS NULL
-              ORDER BY b.effective_from DESC,b.version DESC LIMIT 1) cb ON TRUE
-            WHERE f.region_id IN (%s)
-            """.formatted(placeholders(scope.facilityRegions())));
+        String sql = "SELECT f.id,f.facility_no AS \"facilityNo\",f.name,fc.name AS \"categoryName\"," +
+            "r.id AS \"regionId\",r.region_name AS \"regionName\",f.location_text AS \"locationText\"," +
+            "f.status,CASE WHEN l.point IS NULL THEN 'MISSING' WHEN " + verified +
+            " THEN 'VERIFIED' ELSE 'UNVERIFIED' END AS verification," +
+            "public.ST_AsGeoJSON(" + geometry + ") AS geometry " +
+            "FROM app.facilities f " +
+            "JOIN app.regions r ON r.id=f.region_id " +
+            "JOIN app.facility_categories fc ON fc.id=f.category_id " +
+            "LEFT JOIN LATERAL (SELECT h.* FROM app.facility_location_history h " +
+            "WHERE h.facility_id=f.id ORDER BY h.recorded_at DESC,h.id DESC LIMIT 1) l ON TRUE " +
+            "LEFT JOIN LATERAL (SELECT b.id,b.boundary FROM app.region_boundary_versions b " +
+            "WHERE b.region_id=f.region_id AND b.effective_from<=CURRENT_TIMESTAMP ORDER BY b.effective_from DESC,b.version DESC LIMIT 1) rb ON TRUE " +
+            "LEFT JOIN LATERAL (SELECT b.id,b.boundary FROM app.region_boundary_versions b " +
+            "JOIN app.regions root ON root.id=b.region_id AND root.parent_id IS NULL " +
+            "WHERE b.effective_from<=CURRENT_TIMESTAMP ORDER BY b.effective_from DESC,b.version DESC LIMIT 1) cb ON TRUE " +
+            "WHERE f.region_id IN (" + placeholders(scope.facilityRegions()) + ")";
+        StringBuilder query = new StringBuilder(sql);
         List<Object> args = new ArrayList<>(scope.facilityRegions());
-        if (scope.publicUser()) sql.append(" AND f.public_visible=TRUE AND f.status='ACTIVE'");
+        if (scope.publicUser()) query.append(" AND f.public_visible=TRUE AND f.status='ACTIVE'");
         if (filter.facilityStatus()!=null && !filter.facilityStatus().isBlank()) {
             if (!scope.administrator() || !List.of("ACTIVE","DISABLED","RETIRED").contains(filter.facilityStatus()))
                 throw new IllegalArgumentException("Invalid facility status filter.");
-            sql.append(" AND f.status=?"); args.add(filter.facilityStatus());
+            query.append(" AND f.status=?"); args.add(filter.facilityStatus());
         }
-        if (filter.facilityCategoryId()!=null) { sql.append(" AND f.category_id=?"); args.add(filter.facilityCategoryId()); }
+        if (filter.facilityCategoryId()!=null) { query.append(" AND f.category_id=?"); args.add(filter.facilityCategoryId()); }
         if (scope.technician()) {
-            sql.append(" AND EXISTS(SELECT 1 FROM app.work_orders w WHERE w.facility_id=f.id AND w.current_technician_user_id=? " +
+            query.append(" AND EXISTS(SELECT 1 FROM app.work_orders w WHERE w.facility_id=f.id AND w.current_technician_user_id=? " +
                 "AND w.status IN ('DISPATCHED','IN_PROGRESS','PENDING_ACCEPTANCE','REWORKING'))");
             args.add(actor.id());
         }
         if (scope.acceptor()) {
-            sql.append(" AND EXISTS(SELECT 1 FROM app.work_orders w JOIN app.work_order_acceptance_current c " +
+            query.append(" AND EXISTS(SELECT 1 FROM app.work_orders w JOIN app.work_order_acceptance_current c " +
                 "ON c.work_order_id=w.id AND c.status='ACTIVE' JOIN app.work_order_acceptance_assignments a " +
                 "ON a.id=c.assignment_id AND a.acceptor_user_id=? WHERE w.facility_id=f.id AND w.status='PENDING_ACCEPTANCE')");
             args.add(actor.id());
         }
-        sql = new StringBuilder(appendBox(sql.toString(),args,"l.point",filter));
-        return jdbc.queryForList(sql+" ORDER BY f.id LIMIT 1000",args.toArray());
+        query = new StringBuilder(appendBox(query.toString(),args,geometry,filter));
+        return jdbc.queryForList(query+" ORDER BY f.id LIMIT 1000",args.toArray());
     }
 
     private List<Map<String,Object>> queryWorkOrders(AppUserPrincipal actor,Scope scope,MapFilter filter,Window window) {
@@ -387,6 +415,7 @@ public class GisService {
         } else {
             sql.append(" AND w.status IN ('PENDING_DISPATCH','DISPATCHED','IN_PROGRESS','PENDING_ACCEPTANCE','REWORKING')");
         }
+        if (filter.facilityCategoryId()!=null) { sql.append(" AND w.facility_category_id=?"); args.add(filter.facilityCategoryId()); }
         if (filter.faultCategoryId()!=null) { sql.append(" AND w.fault_category_id=?"); args.add(filter.faultCategoryId()); }
         if (scope.technician()) { sql.append(" AND w.current_technician_user_id=?"); args.add(actor.id()); }
         if (scope.acceptor()) {
@@ -395,7 +424,9 @@ public class GisService {
                 "WHERE c.work_order_id=w.id AND c.status='ACTIVE' AND a.acceptor_user_id=?)");
             args.add(actor.id());
         }
-        sql = new StringBuilder(appendBox(sql.toString(),args,"w.facility_point_snapshot",filter));
+        String spatialColumn = scope.administrator() ? "w.facility_point_snapshot" :
+            "CASE WHEN w.coordinate_verification_snapshot='VERIFIED' THEN w.facility_point_snapshot END";
+        sql = new StringBuilder(appendBox(sql.toString(),args,spatialColumn,filter));
         return jdbc.queryForList(sql+" ORDER BY w.created_at DESC,w.id DESC LIMIT 1000",args.toArray());
     }
 
@@ -432,17 +463,19 @@ public class GisService {
             """.formatted(placeholders(regions)),regions.toArray());
     }
 
-    private Map<Long,EventStats> queryEventStats(List<Long> regions,HeatmapFilter filter,Window window) {
+    private Map<Long,EventStats> queryEventStats(List<Long> regions,HeatmapFilter filter,Window window,boolean publicView) {
         if (regions.isEmpty()) return Map.of();
         StringBuilder sql = new StringBuilder("""
             SELECT w.region_id_snapshot AS "regionId",COUNT(DISTINCT w.id) AS events,
               COUNT(DISTINCT w.facility_id) AS "affectedFacilities"
             FROM app.work_orders w
+            JOIN app.facilities f ON f.id=w.facility_id
             WHERE w.region_id_snapshot IN (%s) AND w.created_at>=? AND w.created_at<?
               AND w.status<>'CANCELLED'
             """.formatted(placeholders(regions)));
         List<Object> args = new ArrayList<>(regions);
         args.add(Timestamp.from(window.from())); args.add(Timestamp.from(window.to()));
+        if (publicView) sql.append(" AND f.public_visible=TRUE");
         appendHeatFilters(sql,args,filter);
         sql.append(" GROUP BY w.region_id_snapshot");
         Map<Long,EventStats> result = new LinkedHashMap<>();
@@ -454,7 +487,7 @@ public class GisService {
         return result;
     }
 
-    private Map<Long,Long> queryFacilityDenominators(List<Long> regions,Instant end) {
+    private Map<Long,Long> queryFacilityDenominators(List<Long> regions,Instant end,Long categoryId,boolean publicView) {
         if (regions.isEmpty()) return Map.of();
         String sql = """
             SELECT (COALESCE(h.snapshot->>'regionId',f.region_id::text))::bigint AS "regionId",COUNT(*) AS total
@@ -463,24 +496,40 @@ public class GisService {
               WHERE x.facility_id=f.id AND x.recorded_at<? ORDER BY x.version DESC LIMIT 1) h ON TRUE
             WHERE f.created_at<? AND COALESCE(h.snapshot->>'status',f.status)='ACTIVE'
               AND (COALESCE(h.snapshot->>'regionId',f.region_id::text))::bigint IN (%s)
-            GROUP BY (COALESCE(h.snapshot->>'regionId',f.region_id::text))::bigint
             """.formatted(placeholders(regions));
         List<Object> args = new ArrayList<>();
         args.add(Timestamp.from(end)); args.add(Timestamp.from(end)); args.addAll(regions);
+        if (categoryId!=null) {
+            sql += " AND (COALESCE(h.snapshot->>'categoryId',f.category_id::text))::bigint=?";
+            args.add(categoryId);
+        }
+        if (publicView) sql += " AND COALESCE(h.snapshot->>'publicVisible',f.public_visible::text)='true'";
+        sql += " GROUP BY (COALESCE(h.snapshot->>'regionId',f.region_id::text))::bigint";
         return longMap(sql,args);
     }
 
-    private Map<Long,Long> queryOpenCounts(List<Long> regions) {
+    private Map<Long,Long> queryOpenCounts(List<Long> regions,HeatmapFilter filter,boolean publicView) {
         if (regions.isEmpty()) return Map.of();
-        return longMap("""
-            SELECT region_id_snapshot AS "regionId",COUNT(*) AS total
-            FROM app.work_orders WHERE region_id_snapshot IN (%s)
-              AND status IN ('PENDING_DISPATCH','DISPATCHED','IN_PROGRESS','PENDING_ACCEPTANCE','REWORKING')
-            GROUP BY region_id_snapshot
-            """.formatted(placeholders(regions)),new ArrayList<>(regions));
+        StringBuilder sql = new StringBuilder("""
+            SELECT w.region_id_snapshot AS "regionId",COUNT(*) AS total
+            FROM app.work_orders w
+            JOIN app.facilities f ON f.id=w.facility_id
+            WHERE w.region_id_snapshot IN (%s)
+              AND w.status IN ('PENDING_DISPATCH','DISPATCHED','IN_PROGRESS','PENDING_ACCEPTANCE','REWORKING')
+            """.formatted(placeholders(regions)));
+        List<Object> args = new ArrayList<>(regions);
+        if (publicView) sql.append(" AND f.public_visible=TRUE");
+        if (filter.facilityCategoryId()!=null) { sql.append(" AND w.facility_category_id=?"); args.add(filter.facilityCategoryId()); }
+        if (filter.faultCategoryId()!=null) { sql.append(" AND w.fault_category_id=?"); args.add(filter.faultCategoryId()); }
+        if (filter.workOrderStatus()!=null && !filter.workOrderStatus().isBlank()) {
+            validateOrderStatus(filter.workOrderStatus());
+            sql.append(" AND w.status=?"); args.add(filter.workOrderStatus());
+        }
+        sql.append(" GROUP BY w.region_id_snapshot");
+        return longMap(sql.toString(),args);
     }
 
-    private Map<Long,CountPair> queryCoordinateCoverage(List<Long> regions) {
+    private Map<Long,CountPair> queryCoordinateCoverage(List<Long> regions,Long categoryId,boolean publicView) {
         if (regions.isEmpty()) return Map.of();
         String verified = "(l.point IS NOT NULL AND l.verification='VERIFIED' " +
             "AND l.region_boundary_id=rb.id AND l.campus_boundary_id=cb.id " +
@@ -491,16 +540,20 @@ public class GisService {
             "LEFT JOIN LATERAL (SELECT h.* FROM app.facility_location_history h " +
             "WHERE h.facility_id=f.id ORDER BY h.recorded_at DESC,h.id DESC LIMIT 1) l ON TRUE " +
             "LEFT JOIN LATERAL (SELECT b.id,b.boundary FROM app.region_boundary_versions b " +
-            "WHERE b.region_id=f.region_id ORDER BY b.effective_from DESC,b.version DESC LIMIT 1) rb ON TRUE " +
+            "WHERE b.region_id=f.region_id AND b.effective_from<=CURRENT_TIMESTAMP ORDER BY b.effective_from DESC,b.version DESC LIMIT 1) rb ON TRUE " +
             "LEFT JOIN LATERAL (SELECT b.id,b.boundary FROM app.region_boundary_versions b " +
             "JOIN app.regions root ON root.id=b.region_id AND root.parent_id IS NULL " +
-            "ORDER BY b.effective_from DESC,b.version DESC LIMIT 1) cb ON TRUE " +
-            "WHERE f.status='ACTIVE' AND f.region_id IN ("+placeholders(regions)+") GROUP BY f.region_id";
+            "WHERE b.effective_from<=CURRENT_TIMESTAMP ORDER BY b.effective_from DESC,b.version DESC LIMIT 1) cb ON TRUE " +
+            "WHERE f.status='ACTIVE' AND f.region_id IN ("+placeholders(regions)+")";
+        List<Object> args = new ArrayList<>(regions);
+        if (categoryId!=null) { sql += " AND f.category_id=?"; args.add(categoryId); }
+        if (publicView) sql += " AND f.public_visible=TRUE";
+        sql += " GROUP BY f.region_id";
         Map<Long,CountPair> result = new LinkedHashMap<>();
         jdbc.query(sql,rs -> {
             while(rs.next()) result.put(rs.getLong("regionId"),new CountPair(rs.getLong("verified"),rs.getLong("total")));
             return null;
-        },regions.toArray());
+        },args.toArray());
         return result;
     }
 
@@ -509,12 +562,14 @@ public class GisService {
         StringBuilder sql = new StringBuilder("""
             SELECT fc.name AS "categoryName",COUNT(DISTINCT w.id) AS "eventCount"
             FROM app.work_orders w
+            JOIN app.facilities f ON f.id=w.facility_id
             JOIN app.fault_category_versions fc ON fc.id=w.global_category_version_id
             WHERE w.region_id_snapshot IN (%s) AND w.created_at>=? AND w.created_at<?
               AND w.status<>'CANCELLED'
             """.formatted(placeholders(regions)));
         List<Object> args = new ArrayList<>(regions);
         args.add(Timestamp.from(window.from())); args.add(Timestamp.from(window.to()));
+        if (publicView) sql.append(" AND f.public_visible=TRUE");
         appendHeatFilters(sql,args,filter);
         sql.append(" GROUP BY fc.name ORDER BY \"eventCount\" DESC,fc.name");
         List<Map<String,Object>> rows = jdbc.queryForList(sql.toString(),args.toArray());
@@ -528,12 +583,14 @@ public class GisService {
             SELECT date_trunc('day',w.created_at AT TIME ZONE ?) AS bucket,
               COUNT(DISTINCT w.id) AS "eventCount"
             FROM app.work_orders w
+            JOIN app.facilities f ON f.id=w.facility_id
             WHERE w.region_id_snapshot IN (%s) AND w.created_at>=? AND w.created_at<?
               AND w.status<>'CANCELLED'
             """.formatted(placeholders(regions)));
         List<Object> args = new ArrayList<>();
         args.add(timeZone); args.addAll(regions);
         args.add(Timestamp.from(window.from())); args.add(Timestamp.from(window.to()));
+        if (publicView) sql.append(" AND f.public_visible=TRUE");
         appendHeatFilters(sql,args,filter);
         sql.append(" GROUP BY bucket ORDER BY bucket");
         List<Map<String,Object>> rows = jdbc.queryForList(sql.toString(),args.toArray());
@@ -584,6 +641,13 @@ public class GisService {
 
     private Object metricThresholds(String metric) {
         return "EVENT_RATE_PER_100".equals(metric)?RATE_THRESHOLDS:EVENT_THRESHOLDS;
+    }
+    private String metricLabel(String metric) {
+        return switch(metric) {
+            case "EVENT_RATE_PER_100" -> "每百台在用设施故障事件";
+            case "OPEN_WORK_ORDERS" -> "当前未完成工单";
+            default -> "故障事件总量";
+        };
     }
     private String metricUnit(String metric) {
         return switch(metric) {

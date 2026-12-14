@@ -283,3 +283,10 @@ CI 增加了并发组 `CI-PR-14`，同一 PR 有新提交时会取消旧运行�
 - D5 专项脚本实际执行并通过：48 项 HTTP 检查、浏览器验收拒绝、追加式验收指派/决定历史、第二轮返修派单和维修、最终验收、独立双管理员特殊终止审批。
 - V17→V19 迁移后，既有工单、指派、维修轮次、验收决定、事件和通知历史摘要保持一致；V18/V19 触发器与最小权限检查通过。
 - Run #508 是当前 PR head 的完整 CI 证据；PR #14 仍为 Draft，D4/D5 人工业务验收和 PR 代码审查仍待完成。没有合并 PR、没有部署、没有修改 `main`。
+
+
+## 17. Run #509：D5 最新 head 自动化复核（2026-12-14）
+
+- D5 PR #14 当前 head 对应 CI [Run #509](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49236569349)，Backend、Frontend、Database Integration 全部成功（3/3）。
+- 该运行再次确认 D5 24 项后端测试、前端 Lint/TypeScript/Build/Playwright、D1–D4 回归、D5 验收返修真实浏览器/API流程，以及 V17→V19 存量升级链通过。
+- PR #14 仍为 Draft，尚未合并；人工业务验收和 PR 代码审查仍待完成。D6 PR #15 以该 D5 head 为堆叠基线，不应先于 D4/D5 合并。

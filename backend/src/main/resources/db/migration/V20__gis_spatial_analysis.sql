@@ -293,7 +293,72 @@ CREATE TRIGGER region_boundary_quality_issue
   AFTER INSERT ON app.region_boundary_versions
   FOR EACH ROW EXECUTE FUNCTION app.record_region_boundary_quality_issues();
 
-REVOKE UPDATE,DELETE ON app.gis_data_quality_issues FROM app_runtime;
+-- Backfill current coordinate/boundary issues for locations that predate V20.
+WITH latest AS (
+  SELECT f.id AS facility_id,l.id AS location_history_id,l.region_id,l.point,l.verification,
+    l.quality_issue,l.source,l.accuracy_note,l.collected_at,l.region_boundary_id AS recorded_region_boundary_id,
+    l.campus_boundary_id AS recorded_campus_boundary_id,
+    rb.id AS current_region_boundary_id,rb.boundary AS current_region_boundary,
+    cb.id AS current_campus_boundary_id,cb.boundary AS current_campus_boundary
+  FROM app.facilities f
+  JOIN LATERAL (
+    SELECT h.* FROM app.facility_location_history h
+    WHERE h.facility_id=f.id ORDER BY h.recorded_at DESC,h.id DESC LIMIT 1
+  ) l ON TRUE
+  LEFT JOIN LATERAL (
+    SELECT b.id,b.boundary FROM app.region_boundary_versions b
+    WHERE b.region_id=l.region_id AND b.effective_from<=CURRENT_TIMESTAMP
+    ORDER BY b.effective_from DESC,b.version DESC LIMIT 1
+  ) rb ON TRUE
+  LEFT JOIN LATERAL (
+    SELECT b.id,b.boundary FROM app.region_boundary_versions b
+    JOIN app.regions root ON root.id=b.region_id AND root.parent_id IS NULL
+    WHERE b.effective_from<=CURRENT_TIMESTAMP
+    ORDER BY b.effective_from DESC,b.version DESC LIMIT 1
+  ) cb ON TRUE
+), classified AS (
+  SELECT *,
+    CASE
+      WHEN point IS NULL THEN COALESCE(quality_issue,'COORDINATE_MISSING')
+      WHEN verification<>'VERIFIED' THEN COALESCE(quality_issue,'COORDINATE_UNVERIFIED')
+      WHEN current_region_boundary_id IS NULL OR current_campus_boundary_id IS NULL THEN 'BOUNDARY_UNAVAILABLE'
+      WHEN NOT public.ST_Contains(current_campus_boundary,point) THEN 'OUTSIDE_OR_ON_CAMPUS_BOUNDARY'
+      WHEN NOT public.ST_Contains(current_region_boundary,point) THEN 'OUTSIDE_OR_ON_REGION_BOUNDARY'
+      WHEN EXISTS(
+        SELECT 1 FROM app.regions other
+        JOIN LATERAL (
+          SELECT b.boundary FROM app.region_boundary_versions b
+          WHERE b.region_id=other.id AND b.effective_from<=CURRENT_TIMESTAMP
+          ORDER BY b.effective_from DESC,b.version DESC LIMIT 1
+        ) ob ON TRUE
+        WHERE other.id<>l.region_id AND other.parent_id IS NOT NULL
+          AND other.status='ACTIVE'
+          AND NOT EXISTS(SELECT 1 FROM app.regions child WHERE child.parent_id=other.id AND child.status='ACTIVE')
+          AND public.ST_Covers(ob.boundary,l.point)
+      ) THEN 'OVERLAPPING_REGION_BOUNDARY'
+      WHEN recorded_region_boundary_id IS DISTINCT FROM current_region_boundary_id THEN 'REGION_BOUNDARY_VERSION_STALE'
+      WHEN recorded_campus_boundary_id IS DISTINCT FROM current_campus_boundary_id THEN 'CAMPUS_BOUNDARY_VERSION_STALE'
+      ELSE NULL
+    END AS issue_code
+  FROM latest l
+)
+INSERT INTO app.gis_data_quality_issues(
+  facility_id,region_id,location_history_id,region_boundary_version_id,
+  campus_boundary_version_id,issue_code,severity,details
+)
+SELECT facility_id,region_id,location_history_id,current_region_boundary_id,
+  current_campus_boundary_id,issue_code,
+  CASE WHEN issue_code IN ('BOUNDARY_UNAVAILABLE','OUTSIDE_OR_ON_CAMPUS_BOUNDARY',
+    'OUTSIDE_OR_ON_REGION_BOUNDARY','OVERLAPPING_REGION_BOUNDARY') THEN 'ERROR' ELSE 'WARNING' END,
+  jsonb_build_object('verification',verification,'qualityIssue',quality_issue,
+    'source',source,'accuracyNote',accuracy_note,'collectedAt',collected_at,
+    'recordedRegionBoundaryId',recorded_region_boundary_id,
+    'recordedCampusBoundaryId',recorded_campus_boundary_id)
+FROM classified
+WHERE issue_code IS NOT NULL
+ON CONFLICT DO NOTHING;
+
+REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON app.gis_data_quality_issues FROM app_runtime;
 GRANT SELECT ON app.gis_data_quality_issues TO app_runtime;
 
 COMMENT ON COLUMN app.work_orders.facility_point_snapshot IS
