@@ -104,8 +104,16 @@ test('GIS dashboard renders scoped vector map and regional heatmap', async ({ pa
   await expect(page.getByRole('heading', { name: 'GIS 地图与区域热力分析' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '校园空间分布' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '区域热力统计' })).toBeVisible()
-  await expect(page.getByText('当前没有可绘制的空间要素。')).toBeVisible()
-  await expect(page.getByText('本地图不调用第三方地图瓦片服务。')).toBeVisible()
+  await expect(page.locator('.map-empty')).toContainText('当前没有可绘制的空间要素。')
+  await expect(page.getByText('地图仅使用本地 GeoJSON 和 Leaflet 矢量图层', { exact: false })).toBeVisible()
+  await expect(page.locator('.leaflet-container')).toBeVisible()
+  await expect(page.getByLabel('区域边界')).toBeChecked()
+  await expect(page.getByLabel('设施点位')).toBeChecked()
+  await expect(page.getByLabel('区域热力')).toBeVisible()
+  await expect(page.getByLabel('风险设施（待接入）')).toBeDisabled()
+  await expect(page.getByLabel('预警对象（待接入）')).toBeDisabled()
+  await expect(page.locator('.echart-canvas')).toHaveCount(2)
+  await expect(page.locator('.echart-canvas canvas')).toHaveCount(2)
   await expect(page.getByText('坐标已核验', { exact: true })).toBeVisible()
   await expect(page.getByText('坐标有效率', { exact: true }).first()).toBeVisible()
 })
@@ -137,3 +145,30 @@ test('GIS map and heatmap catalog routes resolve to the admin dashboard', async 
   await page.goto('/admin/gis/heatmap')
   await expect(page.getByRole('heading', { name: '区域热力统计' })).toBeVisible()
 })
+
+test('custom GIS date range is shared by Leaflet map and ECharts heatmap queries', async ({ page }) => {
+  await mock(page, true)
+  const requests: Array<{ path: string; from: string | null; to: string | null }> = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/gis/map-data' || url.pathname === '/api/gis/heatmap') {
+      requests.push({ path: url.pathname, from: url.searchParams.get('from'), to: url.searchParams.get('to') })
+    }
+  })
+  await page.goto('/admin/gis')
+  await page.getByLabel('统计周期').selectOption('custom')
+  await page.getByLabel('开始日期').fill('2026-12-01')
+  await page.getByLabel('结束日期（不含）').fill('2026-12-14')
+  await page.getByRole('button', { name: '应用筛选' }).click()
+  const expectedFrom = new Date('2026-12-01T00:00:00+08:00').toISOString()
+  const expectedTo = new Date('2026-12-14T00:00:00+08:00').toISOString()
+  await expect.poll(() => requests
+    .filter(item => item.from === expectedFrom && item.to === expectedTo)
+    .map(item => item.path)
+    .sort()).toEqual(['/api/gis/heatmap', '/api/gis/map-data'])
+  const mapRequest = requests.filter(item => item.path === '/api/gis/map-data' && item.from === expectedFrom).at(-1)
+  const heatRequest = requests.filter(item => item.path === '/api/gis/heatmap' && item.from === expectedFrom).at(-1)
+  expect(mapRequest?.from).toBe(heatRequest?.from)
+  expect(mapRequest?.to).toBe(heatRequest?.to)
+})
+

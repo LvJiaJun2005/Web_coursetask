@@ -1,16 +1,39 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { errorMessage, gis, type GisFeature, type GisGeometry, type GisHeatmapData, type GisHeatmapRegion, type GisMapData } from '../api'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import * as L from 'leaflet'
+import * as echarts from 'echarts/core'
+import type { ECharts } from 'echarts/core'
+import { BarChart, LineChart } from 'echarts/charts'
+import { GridComponent, TooltipComponent } from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
+import 'leaflet/dist/leaflet.css'
+import {
+  errorMessage,
+  gis,
+  type GisFeature,
+  type GisGeometry,
+  type GisHeatmapData,
+  type GisHeatmapRegion,
+  type GisMapData,
+} from '../api'
 import { useAuth } from '../auth'
 
-type Coordinate = [number, number]
-type Extent = { minX: number; minY: number; maxX: number; maxY: number }
-type MapShape = { key: string; path: string; className: string; properties: Record<string, unknown> }
-type MapPoint = { key: string; x: number; y: number; className: string; properties: Record<string, unknown> }
+echarts.use([BarChart, LineChart, GridComponent, TooltipComponent, CanvasRenderer])
+
+type LayerKey = 'boundaries' | 'heatmap' | 'facilities' | 'workOrders' | 'quality'
+type MapListItem = {
+  key: string
+  kind: string
+  title: string
+  subtitle: string
+  feature: GisFeature
+}
 
 const auth = useAuth()
 const period = ref('30d')
 const metric = ref('EVENT_COUNT')
+const fromDate = ref('')
+const toDate = ref('')
 const facilityCategoryId = ref('')
 const faultCategoryId = ref('')
 const workOrderStatus = ref('')
@@ -21,138 +44,307 @@ const notice = ref('')
 const mapData = ref<GisMapData | null>(null)
 const heatmapData = ref<GisHeatmapData | null>(null)
 const selected = ref<Record<string, unknown> | null>(null)
+const mapElement = ref<HTMLDivElement | null>(null)
+const trendElement = ref<HTMLDivElement | null>(null)
+const categoryElement = ref<HTMLDivElement | null>(null)
+const layerVisibility = ref<Record<LayerKey, boolean>>({
+  boundaries: true,
+  heatmap: false,
+  facilities: true,
+  workOrders: false,
+  quality: false,
+})
+
 const canHeatmap = computed(() => ['BUSINESS_ADMIN', 'CAMPUS_USER'].includes(auth.session.roleCode ?? ''))
 const isAdmin = computed(() => auth.session.roleCode === 'BUSINESS_ADMIN')
-
-function walkCoordinates(value: unknown, output: Coordinate[]) {
-  if (!Array.isArray(value)) return
-  if (value.length >= 2 && typeof value[0] === 'number' && typeof value[1] === 'number') {
-    output.push([value[0], value[1]])
-    return
-  }
-  for (const child of value) walkCoordinates(child, output)
-}
-function geometryCoordinates(geometry: GisGeometry | null): Coordinate[] {
-  const output: Coordinate[] = []
-  if (geometry) walkCoordinates(geometry.coordinates, output)
-  return output
-}
-const allFeatures = computed(() => {
-  const collections = mapData.value
-    ? [mapData.value.boundaries, mapData.value.facilities, mapData.value.workOrders, mapData.value.dataQualityIssues]
-    : []
-  const base = collections.flatMap(collection => collection.features)
-  const heat = (heatmapData.value?.regions ?? []).map(region => ({
-    type: 'Feature' as const, id: region.regionId, geometry: region.geometry,
-    properties: region as unknown as Record<string, unknown>,
-  }))
-  return [...base, ...heat]
-})
-const extent = computed<Extent>(() => {
-  const coordinates = allFeatures.value.flatMap(feature => geometryCoordinates(feature.geometry))
-  if (!coordinates.length) return { minX: 0, minY: 0, maxX: 1, maxY: 1 }
-  const xs = coordinates.map(point => point[0]), ys = coordinates.map(point => point[1])
-  let minX = Math.min(...xs), maxX = Math.max(...xs)
-  let minY = Math.min(...ys), maxY = Math.max(...ys)
-  if (maxX - minX < 0.00001) { minX -= 0.0005; maxX += 0.0005 }
-  if (maxY - minY < 0.00001) { minY -= 0.0005; maxY += 0.0005 }
-  const padX = (maxX - minX) * 0.06, padY = (maxY - minY) * 0.06
-  return { minX: minX - padX, minY: minY - padY, maxX: maxX + padX, maxY: maxY + padY }
-})
-function project(point: Coordinate): Coordinate {
-  const e = extent.value
-  const x = 30 + (point[0] - e.minX) / (e.maxX - e.minX) * 840
-  const y = 510 - (point[1] - e.minY) / (e.maxY - e.minY) * 480
-  return [x, y]
-}
-function polygonPath(geometry: GisGeometry | null): string {
-  if (!geometry || !['Polygon', 'MultiPolygon'].includes(geometry.type)) return ''
-  const polygons = geometry.type === 'Polygon'
-    ? [geometry.coordinates as number[][][]]
-    : geometry.coordinates as number[][][][]
-  return polygons.flatMap(polygon => polygon.map(ring => {
-    const points = ring.map(position => project([position[0], position[1]]))
-    if (!points.length) return ''
-    return points.map((point, index) => (index ? 'L' : 'M') + point[0].toFixed(2) + ' ' + point[1].toFixed(2)).join(' ') + ' Z'
-  })).filter(Boolean).join(' ')
-}
-function properties(feature: GisFeature): Record<string, unknown> {
-  return feature.properties ?? {}
-}
-const mapShapes = computed<MapShape[]>(() => {
-  const shapes: MapShape[] = []
-  if (heatmapData.value) {
-    for (const region of heatmapData.value.regions) {
-      const path = polygonPath(region.geometry)
-      if (path) shapes.push({
-        key: 'heat-' + region.regionId, path, className: 'heat-' + region.heatLevel.toLowerCase(),
-        properties: region as unknown as Record<string, unknown>,
-      })
-    }
-  }
-  if (mapData.value) {
-    for (const feature of mapData.value.boundaries.features) {
-      const path = polygonPath(feature.geometry)
-      if (path) shapes.push({
-        key: 'boundary-' + String(feature.id), path, className: 'region-boundary',
-        properties: properties(feature),
-      })
-    }
-  }
-  return shapes
-})
-function pointFor(feature: GisFeature, key: string, className: string): MapPoint | null {
-  if (feature.geometry?.type !== 'Point') return null
-  const coords = feature.geometry.coordinates
-  if (!Array.isArray(coords) || typeof coords[0] !== 'number' || typeof coords[1] !== 'number') return null
-  const [x, y] = project([coords[0], coords[1]])
-  return { key, x, y, className, properties: properties(feature) }
-}
-const mapPoints = computed<MapPoint[]>(() => {
+const featureList = computed<MapListItem[]>(() => {
   if (!mapData.value) return []
-  const points: MapPoint[] = []
-  for (const feature of mapData.value.facilities.features) {
-    const point = pointFor(feature, 'facility-' + String(feature.id), 'facility-point')
-    if (point) points.push(point)
-  }
-  for (const feature of mapData.value.workOrders.features) {
-    const point = pointFor(feature, 'work-order-' + String(feature.id), 'work-order-point')
-    if (point) points.push(point)
-  }
-  for (const feature of mapData.value.dataQualityIssues.features) {
-    const point = pointFor(feature, 'quality-' + String(feature.id), 'quality-point')
-    if (point) points.push(point)
-  }
-  return points
-})
-const hasMapFeatures = computed(() => mapShapes.value.length > 0 || mapPoints.value.length > 0)
-const trendBars = computed(() => {
-  const rows = heatmapData.value?.trend ?? []
-  const max = Math.max(1, ...rows.map(row => row.eventCount ?? 0))
-  return rows.map((row, index) => ({
-    key: row.bucket,
-    label: String(row.bucket).slice(5, 10),
-    value: row.eventCount,
-    height: row.eventCount === null ? 3 : Math.max(4, row.eventCount / max * 150),
-    index,
+  const facilities = mapData.value.facilities.features.map(feature => ({
+    key: 'facility-' + String(feature.id),
+    kind: '设施',
+    title: String(feature.properties?.name ?? feature.properties?.facilityNo ?? '未命名设施'),
+    subtitle: String(feature.properties?.regionName ?? '') + ' · ' + String(feature.properties?.categoryName ?? ''),
+    feature,
   }))
+  const orders = mapData.value.workOrders.features.map(feature => ({
+    key: 'work-order-' + String(feature.id),
+    kind: '工单',
+    title: String(feature.properties?.workOrderNo ?? '未命名工单'),
+    subtitle: String(feature.properties?.status ?? '') + ' · ' + String(feature.properties?.priority ?? ''),
+    feature,
+  }))
+  return [...facilities, ...orders].slice(0, 100)
 })
-const categoryBars = computed(() => {
-  const rows = heatmapData.value?.faultCategoryDistribution ?? []
-  const max = Math.max(1, ...rows.map(row => row.eventCount))
-  return rows.map(row => ({ ...row, width: Math.max(2, row.eventCount / max * 100) }))
+const hasMapFeatures = computed(() => {
+  if (!mapData.value) return false
+  const collections = [
+    mapData.value.boundaries,
+    mapData.value.facilities,
+    mapData.value.workOrders,
+    mapData.value.dataQualityIssues,
+  ]
+  return collections.some(collection => collection.features.some(feature => feature.geometry !== null))
+    || Boolean(heatmapData.value?.regions.some(region => region.geometry))
 })
+
+let map: L.Map | null = null
+let trendChart: ECharts | null = null
+let categoryChart: ECharts | null = null
+let resizeObserver: ResizeObserver | null = null
+const layerGroups: Partial<Record<LayerKey, L.LayerGroup>> = {}
+
+const heatColors: Record<string, string> = {
+  LOW: '#dbeafe',
+  GUARDED: '#bfdbfe',
+  ELEVATED: '#93c5fd',
+  HIGH: '#60a5fa',
+  CRITICAL: '#2563eb',
+  SUPPRESSED: '#e5e7eb',
+  NO_DATA: '#e5e7eb',
+}
+const orderColors: Record<string, string> = {
+  PENDING_DISPATCH: '#f59e0b',
+  DISPATCHED: '#3b82f6',
+  IN_PROGRESS: '#0d9488',
+  PENDING_ACCEPTANCE: '#8b5cf6',
+  REWORKING: '#ea580c',
+  CLOSED: '#64748b',
+  TERMINATED: '#475569',
+}
+
 function valueText(value: unknown): string {
   if (value === null || value === undefined || value === '') return '—'
   if (typeof value === 'object') return JSON.stringify(value) ?? String(value)
   return String(value)
 }
+
+function featureProperties(feature: GeoJSON.Feature): Record<string, unknown> {
+  const properties = (feature.properties ?? {}) as Record<string, unknown>
+  return feature.id === undefined ? properties : { ...properties, featureId: feature.id }
+}
+
 function selectProperties(value: Record<string, unknown>) {
   selected.value = value
 }
+
+function onFeatureClick(feature: GeoJSON.Feature) {
+  selectProperties(featureProperties(feature))
+}
+
+function ensureMap() {
+  if (map || !mapElement.value) return
+  map = L.map(mapElement.value, {
+    zoomControl: true,
+    attributionControl: false,
+    preferCanvas: true,
+    minZoom: 2,
+    maxZoom: 19,
+  }).setView([0, 0], 2)
+  L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(map)
+  const keys: LayerKey[] = ['boundaries', 'heatmap', 'facilities', 'workOrders', 'quality']
+  for (const key of keys) layerGroups[key] = L.layerGroup()
+  applyLayerVisibility()
+}
+
+function applyLayerVisibility() {
+  if (!map) return
+  for (const key of Object.keys(layerVisibility.value) as LayerKey[]) {
+    const group = layerGroups[key]
+    if (!group) continue
+    if (layerVisibility.value[key] && !map.hasLayer(group)) group.addTo(map)
+    if (!layerVisibility.value[key] && map.hasLayer(group)) map.removeLayer(group)
+  }
+}
+
+function addGeoJson(
+  key: LayerKey,
+  data: GeoJSON.GeoJsonObject,
+  options: L.GeoJSONOptions,
+) {
+  const group = layerGroups[key]
+  if (!group) return
+  L.geoJSON(data, options).addTo(group)
+}
+
+function addFeatureCollection(
+  key: LayerKey,
+  collection: GisMapData['boundaries'],
+  color: string,
+  fillColor: string,
+) {
+  addGeoJson(key, collection as unknown as GeoJSON.GeoJsonObject, {
+    style: () => ({
+      color,
+      weight: 2,
+      fillColor,
+      fillOpacity: 0.08,
+    }),
+    pointToLayer: (_feature, latlng) => L.circleMarker(latlng, {
+      radius: 6,
+      color,
+      fillColor,
+      fillOpacity: 0.85,
+      weight: 1.5,
+    }),
+    onEachFeature: (feature, layer) => {
+      layer.on('click', () => onFeatureClick(feature))
+    },
+  })
+}
+
+function addHeatmapLayer() {
+  if (!heatmapData.value) return
+  const features: GeoJSON.Feature[] = heatmapData.value.regions
+    .filter(region => region.geometry !== null)
+    .map(region => ({
+      type: 'Feature',
+      id: region.regionId,
+      geometry: region.geometry as unknown as GeoJSON.Geometry,
+      properties: region as unknown as GeoJSON.GeoJsonProperties,
+    }))
+  const collection: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features }
+  addGeoJson('heatmap', collection, {
+    style: feature => {
+      const properties = (feature?.properties ?? {}) as Record<string, unknown>
+      const level = String(properties.heatLevel ?? 'NO_DATA').toUpperCase()
+      return {
+        color: '#475569',
+        weight: 1,
+        fillColor: heatColors[level] ?? heatColors.NO_DATA,
+        fillOpacity: 0.68,
+        dashArray: level === 'SUPPRESSED' || level === 'NO_DATA' ? '4 3' : undefined,
+      }
+    },
+    onEachFeature: (feature, layer) => {
+      layer.on('click', () => onFeatureClick(feature))
+    },
+  })
+}
+
+function addPointCollection(
+  key: LayerKey,
+  collection: GisMapData['facilities'],
+  colorFor: (properties: Record<string, unknown>) => string,
+) {
+  addGeoJson(key, collection as unknown as GeoJSON.GeoJsonObject, {
+    pointToLayer: (feature, latlng) => {
+      const properties = (feature.properties ?? {}) as Record<string, unknown>
+      const color = colorFor(properties)
+      return L.circleMarker(latlng, {
+        radius: key === 'quality' ? 8 : key === 'workOrders' ? 7 : 6,
+        color,
+        fillColor: color,
+        fillOpacity: 0.9,
+        weight: 2,
+      })
+    },
+    onEachFeature: (feature, layer) => {
+      layer.on('click', () => onFeatureClick(feature))
+    },
+  })
+}
+
+function fitVisibleBounds() {
+  if (!map) return
+  const bounds = L.latLngBounds([])
+  for (const key of Object.keys(layerVisibility.value) as LayerKey[]) {
+    if (!layerVisibility.value[key]) continue
+    layerGroups[key]?.eachLayer(layer => {
+      const spatialLayer = layer as L.Layer & {
+        getBounds?: () => L.LatLngBounds
+        getLatLng?: () => L.LatLng
+      }
+      if (spatialLayer.getBounds) {
+        const candidate = spatialLayer.getBounds()
+        if (candidate.isValid()) bounds.extend(candidate)
+      } else if (spatialLayer.getLatLng) {
+        bounds.extend(spatialLayer.getLatLng())
+      }
+    })
+  }
+  if (bounds.isValid()) {
+    const southWest = bounds.getSouthWest()
+    const northEast = bounds.getNorthEast()
+    if (southWest.equals(northEast)) map.setView(bounds.getCenter(), 17, { animate: false })
+    else map.fitBounds(bounds.pad(0.1), { maxZoom: 18, animate: false })
+  }
+}
+
+function renderMap() {
+  ensureMap()
+  if (!map || !mapData.value) return
+  for (const group of Object.values(layerGroups)) group?.clearLayers()
+
+  addFeatureCollection('boundaries', mapData.value.boundaries, '#64748b', '#cbd5e1')
+  addHeatmapLayer()
+  addPointCollection('facilities', mapData.value.facilities, properties => {
+    if (properties.status === 'RETIRED') return '#94a3b8'
+    if (properties.status === 'DISABLED') return '#f59e0b'
+    return '#2563eb'
+  })
+  addPointCollection('workOrders', mapData.value.workOrders, properties => {
+    const status = String(properties.status ?? '')
+    return orderColors[status] ?? '#f97316'
+  })
+  addPointCollection('quality', mapData.value.dataQualityIssues, () => '#dc2626')
+
+  applyLayerVisibility()
+  fitVisibleBounds()
+  map.invalidateSize()
+}
+
+function fitGeometry(geometry: GisGeometry | null) {
+  if (!map || !geometry) return
+  if (geometry.type === 'Point' && Array.isArray(geometry.coordinates)) {
+    const coordinates = geometry.coordinates as number[]
+    if (typeof coordinates[0] === 'number' && typeof coordinates[1] === 'number') {
+      map.setView([coordinates[1], coordinates[0]], 18)
+      return
+    }
+  }
+  const feature: GeoJSON.Feature = {
+    type: 'Feature',
+    geometry: geometry as unknown as GeoJSON.Geometry,
+    properties: {},
+  }
+  const bounds = L.geoJSON(feature).getBounds()
+  if (bounds.isValid()) map.fitBounds(bounds.pad(0.2), { maxZoom: 18 })
+}
+
 function selectRegion(region: GisHeatmapRegion) {
   selected.value = region as unknown as Record<string, unknown>
+  fitGeometry(region.geometry)
 }
+
+function focusFeature(item: MapListItem) {
+  selected.value = {
+    ...item.feature.properties,
+    featureId: item.feature.id,
+  }
+  fitGeometry(item.feature.geometry)
+}
+
+function selectedTimeRange(): { from: string; to: string } {
+  if (period.value === 'custom') {
+    if (!fromDate.value || !toDate.value) {
+      throw new Error('自定义统计周期必须填写开始日期和结束日期（结束日期不含）。')
+    }
+    const from = new Date(fromDate.value + 'T00:00:00+08:00')
+    const to = new Date(toDate.value + 'T00:00:00+08:00')
+    if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || from >= to) {
+      throw new Error('自定义统计周期无效，请检查日期范围。')
+    }
+    if (to.getTime() - from.getTime() > 366 * 24 * 60 * 60 * 1000) {
+      throw new Error('自定义统计周期不能超过 366 天。')
+    }
+    return { from: from.toISOString(), to: to.toISOString() }
+  }
+  const days = period.value === '7d' ? 7 : period.value === '90d' ? 90 : 30
+  const to = new Date()
+  const from = new Date(to.getTime() - days * 24 * 60 * 60 * 1000)
+  return { from: from.toISOString(), to: to.toISOString() }
+}
+
 async function load() {
   if (busy.value) return
   busy.value = true
@@ -160,18 +352,24 @@ async function load() {
   notice.value = ''
   selected.value = null
   try {
+    const range = selectedTimeRange()
     const mapParams = new URLSearchParams()
     if (facilityCategoryId.value.trim()) mapParams.set('facilityCategoryId', facilityCategoryId.value.trim())
     if (faultCategoryId.value.trim()) mapParams.set('faultCategoryId', faultCategoryId.value.trim())
     if (workOrderStatus.value) mapParams.set('workOrderStatus', workOrderStatus.value)
     if (isAdmin.value && facilityStatus.value) mapParams.set('facilityStatus', facilityStatus.value)
+    mapParams.set('from', range.from)
+    mapParams.set('to', range.to)
     const mapResult = await gis.map(mapParams)
     mapData.value = mapResult.data
+
     if (canHeatmap.value) {
-      const heatParams = new URLSearchParams({ period: period.value, metric: metric.value })
+      const heatParams = new URLSearchParams({ period: period.value === 'custom' ? '30d' : period.value, metric: metric.value })
       if (facilityCategoryId.value.trim()) heatParams.set('facilityCategoryId', facilityCategoryId.value.trim())
       if (faultCategoryId.value.trim()) heatParams.set('faultCategoryId', faultCategoryId.value.trim())
       if (workOrderStatus.value) heatParams.set('workOrderStatus', workOrderStatus.value)
+      heatParams.set('from', range.from)
+      heatParams.set('to', range.to)
       try {
         heatmapData.value = (await gis.heatmap(heatParams)).data
       } catch (cause) {
@@ -180,6 +378,7 @@ async function load() {
       }
     } else {
       heatmapData.value = null
+      layerVisibility.value.heatmap = false
     }
   } catch (cause) {
     error.value = errorMessage(cause)
@@ -187,9 +386,98 @@ async function load() {
     heatmapData.value = null
   } finally {
     busy.value = false
+    await nextTick()
+    renderMap()
+    renderCharts()
   }
 }
-onMounted(() => { void load() })
+
+function renderCharts() {
+  if (!canHeatmap.value || !heatmapData.value) {
+    trendChart?.clear()
+    categoryChart?.clear()
+    return
+  }
+  if (trendElement.value && !trendChart) trendChart = echarts.init(trendElement.value)
+  if (categoryElement.value && !categoryChart) categoryChart = echarts.init(categoryElement.value)
+
+  const trend = heatmapData.value.trend
+  trendChart?.setOption({
+    animationDuration: 250,
+    tooltip: { trigger: 'axis' },
+    grid: { left: 42, right: 18, top: 22, bottom: 48, containLabel: true },
+    xAxis: {
+      type: 'category',
+      data: trend.map(row => String(row.bucket).slice(5, 10)),
+      axisLabel: { color: '#64748b', rotate: 25 },
+      boundaryGap: false,
+    },
+    yAxis: { type: 'value', min: 0, minInterval: 1, axisLabel: { color: '#64748b' } },
+    series: [{
+      name: '故障事件',
+      type: 'line',
+      smooth: true,
+      connectNulls: false,
+      showSymbol: true,
+      symbolSize: 7,
+      data: trend.map(row => row.eventCount),
+      lineStyle: { width: 3, color: '#2563eb' },
+      itemStyle: { color: '#2563eb' },
+      areaStyle: { opacity: 0.1, color: '#60a5fa' },
+    }],
+  }, true)
+
+  const categories = heatmapData.value.faultCategoryDistribution
+  if (resizeObserver && trendElement.value) resizeObserver.observe(trendElement.value)
+  if (resizeObserver && categoryElement.value) resizeObserver.observe(categoryElement.value)
+
+  categoryChart?.setOption({
+    animationDuration: 250,
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+    grid: { left: 12, right: 36, top: 12, bottom: 20, containLabel: true },
+    xAxis: { type: 'value', min: 0, minInterval: 1, axisLabel: { color: '#64748b' } },
+    yAxis: {
+      type: 'category',
+      inverse: true,
+      data: categories.map(row => row.categoryName),
+      axisLabel: { color: '#475569', width: 110, overflow: 'truncate' },
+    },
+    series: [{
+      name: '故障事件',
+      type: 'bar',
+      data: categories.map(row => row.eventCount),
+      barMaxWidth: 22,
+      itemStyle: { color: '#3b82f6', borderRadius: [0, 5, 5, 0] },
+      label: { show: true, position: 'right', color: '#334155' },
+    }],
+  }, true)
+}
+
+watch(layerVisibility, () => applyLayerVisibility(), { deep: true })
+
+onMounted(async () => {
+  await nextTick()
+  ensureMap()
+  resizeObserver = new ResizeObserver(() => {
+    map?.invalidateSize()
+    trendChart?.resize()
+    categoryChart?.resize()
+  })
+  if (mapElement.value) resizeObserver.observe(mapElement.value)
+  if (trendElement.value) resizeObserver.observe(trendElement.value)
+  if (categoryElement.value) resizeObserver.observe(categoryElement.value)
+  void load()
+})
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  trendChart?.dispose()
+  categoryChart?.dispose()
+  map?.remove()
+  trendChart = null
+  categoryChart = null
+  map = null
+})
 </script>
 
 <template>
@@ -198,7 +486,7 @@ onMounted(() => { void load() })
       <div>
         <span class="eyebrow">D6 · GIS 空间分析</span>
         <h1>GIS 地图与区域热力分析</h1>
-        <p class="muted">服务端按角色、区域授权和对象权限裁剪空间数据；只展示已发布的区域边界和真实设施坐标。</p>
+        <p class="muted">服务端按角色、区域授权和对象权限裁剪空间数据；地图采用 Leaflet 本地矢量图层，不依赖第三方在线地图瓦片。</p>
       </div>
       <button :disabled="busy" @click="load">{{ busy ? '正在加载…' : '刷新空间数据' }}</button>
     </section>
@@ -212,7 +500,14 @@ onMounted(() => { void load() })
           <option value="7d">近 7 天</option>
           <option value="30d">近 30 天</option>
           <option value="90d">近 90 天</option>
+          <option value="custom">自定义</option>
         </select>
+      </label>
+      <label v-if="canHeatmap && period === 'custom'">开始日期
+        <input v-model="fromDate" type="date">
+      </label>
+      <label v-if="canHeatmap && period === 'custom'">结束日期（不含）
+        <input v-model="toDate" type="date">
       </label>
       <label v-if="canHeatmap">热力指标
         <select v-model="metric">
@@ -256,44 +551,58 @@ onMounted(() => { void load() })
       <article><span>可见设施</span><strong>{{ mapData.summary.facilityCount }}</strong></article>
       <article v-if="isAdmin"><span>坐标已核验</span><strong>{{ mapData.summary.verifiedFacilityCount ?? 0 }}</strong></article>
       <article><span>可见工单</span><strong>{{ mapData.summary.workOrderCount }}</strong></article>
-      <article v-if="isAdmin"><span>待处理坐标问题</span><strong>{{ mapData.summary.openDataQualityIssueCount }}</strong></article>
+      <article v-if="isAdmin"><span>待处理坐标问题</span><strong>{{ mapData.summary.openDataQualityIssueCount ?? 0 }}</strong></article>
     </section>
 
     <section class="gis-layout">
       <section class="panel gis-map-panel">
-        <div class="section-head"><div><h2>校园空间分布</h2><p class="muted">区域边界 / 热力 / 设施 / 工单 / 坐标质量</p></div></div>
-        <div class="gis-map" role="img" aria-label="校园 GIS 矢量地图">
-          <svg v-if="hasMapFeatures" viewBox="0 0 900 540" preserveAspectRatio="xMidYMid meet">
-            <path v-for="shape in mapShapes" :key="shape.key" :d="shape.path" :class="shape.className"
-              fill-rule="evenodd" tabindex="0" @click="selectProperties(shape.properties)"
-              @keydown.enter="selectProperties(shape.properties)" />
-            <circle v-for="point in mapPoints" :key="point.key" :cx="point.x" :cy="point.y"
-              :r="point.className === 'quality-point' ? 9 : point.className === 'work-order-point' ? 7 : 6"
-              :class="point.className" tabindex="0" @click="selectProperties(point.properties)"
-              @keydown.enter="selectProperties(point.properties)" />
-          </svg>
-          <div v-else class="map-empty">当前没有可绘制的空间要素。</div>
+        <div class="section-head">
+          <div><h2>校园空间分布</h2><p class="muted">Leaflet · GeoJSON · WGS84</p></div>
+          <button type="button" class="secondary-button" @click="fitVisibleBounds">定位当前图层</button>
+        </div>
+        <div class="map-layer-controls" aria-label="地图图层控制">
+          <label><input v-model="layerVisibility.boundaries" type="checkbox"> 区域边界</label>
+          <label v-if="canHeatmap"><input v-model="layerVisibility.heatmap" type="checkbox"> 区域热力</label>
+          <label><input v-model="layerVisibility.facilities" type="checkbox"> 设施点位</label>
+          <label v-if="mapData?.workOrders.features.length"><input v-model="layerVisibility.workOrders" type="checkbox"> 未结单工单</label>
+          <label v-if="isAdmin && mapData?.dataQualityIssues.features.length"><input v-model="layerVisibility.quality" type="checkbox"> 坐标质量问题</label>
+          <label class="layer-pending" title="等待 D7 风险预测数据接入"><input type="checkbox" disabled> 风险设施（待接入）</label>
+          <label class="layer-pending" title="等待 D7 预警数据接入"><input type="checkbox" disabled> 预警对象（待接入）</label>
+        </div>
+        <div class="map-container">
+          <div ref="mapElement" class="gis-map" role="region" aria-label="Leaflet 校园 GIS 地图"></div>
+          <div v-if="!hasMapFeatures" class="map-empty" role="status">当前没有可绘制的空间要素。导入并发布经核验的校园边界或设施坐标后，地图将自动显示。</div>
         </div>
         <div class="map-legend">
           <span><i class="legend-facility"></i>设施</span>
           <span><i class="legend-work-order"></i>工单</span>
           <span v-if="isAdmin"><i class="legend-quality"></i>坐标质量问题</span>
           <span><i class="legend-boundary"></i>区域边界</span>
+          <span><i class="legend-heat"></i>区域热力</span>
         </div>
-        <p class="muted gis-map-note">本地图不调用第三方地图瓦片服务。未配置边界或坐标未核验时，不会使用虚构位置填充地图。</p>
+        <p class="muted gis-map-note">地图仅使用本地 GeoJSON 和 Leaflet 矢量图层，不请求第三方在线地图瓦片；示意边界必须明确标注为课程演示数据。</p>
       </section>
       <aside class="panel gis-selection">
         <h2>空间要素详情</h2>
-        <p v-if="!selected" class="muted">点击地图中的区域、设施或工单查看详情。</p>
+        <p v-if="!selected" class="muted">点击地图要素或下方列表查看详情。</p>
         <dl v-else>
           <template v-for="(value, key) in selected" :key="key">
             <dt>{{ key }}</dt><dd>{{ valueText(value) }}</dd>
           </template>
         </dl>
+        <div class="feature-list">
+          <h3>地图与列表联动</h3>
+          <p v-if="!featureList.length" class="muted">当前授权范围内暂无设施或工单列表。</p>
+          <button v-for="item in featureList" :key="item.key" class="feature-list-item" @click="focusFeature(item)">
+            <span class="feature-kind">{{ item.kind }}</span>
+            <strong>{{ item.title }}</strong>
+            <small>{{ item.subtitle }}</small>
+          </button>
+        </div>
         <div v-if="isAdmin && mapData?.dataQualityIssues.features.length" class="quality-list">
           <h3>坐标质量问题</h3>
           <button v-for="(issue, index) in mapData.dataQualityIssues.features.slice(0, 8)" :key="issue.id ?? index"
-            class="quality-item" @click="selectProperties(issue.properties)">
+            class="quality-item" @click="selectProperties({ ...issue.properties, featureId: issue.id })">
             {{ issue.properties.facilityName }} · {{ issue.properties.issueCode }}
           </button>
         </div>
@@ -310,24 +619,11 @@ onMounted(() => { void load() })
           <div><span>统计口径</span><strong>{{ heatmapData.summary.unit }}</strong></div>
         </div>
         <div class="gis-charts">
-          <div><h3>故障事件趋势</h3>
-            <div class="trend-chart">
-              <div v-for="bar in trendBars" :key="bar.key" class="trend-column" :title="bar.label + '：' + valueText(bar.value)">
-                <span class="trend-value">{{ bar.value ?? '抑制' }}</span>
-                <div class="trend-bar" :style="{ height: bar.height + 'px' }"></div>
-                <small>{{ bar.label }}</small>
-              </div>
-            </div>
+          <div><h3>故障事件趋势</h3><div ref="trendElement" class="echart-canvas" role="img" aria-label="故障事件趋势图"></div>
+            <p v-if="!heatmapData.trend.length" class="muted chart-empty">当前周期暂无趋势数据。</p>
           </div>
-          <div><h3>故障分类分布</h3>
-            <div class="category-chart">
-              <div v-for="bar in categoryBars" :key="bar.categoryName" class="category-row">
-                <span>{{ bar.categoryName }}</span>
-                <div class="category-track"><i :style="{ width: bar.width + '%' }"></i></div>
-                <strong>{{ bar.eventCount }}</strong>
-              </div>
-              <p v-if="!categoryBars.length" class="muted">当前周期暂无满足展示条件的分类数据。</p>
-            </div>
+          <div><h3>故障分类分布</h3><div ref="categoryElement" class="echart-canvas" role="img" aria-label="故障分类分布图"></div>
+            <p v-if="!heatmapData.faultCategoryDistribution.length" class="muted chart-empty">当前周期暂无满足展示条件的分类数据。</p>
           </div>
         </div>
         <h3>区域排行</h3>
@@ -335,8 +631,7 @@ onMounted(() => { void load() })
           <thead><tr><th>区域</th><th>故障事件</th><th>每百台故障率</th><th>未完成工单</th><th v-if="isAdmin">坐标有效率</th><th>热力等级</th></tr></thead>
           <tbody>
             <tr v-for="region in heatmapData.regions" :key="region.regionId" tabindex="0"
-              @click="selectRegion(region)"
-              @keydown.enter="selectRegion(region)">
+              @click="selectRegion(region)" @keydown.enter="selectRegion(region)">
               <td>{{ region.regionName }}</td>
               <td>{{ region.eventCount ?? '样本量较少' }}</td>
               <td>{{ region.eventRatePer100Facilities === null ? '—' : region.eventRatePer100Facilities.toFixed(2) }}</td>
@@ -362,45 +657,37 @@ onMounted(() => { void load() })
 .gis-summary article,.heat-summary>div{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:13px;display:grid;gap:6px}
 .gis-summary span,.heat-summary span{font-size:12px;color:#64748b}
 .gis-summary strong,.heat-summary strong{font-size:22px;color:#0f172a}
-.gis-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+.gis-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
 .gis-map-panel{min-width:0}
-.gis-map{height:540px;border-radius:10px;border:1px solid #cbd5e1;background-color:#f8fafc;background-image:linear-gradient(#e2e8f0 1px,transparent 1px),linear-gradient(90deg,#e2e8f0 1px,transparent 1px);background-size:32px 32px;overflow:hidden}
-.gis-map svg{width:100%;height:100%;display:block}
-.map-empty{height:100%;display:grid;place-items:center;color:#64748b;text-align:center;padding:20px}
-.region-boundary{fill:#cbd5e1;fill-opacity:.12;stroke:#64748b;stroke-width:2;cursor:pointer}
-.heat-low{fill:#dbeafe;fill-opacity:.8;stroke:#64748b;stroke-width:1}
-.heat-guarded{fill:#bfdbfe;fill-opacity:.8;stroke:#64748b;stroke-width:1}
-.heat-elevated{fill:#93c5fd;fill-opacity:.8;stroke:#475569;stroke-width:1}
-.heat-high{fill:#60a5fa;fill-opacity:.8;stroke:#334155;stroke-width:1}
-.heat-critical{fill:#2563eb;fill-opacity:.8;stroke:#1e3a8a;stroke-width:1}
-.heat-suppressed,.heat-no_data{fill:#e5e7eb;fill-opacity:.8;stroke:#64748b;stroke-width:1;stroke-dasharray:4 3}
-.facility-point{fill:#60a5fa;stroke:#1d4ed8;stroke-width:2;cursor:pointer}
-.work-order-point{fill:#fb923c;stroke:#9a3412;stroke-width:2;cursor:pointer}
-.quality-point{fill:#ef4444;stroke:#991b1b;stroke-width:2;cursor:pointer}
+.map-layer-controls{display:flex;flex-wrap:wrap;gap:8px 16px;padding:10px 0;color:#475569;font-size:12px}
+.map-layer-controls label{display:flex;align-items:center;gap:5px;cursor:pointer}
+.map-layer-controls input{accent-color:#2563eb}
+.map-layer-controls .layer-pending{color:#94a3b8;cursor:not-allowed}
+.map-container{position:relative}
+.gis-map{height:540px;border-radius:10px;border:1px solid #cbd5e1;background-color:#f8fafc;background-image:linear-gradient(#e2e8f0 1px,transparent 1px),linear-gradient(90deg,#e2e8f0 1px,transparent 1px);background-size:32px 32px;overflow:hidden;z-index:0}
+.gis-map .leaflet-container{width:100%;height:100%;background:transparent}
+.map-empty{position:absolute;inset:0;z-index:500;display:grid;place-items:center;text-align:center;color:#64748b;pointer-events:none;padding:24px;background:rgba(248,250,252,.38)}
 .map-legend{display:flex;gap:15px;flex-wrap:wrap;margin-top:12px;color:#475569;font-size:12px}
 .map-legend span{display:flex;align-items:center;gap:6px}
 .map-legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
-.legend-facility{background:#60a5fa}.legend-work-order{background:#fb923c}.legend-quality{background:#ef4444}
-.legend-boundary{background:#cbd5e1;border:1px solid #64748b}
+.legend-facility{background:#2563eb}.legend-work-order{background:#f59e0b}.legend-quality{background:#dc2626}
+.legend-boundary{background:#cbd5e1;border:1px solid #64748b}.legend-heat{background:#60a5fa}
 .gis-map-note{font-size:12px;margin-top:10px}
-.gis-selection{min-height:180px;overflow-wrap:anywhere}
+.gis-selection{min-height:180px;overflow-wrap:anywhere;max-height:680px;overflow-y:auto}
 .gis-selection dl{display:grid;grid-template-columns:105px minmax(0,1fr);gap:8px;font-size:13px}
 .gis-selection dt{color:#64748b}.gis-selection dd{margin:0;color:#0f172a}
-.quality-list{border-top:1px solid #e2e8f0;margin-top:16px;padding-top:12px;display:grid;gap:7px}
+.feature-list,.quality-list{border-top:1px solid #e2e8f0;margin-top:16px;padding-top:12px;display:grid;gap:7px}
+.feature-list h3,.quality-list h3{font-size:14px}
+.feature-list-item{display:grid;grid-template-columns:38px minmax(0,1fr);gap:2px 8px;text-align:left;background:#fff;border:1px solid #e2e8f0;border-radius:7px;padding:8px}
+.feature-list-item strong{font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.feature-list-item small{grid-column:2;color:#64748b;font-size:11px}
+.feature-kind{grid-row:span 2;color:#2563eb;font-size:11px}
 .quality-item{text-align:left;background:#fff;border:1px solid #fecaca;color:#991b1b;padding:8px;border-radius:7px}
 .gis-charts{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:12px 0 20px}
 .gis-charts h3{font-size:14px}
-.trend-chart{height:230px;display:flex;align-items:end;gap:5px;overflow-x:auto;border-bottom:1px solid #cbd5e1;padding:12px 5px 0}
-.trend-column{height:100%;min-width:28px;display:flex;flex-direction:column;align-items:center;justify-content:end;gap:4px}
-.trend-value{font-size:10px;color:#64748b;white-space:nowrap}
-.trend-bar{width:16px;max-height:150px;background:#60a5fa;border-radius:4px 4px 0 0}
-.trend-column small{font-size:10px;color:#64748b}
-.category-chart{display:grid;gap:12px;padding:12px 0}
-.category-row{display:grid;grid-template-columns:95px minmax(0,1fr) 30px;align-items:center;gap:8px;font-size:12px}
-.category-row>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.category-track{height:10px;border-radius:6px;background:#e2e8f0;overflow:hidden}
-.category-track i{height:100%;display:block;background:#60a5fa;border-radius:6px}
-.category-row strong{text-align:right}
-@media(max-width:900px){.gis-layout{grid-template-columns:1fr}.gis-selection{min-height:0}.gis-charts{grid-template-columns:1fr}}
+.echart-canvas{width:100%;height:260px;min-width:0}
+.chart-empty{margin-top:-10px;font-size:12px}
+.secondary-button{background:#fff;border:1px solid #cbd5e1;border-radius:7px;padding:7px 10px;color:#334155}
+@media(max-width:900px){.gis-layout{grid-template-columns:1fr}.gis-selection{min-height:0;max-height:none}.gis-charts{grid-template-columns:1fr}}
 @media(max-width:600px){.gis-intro{align-items:flex-start;flex-direction:column}.gis-map{height:420px}}
 </style>
