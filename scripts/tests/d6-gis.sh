@@ -233,6 +233,7 @@ check --argjson r "$region_a1" 'all(.data.workOrders.features[];.properties.regi
 request scoped GET "/api/gis/map?regionId=$region_b1" 404
 request scoped GET "/api/gis/regions/$region_b1/statistics?period=30d" 404
 request scoped GET /api/gis/data-quality 200
+check --argjson r "$region_a1" 'all(.data[];.regionId==$r)'
 partial_scope_body=$(jq -nc --arg p "$fixture_password" --argjson r "$region_a1" \
   '{username:"d6-facility-only-admin",displayName:"D6 Facility-only GIS Administrator",password:$p,roleCode:"BUSINESS_ADMIN",
     regionIds:[$r],permissionCodes:["REGION_READ","FACILITY_READ","GIS_READ"],
@@ -242,8 +243,6 @@ login partial d6-facility-only-admin "$fixture_password"
 request partial GET "/api/gis/map?regionId=$region_a1" 200
 check --argjson r "$region_a1" 'any(.data.facilities.features[];.properties.regionId==$r)'
 check '(.data.boundaries.features|length)>0 and (.data.workOrders.features|length)==0'
-
-check --argjson r "$region_a1" 'all(.data[];.regionId==$r)'
 
 request root GET '/api/gis/map?minLongitude=200&minLatitude=30&maxLongitude=201&maxLatitude=31' 400
 request root GET '/api/gis/heatmap?from=2024-01-01T00:00:00Z&to=2026-12-14T00:00:00Z' 400
