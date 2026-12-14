@@ -237,3 +237,12 @@ CI 增加了并发组 `CI-PR-14`，同一 PR 有新提交时会取消旧运行�
 - 失败发生在 V7→V17 存量升级链的 `scripts/tests/d4-v13-upgrade.sh` 快照函数：`fault_category_qualification_requirements` 使用复合主键 `(set_id, qualification_id)`，没有 `id` 列，脚本却使用 `ORDER BY id`。相同快照在迁移前后执行，因此日志出现两次 `column "id" does not exist`。
 - 此前 `snapshot()` 在命令替换中执行，Bash 未继承 `errexit`，导致查询错误未终止快照，形成不可靠的升级验证。已启用 `shopt -s inherit_errexit`，使快照查询失败立即终止测试；并将排序键改为复合主键 `set_id, qualification_id`。
 - V17→V19 存量升级步骤因前置链失败而被跳过；新提交必须重新跑完整 CI，不能将 Run #503 记为 3/3 通过。
+
+
+## 12. Run #504：Flyway 宿主机连接诊断与预检（2026-12-14）
+
+- Run #504 的 Backend、Frontend 通过；Database Integration 在初始 Flyway 迁移阶段失败，错误为 SQL State `08001`、`EOFException`，连接 URL 为 `jdbc:postgresql://localhost:55432/campus_ops_db`。
+- PostgreSQL 容器启动成功，容器内部 `pg_isready` 返回 accepting connections；但原 CI 只验证了容器内部健康，没有验证宿主机通过 Compose 发布端口的 TCP 和认证 SQL 连接。
+- CI 新增宿主机侧预检：通过 `127.0.0.1:$POSTGRES_PORT` 执行 `pg_isready` 和带密码的 `SELECT 1`；失败时输出 Compose 端口映射、容器状态和最近 100 行数据库日志。
+- 新增 `MIGRATION_DB_HOST=127.0.0.1`，`scripts/db/migrate.sh` 和 V17→V19 存量升级脚本的 Flyway JDBC URL 优先使用该变量。应用数据源仍使用 `DB_HOST=localhost`，不改变应用运行配置；psql 仍按原配置执行。
+- 这是一项连接路径诊断与确定性改进，不把 Run #504 的 EOF 直接断言为 IPv6 根因。修复后的 Backend、Frontend、Database Integration 仍需完整重跑；人工验收继续单独待办。

@@ -104,6 +104,7 @@ jobs:
           DB_USERNAME=app_runtime
           DB_PASSWORD=${DB_PASSWORD}
           DB_HOST=localhost
+          MIGRATION_DB_HOST=127.0.0.1
           DB_PORT=${POSTGRES_PORT}
           DB_NAME=campus_ops_db
           SESSION_IDLE_TIMEOUT=30m
@@ -127,6 +128,26 @@ jobs:
             sleep 2
           done
           docker compose logs db
+          exit 1
+      - name: Verify host-side PostGIS connectivity
+        shell: bash
+        run: |
+          set -a
+          source .env
+          set +a
+          echo "Published PostGIS endpoint: $(docker compose port db 5432)"
+          export PGPASSWORD="$POSTGRES_PASSWORD"
+          for attempt in {1..30}; do
+            if pg_isready -h 127.0.0.1 -p "$POSTGRES_PORT" -U postgres -d "$DB_NAME" >/dev/null \
+              && psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$POSTGRES_PORT" \
+                -U postgres -d "$DB_NAME" -c 'SELECT 1' | grep -qx '1'; then
+              echo "Host-side PostGIS TCP and authenticated SQL connectivity verified."
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose ps
+          docker compose logs --tail=100 db
           exit 1
       - name: Apply Flyway migrations
         run: bash scripts/db/migrate.sh

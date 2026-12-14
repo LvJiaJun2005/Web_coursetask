@@ -9,7 +9,7 @@ set +a
 [[ "$DB_HOST" == localhost && "$DB_NAME" == campus_ops_db ]]
 db=d15_upgrade_ci
 export PGPASSWORD="$DB_PASSWORD"
-export MIGRATION_DB_URL="jdbc:postgresql://localhost:$DB_PORT/$db?currentSchema=app"
+export MIGRATION_DB_URL="jdbc:postgresql://${MIGRATION_DB_HOST:-${DB_HOST:-localhost}}:$DB_PORT/$db?currentSchema=app"
 query() { psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -p "$DB_PORT" -U app_runtime -d "$db" "$@"; }
 
 [[ "$(query -c "SELECT max(version) FROM app.flyway_schema_history WHERE success")" == "17" ]]
