@@ -141,6 +141,7 @@ snapshot_after=$(sql "SELECT coordinate_verification_snapshot||'|'||
 request root GET /api/gis/map 200
 check --argjson f "$facility_id" \
   'any(.data.facilities.features[];.id==$f and .properties.verification=="UNVERIFIED" and .geometry.coordinates[0]==121.5 and .geometry.coordinates[1]==31.5)'
+check '(.data.summary|has("verifiedFacilityCount")) and (.data.summary|has("unverifiedFacilityCount")) and (.data.summary|has("openDataQualityIssueCount"))'
 check --argjson o "$work_order_id" \
   'any(.data.workOrders.features[];.id==$o and .properties.verification=="VERIFIED" and .geometry.coordinates[0]==120.6 and .geometry.coordinates[1]==30.6)'
 check --argjson f "$facility_id" \
@@ -150,7 +151,7 @@ request campus GET /api/gis/map 200
 check --argjson f "$facility_id" \
   'any(.data.facilities.features[];.id==$f and (.properties|has("verification")|not) and .geometry==null)'
 check '(.data.summary|has("unverifiedFacilityCount")|not) and (.data.summary|has("openDataQualityIssueCount")|not)'
-check '.data.summary.verifiedFacilityCount==([.data.facilities.features[]|select(.geometry!=null)]|length)'
+check '(.data.summary|has("verifiedFacilityCount")|not) and (.data.summary|has("unverifiedFacilityCount")|not) and (.data.summary|has("openDataQualityIssueCount")|not)'
 check --argjson p "$private_facility_id" 'all(.data.facilities.features[];.id!=$p)'
 check '(.data.workOrders.features|length)==0 and (.data.dataQualityIssues.features|length)==0'
 check 'all(.data.facilities.features[]; (has("internalNote")|not) and (has("qualityIssue")|not) and (has("longitude")|not) and (has("latitude")|not))'
@@ -168,11 +169,14 @@ login technician d4-qualification-tech "$technician_password"
 request technician POST "/api/work-orders/$work_order_id/assignments/$tech_assignment_id/response" 200 '{"decision":"ACCEPT","reason":null}' "" d6-gis-tech-accept-001
 request technician GET /api/gis/map 200
 check --argjson o "$work_order_id" 'any(.data.workOrders.features[];.id==$o and .properties.status=="DISPATCHED")'
+check 'all(.data.facilities.features[]; (.properties|has("verification")|not))'
+check '(.data.summary|has("verifiedFacilityCount")|not) and (.data.summary|has("unverifiedFacilityCount")|not) and (.data.summary|has("openDataQualityIssueCount")|not)'
 request technician GET '/api/gis/map?workOrderStatus=CLOSED' 200
 check 'all(.data.workOrders.features[];.properties.status!="CLOSED")'
 request root GET /api/gis/map 200
 
 request campus GET '/api/gis/heatmap?period=30d&metric=EVENT_COUNT' 200
+check '(.data.summary|has("coordinateCoveragePercent")|not) and all(.data.regions[]; (has("coordinateCoveragePercent")|not) and (has("coordinateVerifiedCount")|not) and (has("coordinateFacilityCount")|not))'
 check --argjson r "$empty_region" \
   'any(.data.regions[];.regionId==$r and .suppressed==true and .eventCount==null and .value==null)'
 check '.data.summary.totalMetricValue==null and .data.summary.suppressedRegionCount>=1'
@@ -191,6 +195,8 @@ check '.data.summary.totalEventCount==null or ([.data.faultCategoryDistribution[
 check '.data.summary.totalEventCount==null or ([.data.trend[]|select(.eventCount!=null)|.eventCount]|add//0)==.data.summary.totalEventCount'
 
 request root GET '/api/gis/heatmap?period=30d&metric=EVENT_COUNT' 200
+check '.data.summary|has("coordinateCoveragePercent")'
+check 'all(.data.regions[]; has("coordinateCoveragePercent") and has("coordinateVerifiedCount") and has("coordinateFacilityCount"))'
 check --argjson r "$region_a1" 'any(.data.regions[];.regionId==$r and .eventCount>=1)'
 request root GET '/api/gis/heatmap?period=30d&metric=EVENT_RATE_PER_100' 200
 check --argjson r "$region_a1" 'any(.data.regions[];.regionId==$r and .eventRatePer100Facilities>0)'

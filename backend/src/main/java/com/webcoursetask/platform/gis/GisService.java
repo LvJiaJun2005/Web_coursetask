@@ -67,10 +67,9 @@ public class GisService {
         Map<String,Object> summary = new LinkedHashMap<>();
         summary.put("boundaryCount", boundaries.size());
         summary.put("facilityCount", facilities.size());
-        long verifiedFacilityCount = facilities.stream().filter(x -> scope.publicUser()
-            ? x.get("geometry") != null : "VERIFIED".equals(x.get("verification"))).count();
-        summary.put("verifiedFacilityCount", verifiedFacilityCount);
         if (scope.administrator()) {
+            summary.put("verifiedFacilityCount",
+                facilities.stream().filter(x -> "VERIFIED".equals(x.get("verification"))).count());
             summary.put("unverifiedFacilityCount",
                 facilities.stream().filter(x -> "UNVERIFIED".equals(x.get("verification"))).count());
             summary.put("openDataQualityIssueCount", quality.size());
@@ -105,8 +104,9 @@ public class GisService {
         Map<Long,Long> denominators = queryFacilityDenominators(scope.facilityRegions(), window.to(),
             filter.facilityCategoryId(), scope.publicUser());
         Map<Long,Long> openCounts = queryOpenCounts(scope.orderRegions(), filter, scope.publicUser());
-        Map<Long,CountPair> coverage = queryCoordinateCoverage(scope.facilityRegions(),
-            filter.facilityCategoryId(), scope.publicUser());
+        Map<Long,CountPair> coverage = scope.administrator()
+            ? queryCoordinateCoverage(scope.facilityRegions(), filter.facilityCategoryId(), false)
+            : Map.of();
         List<Map<String,Object>> distribution = queryFaultDistribution(scope.orderRegions(), filter, window, scope.publicUser());
         List<Map<String,Object>> trend = queryTrend(scope.orderRegions(), filter, window, scope.publicUser());
 
@@ -154,9 +154,11 @@ public class GisService {
             item.put("eventRatePer100Facilities", suppressEvents || !canReadOrders || !canReadFacilities || denominator==0
                 ? null : round(rate));
             item.put("openWorkOrderCount", suppressOpenWorkOrders || !canReadOrders ? null : open);
-            item.put("coordinateCoveragePercent", canReadFacilities ? round(coverageRate) : null);
-            item.put("coordinateVerifiedCount", canReadFacilities ? pair.verified() : null);
-            item.put("coordinateFacilityCount", canReadFacilities ? pair.total() : null);
+            if (scope.administrator()) {
+                item.put("coordinateCoveragePercent", canReadFacilities ? round(coverageRate) : null);
+                item.put("coordinateVerifiedCount", canReadFacilities ? pair.verified() : null);
+                item.put("coordinateFacilityCount", canReadFacilities ? pair.total() : null);
+            }
             item.put("suppressed", suppressed);
             item.put("eventCountSuppressed", suppressEvents);
             item.put("affectedFacilityCountSuppressed", suppressAffectedFacilities);
@@ -199,7 +201,9 @@ public class GisService {
         summary.put("suppressedRegionCount", suppressedRegions);
         summary.put("suppressedEventRegionCount", suppressedEventRegions);
         summary.put("suppressedOpenWorkOrderRegionCount", suppressedOpenWorkOrderRegions);
-        summary.put("coordinateCoveragePercent", aggregateCoverage(coverage));
+        if (scope.administrator()) {
+            summary.put("coordinateCoveragePercent", aggregateCoverage(coverage));
+        }
         summary.put("metric", metric);
         summary.put("unit", metricUnit(metric));
 
@@ -383,9 +387,10 @@ public class GisService {
         String geometry = hideUnverifiedCoordinates
             ? "CASE WHEN " + verified + " THEN l.point END"
             : "l.point";
-        String verificationProjection = scope.publicUser() ? "" :
-            "CASE WHEN l.point IS NULL THEN 'MISSING' WHEN " + verified +
-                " THEN 'VERIFIED' ELSE 'UNVERIFIED' END AS verification,";
+        String verificationProjection = scope.administrator()
+            ? "CASE WHEN l.point IS NULL THEN 'MISSING' WHEN " + verified +
+                " THEN 'VERIFIED' ELSE 'UNVERIFIED' END AS verification,"
+            : "";
         String sql = "SELECT f.id,f.facility_no AS \"facilityNo\",f.name,fc.name AS \"categoryName\"," +
             "r.id AS \"regionId\",r.region_name AS \"regionName\",f.location_text AS \"locationText\"," +
             "f.status," + verificationProjection +

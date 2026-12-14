@@ -254,7 +254,7 @@ onMounted(() => { void load() })
     <section v-if="mapData" class="gis-summary">
       <article><span>可见区域边界</span><strong>{{ mapData.summary.boundaryCount }}</strong></article>
       <article><span>可见设施</span><strong>{{ mapData.summary.facilityCount }}</strong></article>
-      <article><span>坐标已核验</span><strong>{{ mapData.summary.verifiedFacilityCount }}</strong></article>
+      <article v-if="isAdmin"><span>坐标已核验</span><strong>{{ mapData.summary.verifiedFacilityCount ?? 0 }}</strong></article>
       <article><span>可见工单</span><strong>{{ mapData.summary.workOrderCount }}</strong></article>
       <article v-if="isAdmin"><span>待处理坐标问题</span><strong>{{ mapData.summary.openDataQualityIssueCount }}</strong></article>
     </section>
@@ -306,7 +306,7 @@ onMounted(() => { void load() })
         <div class="heat-summary">
           <div><span>{{ heatmapData.summary.metricLabel }}</span><strong>{{ heatmapData.summary.totalMetricValue ?? '小样本已抑制' }}</strong></div>
           <div><span>被抑制区域</span><strong>{{ heatmapData.summary.suppressedRegionCount }}</strong></div>
-          <div><span>坐标有效率</span><strong>{{ heatmapData.summary.coordinateCoveragePercent }}%</strong></div>
+          <div v-if="isAdmin"><span>坐标有效率</span><strong>{{ heatmapData.summary.coordinateCoveragePercent ?? '—' }}%</strong></div>
           <div><span>统计口径</span><strong>{{ heatmapData.summary.unit }}</strong></div>
         </div>
         <div class="gis-charts">
@@ -332,7 +332,7 @@ onMounted(() => { void load() })
         </div>
         <h3>区域排行</h3>
         <div class="table-wrap"><table>
-          <thead><tr><th>区域</th><th>故障事件</th><th>每百台故障率</th><th>未完成工单</th><th>坐标有效率</th><th>热力等级</th></tr></thead>
+          <thead><tr><th>区域</th><th>故障事件</th><th>每百台故障率</th><th>未完成工单</th><th v-if="isAdmin">坐标有效率</th><th>热力等级</th></tr></thead>
           <tbody>
             <tr v-for="region in heatmapData.regions" :key="region.regionId" tabindex="0"
               @click="selectRegion(region)"
@@ -341,7 +341,7 @@ onMounted(() => { void load() })
               <td>{{ region.eventCount ?? '样本量较少' }}</td>
               <td>{{ region.eventRatePer100Facilities === null ? '—' : region.eventRatePer100Facilities.toFixed(2) }}</td>
               <td>{{ region.openWorkOrderCount ?? '—' }}</td>
-              <td>{{ region.coordinateCoveragePercent === null ? '—' : region.coordinateCoveragePercent + '%' }}</td>
+              <td v-if="isAdmin">{{ region.coordinateCoveragePercent == null ? '—' : region.coordinateCoveragePercent + '%' }}</td>
               <td>{{ region.heatLevel }}</td>
             </tr>
           </tbody>

@@ -525,7 +525,7 @@ export interface GisMapData {
   summary: {
     boundaryCount: number
     facilityCount: number
-    verifiedFacilityCount: number
+    verifiedFacilityCount?: number
     unverifiedFacilityCount?: number
     workOrderCount: number
     openDataQualityIssueCount?: number
@@ -543,9 +543,9 @@ export interface GisHeatmapRegion {
   inServiceFacilityCount: number | null
   eventRatePer100Facilities: number | null
   openWorkOrderCount: number | null
-  coordinateCoveragePercent: number | null
-  coordinateVerifiedCount: number | null
-  coordinateFacilityCount: number | null
+  coordinateCoveragePercent?: number | null
+  coordinateVerifiedCount?: number | null
+  coordinateFacilityCount?: number | null
   suppressed: boolean
   suppressionLabel: string | null
   value: number | null
@@ -566,7 +566,7 @@ export interface GisHeatmapData {
     totalMetricValue: number | null
     metricLabel: string
     suppressedRegionCount: number
-    coordinateCoveragePercent: number
+    coordinateCoveragePercent?: number
     metric: string
     unit: string
   }

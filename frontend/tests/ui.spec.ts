@@ -106,4 +106,26 @@ test('GIS dashboard renders scoped vector map and regional heatmap', async ({ pa
   await expect(page.getByRole('heading', { name: '区域热力统计' })).toBeVisible()
   await expect(page.getByText('当前没有可绘制的空间要素。')).toBeVisible()
   await expect(page.getByText('本地图不调用第三方地图瓦片服务。')).toBeVisible()
+  await expect(page.getByText('坐标已核验', { exact: true })).toBeVisible()
+  await expect(page.getByText('坐标有效率', { exact: true })).toBeVisible()
+})
+
+test('non-admin GIS routes omit coordinate-quality metadata and indicators', async ({ page }) => {
+  await mock(page, true)
+  let roleCode = 'CAMPUS_USER'
+  await page.route('**/api/auth/session', route => route.fulfill({
+    json: { ...admin, displayName: '测试用户', roleCode },
+  }))
+  for (const [role, path] of [
+    ['CAMPUS_USER', '/campus/gis'],
+    ['TECHNICIAN', '/technician/gis'],
+    ['ACCEPTOR', '/acceptor/gis'],
+  ] as const) {
+    roleCode = role
+    await page.goto(path)
+    await expect(page.getByRole('heading', { name: 'GIS 地图与区域热力分析' })).toBeVisible()
+    await expect(page.getByText('坐标已核验', { exact: true })).toHaveCount(0)
+    await expect(page.getByText('坐标有效率', { exact: true })).toHaveCount(0)
+    await expect(page.getByText('待处理坐标问题', { exact: true })).toHaveCount(0)
+  }
 })
