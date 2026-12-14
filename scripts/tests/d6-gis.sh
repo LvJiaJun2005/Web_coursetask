@@ -71,10 +71,10 @@ login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
 region_a=$(sql "SELECT id FROM app.regions WHERE region_code='D2_A'")
 region_a1=$(sql "SELECT id FROM app.regions WHERE region_code='D2_A1'")
 region_b1=$(sql "SELECT id FROM app.regions WHERE region_code='D2_B1'")
-category_id=$(sql "SELECT category_id FROM app.facilities WHERE name='D2 public light' AND status='ACTIVE' ORDER BY id DESC LIMIT 1")
+category_id=$(sql "SELECT category_id FROM app.facilities WHERE name='D2 replacement light' AND status='ACTIVE' ORDER BY id DESC LIMIT 1")
 regional_leaf_version=$(sql "SELECT v.id FROM app.region_fault_category_versions v JOIN app.region_fault_categories c ON c.id=v.category_id WHERE c.code='D23_REGION_LEAF' AND c.region_id=$region_a1 AND v.version=c.current_version")
 acceptor_id=$(sql "SELECT id FROM app.users WHERE username='d3-acceptor-a1' AND role_code='ACCEPTOR' AND status='ACTIVE'")
-public_facility_id=$(sql "SELECT id FROM app.facilities WHERE name='D2 public light' AND status='ACTIVE' ORDER BY id DESC LIMIT 1")
+public_facility_id=$(sql "SELECT id FROM app.facilities WHERE name='D2 replacement light' AND status='ACTIVE' ORDER BY id DESC LIMIT 1")
 public_facility_no=$(sql "SELECT facility_no FROM app.facilities WHERE id=$public_facility_id")
 private_facility_id=$(sql "SELECT id FROM app.facilities WHERE name='D2 private light' AND status='ACTIVE' ORDER BY id DESC LIMIT 1")
 [[ -n "$region_a" && -n "$region_a1" && -n "$region_b1" && -n "$category_id" && -n "$regional_leaf_version" && -n "$acceptor_id" && -n "$public_facility_id" && -n "$private_facility_id" ]]
@@ -157,6 +157,10 @@ request campus GET '/api/gis/heatmap?period=30d&metric=EVENT_COUNT' 200
 check --argjson r "$empty_region" \
   'any(.data.regions[];.regionId==$r and .suppressed==true and .eventCount==null and .value==null)'
 check '.summary.totalMetricValue==null and .summary.suppressedRegionCount>=1'
+check 'all(.data.regions[]; .eventCount==null or .eventCount>=3)'
+check 'all(.data.regions[]; .affectedFacilityCount==null or .affectedFacilityCount>=3)'
+check 'all(.data.regions[]; .openWorkOrderCount==null or .openWorkOrderCount>=3)'
+check '.summary.totalOpenWorkOrderCount==null or .summary.totalOpenWorkOrderCount>=3'
 check 'all(.data.trend[]; .eventCount==null or .eventCount>=3)'
 check 'all(.data.faultCategoryDistribution[]; .eventCount>=3)'
 

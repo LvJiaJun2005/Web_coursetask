@@ -111,6 +111,8 @@ public class GisService {
         long totalRateEvents = 0;
         long totalFacilityDenominator = 0;
         long suppressedRegions = 0;
+        long suppressedEventRegions = 0;
+        long suppressedOpenWorkOrderRegions = 0;
         for (Map<String,Object> raw : regionRows) {
             long id = number(raw.get("id"));
             EventStats event = events.getOrDefault(id, new EventStats(0,0));
@@ -121,19 +123,18 @@ public class GisService {
             boolean canReadFacilities = scope.facilityRegions().contains(id);
             double rate = denominator == 0 ? 0d : event.events() * 100d / denominator;
             double coverageRate = pair.total() == 0 ? 0d : pair.verified() * 100d / pair.total();
-            boolean suppressed = scope.publicUser() &&
-                (event.events() < 3 || ("OPEN_WORK_ORDERS".equals(metric) && open < 3));
-            if (suppressed) {
-                suppressedRegions++;
-            } else {
-                if (canReadOrders) {
-                    totalEvents += event.events();
-                    totalOpenWorkOrders += open;
-                }
-                if (canReadOrders && canReadFacilities) {
-                    totalRateEvents += event.events();
-                    totalFacilityDenominator += denominator;
-                }
+            boolean suppressEvents = scope.publicUser() && event.events() < 3;
+            boolean suppressAffectedFacilities = scope.publicUser() && event.affectedFacilities() < 3;
+            boolean suppressOpenWorkOrders = scope.publicUser() && (event.events() < 3 || open < 3);
+            boolean suppressed = "OPEN_WORK_ORDERS".equals(metric) ? suppressOpenWorkOrders : suppressEvents;
+            if (suppressed) suppressedRegions++;
+            if (suppressEvents) suppressedEventRegions++;
+            if (suppressOpenWorkOrders) suppressedOpenWorkOrderRegions++;
+            if (canReadOrders && !suppressEvents) totalEvents += event.events();
+            if (canReadOrders && !suppressOpenWorkOrders) totalOpenWorkOrders += open;
+            if (canReadOrders && canReadFacilities && !suppressEvents) {
+                totalRateEvents += event.events();
+                totalFacilityDenominator += denominator;
             }
 
             Map<String,Object> item = new LinkedHashMap<>();
@@ -142,22 +143,25 @@ public class GisService {
             item.put("regionName", raw.get("regionName"));
             item.put("boundaryVersion", raw.get("boundaryVersion"));
             item.put("geometry", parseGeometry(raw.get("geometry")));
-            item.put("eventCount", suppressed || !canReadOrders ? null : event.events());
-            item.put("affectedFacilityCount", suppressed || !canReadOrders ? null : event.affectedFacilities());
+            item.put("eventCount", suppressEvents || !canReadOrders ? null : event.events());
+            item.put("affectedFacilityCount", suppressAffectedFacilities || !canReadOrders ? null : event.affectedFacilities());
             item.put("inServiceFacilityCount", canReadFacilities ? denominator : null);
-            item.put("eventRatePer100Facilities", suppressed || !canReadOrders || !canReadFacilities || denominator==0
+            item.put("eventRatePer100Facilities", suppressEvents || !canReadOrders || !canReadFacilities || denominator==0
                 ? null : round(rate));
-            item.put("openWorkOrderCount", suppressed || !canReadOrders ? null : open);
+            item.put("openWorkOrderCount", suppressOpenWorkOrders || !canReadOrders ? null : open);
             item.put("coordinateCoveragePercent", canReadFacilities ? round(coverageRate) : null);
             item.put("coordinateVerifiedCount", canReadFacilities ? pair.verified() : null);
             item.put("coordinateFacilityCount", canReadFacilities ? pair.total() : null);
             item.put("suppressed", suppressed);
+            item.put("eventCountSuppressed", suppressEvents);
+            item.put("affectedFacilityCountSuppressed", suppressAffectedFacilities);
+            item.put("openWorkOrderCountSuppressed", suppressOpenWorkOrders);
             item.put("suppressionLabel", suppressed ? "样本量较少" : null);
             Object value = switch (metric) {
-                case "EVENT_RATE_PER_100" -> suppressed || !canReadOrders || !canReadFacilities || denominator==0
+                case "EVENT_RATE_PER_100" -> suppressEvents || !canReadOrders || !canReadFacilities || denominator==0
                     ? null : round(rate);
-                case "OPEN_WORK_ORDERS" -> suppressed || !canReadOrders ? null : open;
-                default -> suppressed || !canReadOrders ? null : event.events();
+                case "OPEN_WORK_ORDERS" -> suppressOpenWorkOrders || !canReadOrders ? null : open;
+                default -> suppressEvents || !canReadOrders ? null : event.events();
             };
             item.put("value", value);
             item.put("heatLevel", suppressed ? "SUPPRESSED" : heatLevel(metric, value));
@@ -165,20 +169,24 @@ public class GisService {
         }
 
         Map<String,Object> summary = new LinkedHashMap<>();
-        boolean suppressSummary = scope.publicUser() && suppressedRegions>0;
-        Object aggregateRate = totalFacilityDenominator==0 ? null :
+        boolean suppressMetricSummary = scope.publicUser() && suppressedRegions>0;
+        boolean suppressEventSummary = scope.publicUser() && suppressedEventRegions>0;
+        boolean suppressOpenSummary = scope.publicUser() && suppressedOpenWorkOrderRegions>0;
+        Object aggregateRate = suppressEventSummary || totalFacilityDenominator==0 ? null :
             round(totalRateEvents*100d/totalFacilityDenominator);
-        Object metricValue = suppressSummary ? null : switch(metric) {
+        Object metricValue = suppressMetricSummary ? null : switch(metric) {
             case "EVENT_RATE_PER_100" -> aggregateRate;
             case "OPEN_WORK_ORDERS" -> totalOpenWorkOrders;
             default -> totalEvents;
         };
-        summary.put("totalEventCount", suppressSummary ? null : totalEvents);
-        summary.put("totalOpenWorkOrderCount", suppressSummary ? null : totalOpenWorkOrders);
-        summary.put("aggregateEventRatePer100Facilities", suppressSummary ? null : aggregateRate);
+        summary.put("totalEventCount", suppressEventSummary ? null : totalEvents);
+        summary.put("totalOpenWorkOrderCount", suppressOpenSummary ? null : totalOpenWorkOrders);
+        summary.put("aggregateEventRatePer100Facilities", aggregateRate);
         summary.put("totalMetricValue", metricValue);
         summary.put("metricLabel", metricLabel(metric));
         summary.put("suppressedRegionCount", suppressedRegions);
+        summary.put("suppressedEventRegionCount", suppressedEventRegions);
+        summary.put("suppressedOpenWorkOrderRegionCount", suppressedOpenWorkOrderRegions);
         summary.put("coordinateCoveragePercent", aggregateCoverage(coverage));
         summary.put("metric", metric);
         summary.put("unit", metricUnit(metric));
