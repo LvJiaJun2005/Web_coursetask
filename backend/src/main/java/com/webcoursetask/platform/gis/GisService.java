@@ -432,17 +432,19 @@ public class GisService {
 
     private List<Map<String,Object>> queryWorkOrders(AppUserPrincipal actor,Scope scope,MapFilter filter,Window window) {
         if (scope.orderRegions().isEmpty()) return List.of();
+        String verificationProjection = scope.administrator()
+            ? ",w.coordinate_verification_snapshot AS verification" : "";
         StringBuilder sql = new StringBuilder("""
             SELECT w.id,w.work_order_no AS "workOrderNo",w.facility_id AS "facilityId",
               w.facility_no_snapshot AS "facilityNo",w.facility_name_snapshot AS "facilityName",
               w.region_id_snapshot AS "regionId",w.priority,w.status,w.created_at AS "createdAt",
-              fc.name AS "faultCategoryName",w.coordinate_verification_snapshot AS verification,
+              fc.name AS "faultCategoryName"%s,
               public.ST_AsGeoJSON(CASE WHEN w.coordinate_verification_snapshot='VERIFIED' OR ? THEN
                 w.facility_point_snapshot END) AS geometry
             FROM app.work_orders w
             JOIN app.fault_category_versions fc ON fc.id=w.global_category_version_id
             WHERE w.region_id_snapshot IN (%s) AND w.created_at>=? AND w.created_at<?
-            """.formatted(placeholders(scope.orderRegions())));
+            """.formatted(verificationProjection, placeholders(scope.orderRegions())));
         List<Object> args = new ArrayList<>();
         args.add(scope.administrator());
         args.addAll(scope.orderRegions());

@@ -169,6 +169,7 @@ login technician d4-qualification-tech "$technician_password"
 request technician POST "/api/work-orders/$work_order_id/assignments/$tech_assignment_id/response" 200 '{"decision":"ACCEPT","reason":null}' "" d6-gis-tech-accept-001
 request technician GET /api/gis/map 200
 check --argjson o "$work_order_id" 'any(.data.workOrders.features[];.id==$o and .properties.status=="DISPATCHED")'
+check 'all(.data.workOrders.features[]; (.properties|has("verification")|not))'
 check 'all(.data.facilities.features[]; (.properties|has("verification")|not))'
 check '(.data.summary|has("verifiedFacilityCount")|not) and (.data.summary|has("unverifiedFacilityCount")|not) and (.data.summary|has("openDataQualityIssueCount")|not)'
 request technician GET '/api/gis/map?workOrderStatus=CLOSED' 200

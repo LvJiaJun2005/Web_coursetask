@@ -107,7 +107,8 @@ test('GIS dashboard renders scoped vector map and regional heatmap', async ({ pa
   await expect(page.getByText('当前没有可绘制的空间要素。')).toBeVisible()
   await expect(page.getByText('本地图不调用第三方地图瓦片服务。')).toBeVisible()
   await expect(page.getByText('坐标已核验', { exact: true })).toBeVisible()
-  await expect(page.getByText('坐标有效率', { exact: true })).toBeVisible()
+  await expect(page.getByText('坐标有效率', { exact: true })).toHaveCount(2)
+  await expect(page.getByText('坐标有效率', { exact: true }).first()).toBeVisible()
 })
 
 test('non-admin GIS routes omit coordinate-quality metadata and indicators', async ({ page }) => {
