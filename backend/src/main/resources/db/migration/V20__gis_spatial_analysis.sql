@@ -26,6 +26,11 @@ ALTER TABLE app.work_orders
 
 -- Backfill each historical work order from the latest location and boundary versions
 -- that were effective when that work order was created. Missing/unverified data stays explicit.
+-- V9 protects runtime work-order updates through an audited priority-change guard.
+-- This migration only adds derived spatial snapshots, so disable that one user trigger
+-- for this bounded backfill and restore it immediately afterwards in the same transaction.
+ALTER TABLE app.work_orders DISABLE TRIGGER work_order_update_guard;
+
 WITH spatial AS (
   SELECT w.id,
     l.id AS location_id,
@@ -67,12 +72,7 @@ WITH spatial AS (
     WHERE b.effective_from<=w.created_at
     ORDER BY b.effective_from DESC,b.version DESC LIMIT 1
   ) cb ON TRUE
-)
--- V9 protects runtime work-order updates through an audited priority-change guard.
--- This migration only adds derived spatial snapshots, so disable that one user trigger
--- for this bounded backfill and restore it immediately afterwards in the same transaction.
-ALTER TABLE app.work_orders DISABLE TRIGGER work_order_update_guard;
-
+) 
 UPDATE app.work_orders w
 SET facility_location_history_id=s.location_id,
     facility_point_snapshot=s.point,
