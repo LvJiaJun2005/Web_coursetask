@@ -141,6 +141,12 @@ snapshot_after=$(sql "SELECT coordinate_verification_snapshot||'|'||
 request root GET /api/gis/map 200
 request root GET /api/gis/map-data 200
 check '.data.roleCode=="BUSINESS_ADMIN"'
+request root GET "/api/gis/map?regionId=$region_a1" 200
+check --argjson f "$facility_id" 'any(.data.facilities.features[];.id==$f)'
+check --argjson o "$work_order_id" 'any(.data.workOrders.features[];.id==$o)'
+check --argjson r "$region_a1" 'all(.data.facilities.features[];.properties.regionId==$r)'
+check --argjson r "$region_a1" 'all(.data.workOrders.features[];.properties.regionId==$r)'
+request root GET /api/gis/map 200
 request root GET "/api/gis/regions/$region_a1/statistics?period=30d&metric=EVENT_COUNT" 200
 check --argjson r "$region_a1" 'any(.data.regions[];.regionId==$r)'
 # Restore the map response after the region-statistics request before asserting map features.

@@ -118,6 +118,25 @@ test('GIS dashboard renders scoped vector map and regional heatmap', async ({ pa
   await expect(page.getByText('坐标有效率', { exact: true }).first()).toBeVisible()
 })
 
+test('GIS region ID filter is shared by Leaflet map and ECharts heatmap requests', async ({ page }) => {
+  await mock(page, true)
+  const requests: Array<{ path: string; regionId: string | null }> = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/gis/map-data' || url.pathname === '/api/gis/heatmap') {
+      requests.push({ path: url.pathname, regionId: url.searchParams.get('regionId') })
+    }
+  })
+  await page.goto('/admin/gis')
+  await expect(page.getByRole('heading', { name: '区域热力统计' })).toBeVisible()
+  await page.getByLabel('区域 ID').fill('101')
+  await page.getByRole('button', { name: '应用筛选' }).click()
+  await expect.poll(() => requests
+    .filter(item => item.regionId === '101')
+    .map(item => item.path)
+    .sort()).toEqual(['/api/gis/heatmap', '/api/gis/map-data'])
+})
+
 test('non-admin GIS routes omit coordinate-quality metadata and indicators', async ({ page }) => {
   await mock(page, true)
   let roleCode = 'CAMPUS_USER'

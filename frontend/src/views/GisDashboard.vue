@@ -32,6 +32,7 @@ type MapListItem = {
 const auth = useAuth()
 const period = ref('30d')
 const metric = ref('EVENT_COUNT')
+const regionId = ref('')
 const fromDate = ref('')
 const toDate = ref('')
 const facilityCategoryId = ref('')
@@ -353,7 +354,12 @@ async function load() {
   selected.value = null
   try {
     const range = selectedTimeRange()
+    const selectedRegionId = regionId.value.trim()
+    if (selectedRegionId && (!/^[1-9]\d*$/.test(selectedRegionId) || !Number.isSafeInteger(Number(selectedRegionId)))) {
+      throw new Error('区域 ID 必须为正整数。')
+    }
     const mapParams = new URLSearchParams()
+    if (selectedRegionId) mapParams.set('regionId', selectedRegionId)
     if (facilityCategoryId.value.trim()) mapParams.set('facilityCategoryId', facilityCategoryId.value.trim())
     if (faultCategoryId.value.trim()) mapParams.set('faultCategoryId', faultCategoryId.value.trim())
     if (workOrderStatus.value) mapParams.set('workOrderStatus', workOrderStatus.value)
@@ -365,6 +371,7 @@ async function load() {
 
     if (canHeatmap.value) {
       const heatParams = new URLSearchParams({ period: period.value === 'custom' ? '30d' : period.value, metric: metric.value })
+      if (selectedRegionId) heatParams.set('regionId', selectedRegionId)
       if (facilityCategoryId.value.trim()) heatParams.set('facilityCategoryId', facilityCategoryId.value.trim())
       if (faultCategoryId.value.trim()) heatParams.set('faultCategoryId', faultCategoryId.value.trim())
       if (workOrderStatus.value) heatParams.set('workOrderStatus', workOrderStatus.value)
@@ -515,6 +522,9 @@ onBeforeUnmount(() => {
           <option value="EVENT_RATE_PER_100">每百台设施故障率</option>
           <option value="OPEN_WORK_ORDERS">未完成工单数</option>
         </select>
+      </label>
+      <label>区域 ID
+        <input v-model="regionId" inputmode="numeric" maxlength="19" placeholder="全部授权区域">
       </label>
       <label>设施分类 ID
         <input v-model="facilityCategoryId" inputmode="numeric" placeholder="全部分类">

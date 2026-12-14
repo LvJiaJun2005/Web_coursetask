@@ -4,7 +4,7 @@
 单校区试点，前后端分离，模块化单体。本期严格采用四类业务角色：师生用户、业务管理员、维修人员、验收人员；一个账号只绑定一种角色，角色变更采用替换而非叠加，并记录变更前后角色、操作者和时间。核心系统管理员不作为本期业务角色，平台部署维护由项目开发/运维人员通过受控方式完成。
 
 ## 技术分层
-- 前端：Vue 3 + TypeScript + Element Plus；D6 当前采用本地 SVG 矢量渲染与本地图表，不接入第三方地图瓦片。V1.5 计划列出的 Leaflet/ECharts 尚未接入，属于待对齐的实现差异。
+- 前端：Vue 3 + TypeScript + Element Plus；D6 使用 Leaflet 1.9.4 渲染本地 GeoJSON 矢量图层，ECharts 5.6.0 绘制趋势与分类图表，不请求第三方地图瓦片。
 - 接入：Nginx + HTTPS + 同源 REST API。
 - 后端：Java 21 + Spring Boot 3.5 + Spring Security。
 - 数据访问：Spring JDBC；空间查询使用 PostGIS SQL。
@@ -39,5 +39,5 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 - D0–D3 已进入 `develop`。
 - D4 位于功能分支，PR #13 仍为 Draft；自动化 CI Run #432 的 Backend、Frontend、Database Integration 3/3 通过。真实业务人工验收与最终代码审查尚未完成。
 - D5 位于 `feature/d5-acceptance-rework`，PR #14 仍为 Draft，目标分支为 `develop`；最新记录的 CI Run #509 为 3/3 通过。D5 48 项 HTTP/真实浏览器验收返修测试及 V3→V19 存量升级链通过；真实业务人工验收与最终代码审查尚未完成。
-- D6 位于 `feature/d6-gis-spatial-analysis`，PR #15 仍为 Draft，目标分支为 `develop`。CI [Run #542](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49359860869) 的 Backend、Frontend、Database Integration 3/3 全部通过：Frontend Lint/TypeScript/Build/Playwright 通过，D6 GIS 40 项 HTTP 检查通过，D3/D4/D5 集成回归通过，V3→V20 完整存量升级链通过；V19→V20 验证工单空间快照回填、历史业务数据不变、不可变触发器恢复和 GIS 质量台账运行账号只读权限。D6 仍待真实校园边界导入、四角色真实浏览器人工验收和最终代码审查。当前本地 SVG/CSS 图表实现与 V1.5 方案中的 Leaflet/ECharts 选型存在差异，尚未完成技术栈对齐.
+- D6 位于 `feature/d6-gis-spatial-analysis`，PR #15 仍为 Draft，目标分支为 `develop`。Run #542 与文档复核 Run #544 的 Backend、Frontend、Database Integration 均 3/3 通过，但均早于 Leaflet/ECharts 前端重构；Run #545 因真实后端浏览器登录停留在 `/login` 被取消。Leaflet 1.9.4、ECharts 5.6.0 已接入，本轮增加区域 ID 在地图与热力图之间的共享筛选及回归测试，当前提交必须取得新的完整 3/3 CI 结果。D6 仍待真实校园边界导入、四类角色浏览器人工验收和最终代码审查。
 - D4、D5、D6 均尚未合并至 `develop`，也未部署。合并顺序必须为 D4 → D5 → D6；每次合并后都需重新检查后续 PR 的差异基线和目标分支 CI。真实校园边界 GeoJSON 导入、四类角色浏览器人工验收和最终代码审查仍待完成。
