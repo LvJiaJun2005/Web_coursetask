@@ -178,7 +178,7 @@ request campus GET '/api/gis/nearby?longitude=120.5&latitude=30.5&radiusMeters=3
 
 scoped_body=$(jq -nc --arg p "$fixture_password" --argjson r "$region_a1" \
   '{username:"d6-regional-admin",displayName:"D6 Scoped GIS Administrator",password:$p,roleCode:"BUSINESS_ADMIN",
-    regionIds:[$r],permissionCodes:["REGION_READ","FACILITY_READ","WORK_ORDER_READ_SCOPED"],
+    regionIds:[$r],permissionCodes:["GIS_READ","REGION_READ","FACILITY_READ","WORK_ORDER_READ_SCOPED"],
     email:"d6-regional-admin@example.invalid"}')
 request root POST /api/users 201 "$scoped_body"
 login scoped d6-regional-admin "$fixture_password"
