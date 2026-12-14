@@ -31,10 +31,10 @@ before_decisions="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(d)::tex
 # Seed one pre-V20 unverified latest location so the migration's quality-issue backfill is observable.
 probe_info="$(migrator_query "
   WITH candidate AS (
-    SELECT f.id AS facility_id,f.region_id,
+    SELECT w.facility_id,w.region_id_snapshot AS region_id,w.created_at AS recorded_at,
       (SELECT id FROM app.users WHERE status='ACTIVE' ORDER BY id LIMIT 1) AS actor_id
-    FROM app.facilities f
-    ORDER BY f.id LIMIT 1
+    FROM app.work_orders w
+    ORDER BY w.created_at,w.id LIMIT 1
   )
   INSERT INTO app.facility_location_history(
     facility_id,region_id,point,verification,quality_issue,source,accuracy_note,reason,actor_id,recorded_at
@@ -42,7 +42,7 @@ probe_info="$(migrator_query "
   SELECT facility_id,region_id,public.ST_SetSRID(public.ST_MakePoint(120.5,30.5),4326),
     'UNVERIFIED','D6_UPGRADE_BACKFILL_PROBE',
     'D6 V20 upgrade test','Synthetic non-production probe coordinate',
-    'Verify V20 backfills a pre-existing unverified coordinate quality issue.',actor_id,clock_timestamp()
+    'Verify V20 backfills a pre-existing unverified coordinate quality issue.',actor_id,recorded_at
   FROM candidate
   RETURNING facility_id || '|' || id
 ")"
@@ -111,12 +111,22 @@ SELECT
       AND issue_code='D6_UPGRADE_BACKFILL_PROBE' AND status='OPEN');
 SQL
 
+snapshot_work_order_id="$(query -c "SELECT id FROM app.work_orders
+  WHERE facility_location_history_id=$probe_location_id
+    AND facility_point_snapshot IS NOT NULL
+    AND coordinate_verification_snapshot='UNVERIFIED'
+  ORDER BY id LIMIT 1")"
+if [[ -z "$snapshot_work_order_id" ]]; then
+  echo "FAIL: V20 did not backfill the seeded pre-existing coordinate into its historical work order." >&2
+  exit 1
+fi
+
 probe_error=$(mktemp)
 if PGPASSWORD="$MIGRATOR_PASSWORD" psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -p "$DB_PORT" \
   -U "$MIGRATOR_USERNAME" -d "$db" -c "
     UPDATE app.work_orders
     SET facility_point_snapshot=public.ST_SetSRID(public.ST_MakePoint(0,0),4326)
-    WHERE id=(SELECT id FROM app.work_orders WHERE facility_point_snapshot IS NOT NULL ORDER BY id LIMIT 1)
+    WHERE id=$snapshot_work_order_id
   " >/dev/null 2>"$probe_error"; then
   rm -f "$probe_error"
   echo "FAIL: V20 allowed an immutable work-order spatial snapshot to be rewritten." >&2

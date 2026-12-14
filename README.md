@@ -202,5 +202,6 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - [Run #522](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49314781665)：Backend、Frontend、D6 GIS 28 项 HTTP 检查及 V3→V19 存量升级链通过；V19→V20 实际迁移发现 V9 的既有工单审计更新保护阻止空间快照回填。V20 现仅在回填期间临时禁用该单一触发器，并在同一迁移事务内立即恢复；升级测试增加触发器恢复状态断言。
 - Run #524：Frontend 的 lint、type-check、build 和 Playwright UI 测试通过；Database Integration 未启动 PostGIS，因固定宿主机端口 55432 已被占用，尚未执行数据库测试。CI 已改为按 run ID 分配隔离端口，下一轮重新验证 V19→V20。 Frontend 与数据库集成 Job 使用不同端口段，避免同一宿主机并行执行时互相占用。
 - [Run #526](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49319707048)：按 run ID 隔离端口后，Frontend 与 Backend 均通过；Database Integration 在 D3 工单管理浏览器测试登录阶段失败，Playwright 的账号 label 定位超时，D6 尚未执行。现将 D3 登录测试改用 autocomplete 稳定选择器；若已有管理员会话导致重定向到 /admin，则明确记录并复用，否则输出当前 URL 与页面文本供诊断。
+- [Run #527](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49324303761)：Backend、Frontend、D3 浏览器登录、D4/D5 回归及 V3→V19 存量升级链通过；V19→V20 迁移成功执行，但不可变快照探针未命中任何已回填工单。原因是测试坐标写入任意设施且 recorded_at 晚于历史工单创建时间，迁移按历史时点正确排除了该位置，导致原更新语句实际更新 0 行。现将合成位置绑定到已有工单设施，并使用该工单 created_at 作为 recorded_at；测试先断言该工单确实获得 UNVERIFIED 空间快照，再验证更新被触发器拒绝。
 - D6 公开地图不返回工单和坐标质量问题；未核验坐标不提供精确位置。公众热力图执行小样本抑制；业务管理员的可见范围取 GIS、区域、设施和工单权限交集。
 - 目前不合并、不部署、不修改 main/develop。真实校园边界导入、不同角色浏览器人工验收及代码审查仍需单独完成。
