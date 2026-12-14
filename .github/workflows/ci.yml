@@ -35,11 +35,26 @@ jobs:
     steps:
       - name: Configure Git object format
         run: git config --global init.defaultObjectFormat sha256
-      - name: Allocate isolated Playwright port
+      - name: Allocate an available isolated Playwright port
         shell: bash
         run: |
-          offset=$((GITHUB_RUN_ID % 10000))
-          echo "PLAYWRIGHT_PORT=$((50000 + offset))" >> "$GITHUB_ENV"
+          port="$(python3 - <<'PY'
+          import socket
+          for candidate in range(50000, 60000):
+              sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+              try:
+                  sock.bind(("0.0.0.0", candidate))
+              except OSError:
+                  sock.close()
+                  continue
+              sock.close()
+              print(candidate)
+              break
+          else:
+              raise SystemExit("No free Playwright port in 50000-59999.")
+          PY
+          )"
+          echo "PLAYWRIGHT_PORT=$port" >> "$GITHUB_ENV"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.head_ref || github.ref_name }}
@@ -74,13 +89,32 @@ jobs:
     steps:
       - name: Configure Git object format
         run: git config --global init.defaultObjectFormat sha256
-      - name: Allocate isolated database integration ports
+      - name: Allocate available isolated database integration ports
         shell: bash
         run: |
-          offset=$((GITHUB_RUN_ID % 10000))
-          postgres_port=$((20000 + offset))
-          backend_port=$((30000 + offset))
-          playwright_port=$((40000 + offset))
+          find_free_port() {
+            local start="$1" end="$2"
+            python3 - "$start" "$end" <<'PY'
+          import socket
+          import sys
+          start, end = map(int, sys.argv[1:3])
+          for candidate in range(start, end):
+              sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+              try:
+                  sock.bind(("0.0.0.0", candidate))
+              except OSError:
+                  sock.close()
+                  continue
+              sock.close()
+              print(candidate)
+              break
+          else:
+              raise SystemExit(f"No free TCP port in {start}-{end - 1}.")
+          PY
+          }
+          postgres_port="$(find_free_port 20000 30000)"
+          backend_port="$(find_free_port 30000 40000)"
+          playwright_port="$(find_free_port 40000 50000)"
           echo "POSTGRES_PORT=$postgres_port" >> "$GITHUB_ENV"
           echo "BACKEND_PORT=$backend_port" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_PORT=$playwright_port" >> "$GITHUB_ENV"
