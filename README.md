@@ -196,6 +196,7 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - PR [#15](https://github.com/LvJiaJun2005/Web_coursetask/pull/15) 为 D6 Draft PR，基于 D5 最新提交，依赖 D4 PR #13 与 D5 PR #14 的既有业务基线；当前仍未合并。
 - D6 初始 CI [Run #510](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49284694009) 暴露 GIS Service Java 文本块语法错误，后续已修复。
 - [Run #514](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49301783984) 的 Backend Verify 通过；Database Integration 发现 V20 快照保护触发器对 geometry 使用等值比较，导致既有 D4 优先级更新返回 500。已改为比较 EWKB。该运行的 Frontend Job 在下载 setup-node action 时因本机 runner 代理访问 codeload 超时，未进入前端构建。
-- [Run #516](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49307110364) 的 Backend 和 Frontend 均通过；D4-1、D4-2、D4-3 与 D5 集成测试通过。D6 集成测试发现它引用了 D2 已被重命名并替换的旧设施名称，导致 fixture 查询为空。现已改为引用有效替换设施，并进一步独立抑制公开热力图的事件数、受影响设施数和未完成工单数，避免次级指标泄露小样本数据；下一轮 CI 待验证。
+- [Run #516](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49307110364) 的 Backend 和 Frontend 均通过；D4-1、D4-2、D4-3 与 D5 集成测试通过。D6 集成测试发现它引用了 D2 已被重命名并替换的旧设施名称，导致 fixture 查询为空。现已改为引用有效替换设施，并进一步独立抑制公开热力图的事件数、受影响设施数和未完成工单数，避免次级指标泄露小样本数据。
+- [Run #517](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49309091338) 的 Backend、Frontend 均通过，Frontend 的 Lint、TypeScript、Build 和 Playwright 全部成功；D4/D5 集成回归通过。D6 API 已返回预期的区域热力和小样本抑制结果，但测试脚本的三个 summary 断言漏掉响应体的 data 外层，造成误报。现已修正断言，后续 CI 待验证。
 - D6 公开地图不返回工单和坐标质量问题；未核验坐标不提供精确位置。公众热力图执行小样本抑制；业务管理员的可见范围取 GIS、区域、设施和工单权限交集。
 - 目前不合并、不部署、不修改 main/develop。真实校园边界导入、不同角色浏览器人工验收及代码审查仍需单独完成。

@@ -156,11 +156,11 @@ check 'all(.data.facilities.features[]; (has("internalNote")|not) and (has("qual
 request campus GET '/api/gis/heatmap?period=30d&metric=EVENT_COUNT' 200
 check --argjson r "$empty_region" \
   'any(.data.regions[];.regionId==$r and .suppressed==true and .eventCount==null and .value==null)'
-check '.summary.totalMetricValue==null and .summary.suppressedRegionCount>=1'
+check '.data.summary.totalMetricValue==null and .data.summary.suppressedRegionCount>=1'
 check 'all(.data.regions[]; .eventCount==null or .eventCount>=3)'
 check 'all(.data.regions[]; .affectedFacilityCount==null or .affectedFacilityCount>=3)'
 check 'all(.data.regions[]; .openWorkOrderCount==null or .openWorkOrderCount>=3)'
-check '.summary.totalOpenWorkOrderCount==null or .summary.totalOpenWorkOrderCount>=3'
+check '.data.summary.totalOpenWorkOrderCount==null or .data.summary.totalOpenWorkOrderCount>=3'
 check 'all(.data.trend[]; .eventCount==null or .eventCount>=3)'
 check 'all(.data.faultCategoryDistribution[]; .eventCount>=3)'
 
@@ -170,7 +170,7 @@ request root GET '/api/gis/heatmap?period=30d&metric=EVENT_RATE_PER_100' 200
 check --argjson r "$region_a1" 'any(.data.regions[];.regionId==$r and .eventRatePer100Facilities>0)'
 request root GET '/api/gis/heatmap?period=30d&metric=OPEN_WORK_ORDERS' 200
 check --argjson r "$region_a1" 'any(.data.regions[];.regionId==$r and .openWorkOrderCount>=1)'
-check '.summary.totalMetricValue>=1'
+check '.data.summary.totalMetricValue>=1'
 
 request root GET '/api/gis/nearby?longitude=120.5&latitude=30.5&radiusMeters=300' 200
 check --arg no "$public_facility_no" 'any(.data[];.facilityNo==$no and .distanceMeters>=0 and .distanceMeters<=300)'
