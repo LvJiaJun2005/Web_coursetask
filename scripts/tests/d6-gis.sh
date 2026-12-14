@@ -143,6 +143,8 @@ request root GET /api/gis/map-data 200
 check '.data.roleCode=="BUSINESS_ADMIN"'
 request root GET "/api/gis/regions/$region_a1/statistics?period=30d&metric=EVENT_COUNT" 200
 check --argjson r "$region_a1" 'any(.data.regions[];.regionId==$r)'
+# Restore the map response after the region-statistics request before asserting map features.
+request root GET /api/gis/map 200
 check --argjson f "$facility_id" \
   'any(.data.facilities.features[];.id==$f and .properties.verification=="UNVERIFIED" and .geometry.coordinates[0]==121.5 and .geometry.coordinates[1]==31.5)'
 check '(.data.summary|has("verifiedFacilityCount")) and (.data.summary|has("unverifiedFacilityCount")) and (.data.summary|has("openDataQualityIssueCount"))'
@@ -173,6 +175,7 @@ login technician d4-qualification-tech "$technician_password"
 request technician POST "/api/work-orders/$work_order_id/assignments/$tech_assignment_id/response" 200 '{"decision":"ACCEPT","reason":null}' "" d6-gis-tech-accept-001
 request technician GET /api/gis/map 200
 check --argjson o "$work_order_id" 'any(.data.workOrders.features[];.id==$o and .properties.status=="DISPATCHED")'
+check 'all(.data.workOrders.features[]; (.properties|has("verification")|not))'
 check 'all(.data.facilities.features[]; (.properties|has("verification")|not))'
 check '(.data.summary|has("verifiedFacilityCount")|not) and (.data.summary|has("unverifiedFacilityCount")|not) and (.data.summary|has("openDataQualityIssueCount")|not)'
 request technician GET '/api/gis/map?workOrderStatus=CLOSED' 200
