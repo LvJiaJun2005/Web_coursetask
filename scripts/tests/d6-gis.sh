@@ -73,16 +73,21 @@ region_a1=$(sql "SELECT id FROM app.regions WHERE region_code='D2_A1'")
 region_b1=$(sql "SELECT id FROM app.regions WHERE region_code='D2_B1'")
 category_id=$(sql "SELECT category_id FROM app.facilities WHERE name='D2 replacement light' AND status='ACTIVE' ORDER BY id DESC LIMIT 1")
 regional_leaf_version=$(sql "SELECT v.id FROM app.region_fault_category_versions v JOIN app.region_fault_categories c ON c.id=v.category_id WHERE c.code='D23_REGION_LEAF' AND c.region_id=$region_a1 AND v.version=c.current_version")
-acceptor_id=$(sql "SELECT id FROM app.users WHERE username='d3-acceptor-a1' AND role_code='ACCEPTOR' AND status='ACTIVE'")
 public_facility_id=$(sql "SELECT id FROM app.facilities WHERE name='D2 replacement light' AND status='ACTIVE' ORDER BY id DESC LIMIT 1")
 public_facility_no=$(sql "SELECT facility_no FROM app.facilities WHERE id=$public_facility_id")
 private_facility_id=$(sql "SELECT id FROM app.facilities WHERE name='D2 private light' AND status='ACTIVE' ORDER BY id DESC LIMIT 1")
-[[ -n "$region_a" && -n "$region_a1" && -n "$region_b1" && -n "$category_id" && -n "$regional_leaf_version" && -n "$acceptor_id" && -n "$public_facility_id" && -n "$private_facility_id" ]]
+[[ -n "$region_a" && -n "$region_a1" && -n "$region_b1" && -n "$category_id" && -n "$regional_leaf_version" && -n "$public_facility_id" && -n "$private_facility_id" ]]
 
 empty_region_body=$(jq -nc --argjson p "$region_a" \
   '{code:"D6_EMPTY",name:"D6 empty heatmap fixture",parentId:$p,reason:"D6 public small-sample suppression integration fixture"}')
 request root POST /api/regions 201 "$empty_region_body" "" d6-empty-region-001
 empty_region=$(uid)
+
+acceptor_body=$(jq -nc --arg p "$fixture_password" --argjson r "$region_a1" \
+  '{username:"d6-gis-acceptor",displayName:"D6 GIS Acceptor",password:$p,roleCode:"ACCEPTOR",
+    regionIds:[$r],permissionCodes:[],email:"d6-gis-acceptor@example.invalid"}')
+request root POST /api/users 201 "$acceptor_body"
+acceptor_id=$(uid)
 
 observed=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 facility_body=$(jq -nc --arg name "D6 GIS snapshot facility" --argjson c "$category_id" \
@@ -187,6 +192,13 @@ check '(.data.summary|has("verifiedFacilityCount")|not) and (.data.summary|has("
 request technician GET '/api/gis/map?workOrderStatus=CLOSED' 200
 check 'all(.data.workOrders.features[];.properties.status!="CLOSED")'
 request root GET /api/gis/map 200
+
+# An active acceptance assignment is not enough: the work order must have reached PENDING_ACCEPTANCE.
+login acceptor d6-gis-acceptor "$fixture_password"
+request acceptor GET /api/gis/map 200
+check '.data.roleCode=="ACCEPTOR"'
+check '(.data.workOrders.features|length)==0 and (.data.facilities.features|length)==0'
+request acceptor GET '/api/gis/heatmap?period=30d' 403
 
 request campus GET '/api/gis/heatmap?period=30d&metric=EVENT_COUNT' 200
 check '(.data.summary|has("coordinateCoveragePercent")|not) and all(.data.regions[]; (has("coordinateCoveragePercent")|not) and (has("coordinateVerifiedCount")|not) and (has("coordinateFacilityCount")|not))'
