@@ -19,14 +19,14 @@ class PredictionMathTest {
     }
 
     @Test void featureBandsAndRiskBandsAreMonotonic() throws Exception {
-        var bands=json.readTree("[{\\"max\\":0,\\"score\\":0},{\\"max\\":1,\\"score\\":20},{\\"max\\":2,\\"score\\":40},{\\"max\\":3,\\"score\\":60},{\\"max\\":4,\\"score\\":80},{\\"max\\":999,\\"score\\":100}]");
+        var bands=json.readTree("[{\"max\":0,\"score\":0},{\"max\":1,\"score\":20},{\"max\":2,\"score\":40},{\"max\":3,\"score\":60},{\"max\":4,\"score\":80},{\"max\":999,\"score\":100}]");
         double previous=-1;
         for(long count=0;count<10;count++){
             double score=PredictionMath.bandScore(count,bands);
             assertTrue(score>=previous);
             previous=score;
         }
-        var thresholds=json.readTree("{\\"MEDIUM\\":40,\\"HIGH\\":60,\\"CRITICAL\\":80}");
+        var thresholds=json.readTree("{\"MEDIUM\":40,\"HIGH\":60,\"CRITICAL\":80}");
         assertEquals("LOW",PredictionMath.riskLevel(39.99,thresholds));
         assertEquals("MEDIUM",PredictionMath.riskLevel(40d,thresholds));
         assertEquals("HIGH",PredictionMath.riskLevel(60d,thresholds));
@@ -35,7 +35,7 @@ class PredictionMathTest {
     }
 
     @Test void repairQualityUsesRejectedRatioAndReworkBands() throws Exception {
-        var bands=json.readTree("[{\\"max\\":0,\\"score\\":0},{\\"max\\":1,\\"score\\":50},{\\"max\\":99,\\"score\\":100}]");
+        var bands=json.readTree("[{\"max\":0,\"score\":0},{\"max\":1,\"score\":50},{\"max\":99,\"score\":100}]");
         double oneRejected=PredictionMath.repairQualityScore(1,2,1,.7,.3,bands);
         double twoRejected=PredictionMath.repairQualityScore(2,2,2,.7,.3,bands);
         assertTrue(twoRejected>oneRejected);
