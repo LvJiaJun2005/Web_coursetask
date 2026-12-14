@@ -279,7 +279,7 @@ CREATE TABLE app.fault_alerts (
   ignored_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
-  CHECK((target_type='FACILITY' AND fault_category_id IS NULL OR target_type='REGION')
+  CHECK(target_type IN ('FACILITY','REGION')
      AND (status='RESOLVED' AND resolved_at IS NOT NULL AND ignored_at IS NULL
           OR status='IGNORED' AND ignored_at IS NOT NULL AND resolved_at IS NULL
           OR status NOT IN ('RESOLVED','IGNORED') AND resolved_at IS NULL AND ignored_at IS NULL))
