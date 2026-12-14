@@ -32,10 +32,14 @@ jobs:
     runs-on: [self-hosted, linux, x64, web-coursetask-ci]
     env:
       GIT_DEFAULT_HASH: sha256
-      PLAYWRIGHT_PORT: 15173
     steps:
       - name: Configure Git object format
         run: git config --global init.defaultObjectFormat sha256
+      - name: Allocate isolated Playwright port
+        shell: bash
+        run: |
+          offset=$((GITHUB_RUN_ID % 10000))
+          echo "PLAYWRIGHT_PORT=$((40000 + offset))" >> "$GITHUB_ENV"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.head_ref || github.ref_name }}
@@ -67,14 +71,21 @@ jobs:
       GIT_DEFAULT_HASH: sha256
       COMPOSE_PROJECT_NAME: web-coursetask-ci-${{ github.run_id }}-${{ github.run_attempt }}
       POSTGRES_CONTAINER_NAME: web-coursetask-ci-${{ github.run_id }}-${{ github.run_attempt }}-db
-      POSTGRES_PORT: 55432
-      BACKEND_PORT: 18082
-      PLAYWRIGHT_PORT: 15173
-      VITE_API_PROXY_TARGET: http://127.0.0.1:18082
-      BACKEND_BASE_URL: http://127.0.0.1:18082
     steps:
       - name: Configure Git object format
         run: git config --global init.defaultObjectFormat sha256
+      - name: Allocate isolated database integration ports
+        shell: bash
+        run: |
+          offset=$((GITHUB_RUN_ID % 10000))
+          postgres_port=$((20000 + offset))
+          backend_port=$((30000 + offset))
+          playwright_port=$((40000 + offset))
+          echo "POSTGRES_PORT=$postgres_port" >> "$GITHUB_ENV"
+          echo "BACKEND_PORT=$backend_port" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_PORT=$playwright_port" >> "$GITHUB_ENV"
+          echo "VITE_API_PROXY_TARGET=http://127.0.0.1:$backend_port" >> "$GITHUB_ENV"
+          echo "BACKEND_BASE_URL=http://127.0.0.1:$backend_port" >> "$GITHUB_ENV"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.head_ref || github.ref_name }}

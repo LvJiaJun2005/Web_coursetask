@@ -200,5 +200,6 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - [Run #517](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49309091338) 的 Backend 与 Frontend 通过；D4、D5 集成测试仍全部通过。D6 测试执行到公开热力图汇总断言时失败，原因是测试脚本访问了 `.summary`，而接口响应结构实际为 `.data.summary`。已修正公众与管理员两处汇总断言的 JSON 路径。
 - [Run #521](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49312660501)：D6 GIS 集成测试通过（28 项 HTTP 检查）；D4/D5 回归通过，V3→V19 存量升级链通过。V19→V20 测试准备阶段未找到带坐标的历史位置样本，尚未执行迁移。隔离升级测试随后改为预置合成 WGS84 未核验坐标。
 - [Run #522](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49314781665)：Backend、Frontend、D6 GIS 28 项 HTTP 检查及 V3→V19 存量升级链通过；V19→V20 实际迁移发现 V9 的既有工单审计更新保护阻止空间快照回填。V20 现仅在回填期间临时禁用该单一触发器，并在同一迁移事务内立即恢复；升级测试增加触发器恢复状态断言。
+- Run #524：Frontend 的 lint、type-check、build 和 Playwright UI 测试通过；Database Integration 未启动 PostGIS，因固定宿主机端口 55432 已被占用，尚未执行数据库测试。CI 已改为按 run ID 分配隔离端口，下一轮重新验证 V19→V20。
 - D6 公开地图不返回工单和坐标质量问题；未核验坐标不提供精确位置。公众热力图执行小样本抑制；业务管理员的可见范围取 GIS、区域、设施和工单权限交集。
 - 目前不合并、不部署、不修改 main/develop。真实校园边界导入、不同角色浏览器人工验收及代码审查仍需单独完成。
