@@ -39,5 +39,5 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 - D0–D3 已进入 `develop`。
 - D4 位于功能分支，PR #13 仍为 Draft；自动化 CI Run #432 的 Backend、Frontend、Database Integration 3/3 通过。真实业务人工验收与最终代码审查尚未完成。
 - D5 位于 `feature/d5-acceptance-rework`，PR #14 仍为 Draft，目标分支为 `develop`；最新记录的 CI Run #509 为 3/3 通过。D5 48 项 HTTP/真实浏览器验收返修测试及 V3→V19 存量升级链通过；真实业务人工验收与最终代码审查尚未完成。
-- D6 位于 `feature/d6-gis-spatial-analysis`，PR #15 仍为 Draft，目标分支为 `develop`。CI [Run #530](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49328854452) 的 Backend、Frontend、Database Integration 3/3 全部通过；D6 GIS 28 项 HTTP 检查及 V3→V20 存量升级链通过，V19→V20 验证空间快照回填、不可变保护、历史数据保留和运行账号只读权限。 最新文档同步提交 [Run #532](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49332026326) 经失败 Job 重试后 Backend、Frontend、Database Integration 3/3 通过；首次 Backend 失败原因为 Runner 下载 `actions/setup-java` 网络超时，不是代码错误。
+- D6 位于 `feature/d6-gis-spatial-analysis`，PR #15 仍为 Draft，目标分支为 `develop`。CI [Run #533](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49340753125) 的 Backend、Frontend、Database Integration 3/3 全部通过；D6 GIS 28 项 HTTP 检查、D3/D4/D5 回归及 V3→V20 存量升级链全部通过，V19→V20 验证空间快照回填、不可变保护、历史数据保留和运行账户只读权限。代码复核随后发现公开地图 DTO 暴露 verification 状态及未核验数量汇总，与公众不接触内部质量元数据的规则不一致；已修正并增加断言，修复提交的 CI 待验证。
 - D4、D5、D6 均尚未合并至 `develop`，也未部署。合并顺序必须为 D4 → D5 → D6；每次合并后都需重新检查后续 PR 的差异基线和目标分支 CI。真实校园边界 GeoJSON 导入、四类角色浏览器人工验收和最终代码审查仍待完成。

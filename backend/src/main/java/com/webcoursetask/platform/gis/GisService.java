@@ -67,10 +67,15 @@ public class GisService {
         Map<String,Object> summary = new LinkedHashMap<>();
         summary.put("boundaryCount", boundaries.size());
         summary.put("facilityCount", facilities.size());
-        summary.put("verifiedFacilityCount", facilities.stream().filter(x -> "VERIFIED".equals(x.get("verification"))).count());
-        summary.put("unverifiedFacilityCount", facilities.stream().filter(x -> "UNVERIFIED".equals(x.get("verification"))).count());
+        long verifiedFacilityCount = facilities.stream().filter(x -> scope.publicUser()
+            ? x.get("geometry") != null : "VERIFIED".equals(x.get("verification"))).count();
+        summary.put("verifiedFacilityCount", verifiedFacilityCount);
+        if (scope.administrator()) {
+            summary.put("unverifiedFacilityCount",
+                facilities.stream().filter(x -> "UNVERIFIED".equals(x.get("verification"))).count());
+            summary.put("openDataQualityIssueCount", quality.size());
+        }
         summary.put("workOrderCount", orders.size());
-        summary.put("openDataQualityIssueCount", quality.size());
 
         Map<String,Object> result = new LinkedHashMap<>();
         result.put("generatedAt", Instant.now().toString());
@@ -371,10 +376,12 @@ public class GisService {
         String geometry = hideUnverifiedCoordinates
             ? "CASE WHEN " + verified + " THEN l.point END"
             : "l.point";
+        String verificationProjection = scope.publicUser() ? "" :
+            "CASE WHEN l.point IS NULL THEN 'MISSING' WHEN " + verified +
+                " THEN 'VERIFIED' ELSE 'UNVERIFIED' END AS verification,";
         String sql = "SELECT f.id,f.facility_no AS \"facilityNo\",f.name,fc.name AS \"categoryName\"," +
             "r.id AS \"regionId\",r.region_name AS \"regionName\",f.location_text AS \"locationText\"," +
-            "f.status,CASE WHEN l.point IS NULL THEN 'MISSING' WHEN " + verified +
-            " THEN 'VERIFIED' ELSE 'UNVERIFIED' END AS verification," +
+            "f.status," + verificationProjection +
             "public.ST_AsGeoJSON(" + geometry + ") AS geometry " +
             "FROM app.facilities f " +
             "JOIN app.regions r ON r.id=f.region_id " +

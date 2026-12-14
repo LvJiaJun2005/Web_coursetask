@@ -207,5 +207,6 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - [Run #530](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49328854452)：Backend、Frontend、Database Integration 3/3 全部通过。D3 54 项 HTTP 检查及真实浏览器工单流程通过；D4-1 派单集成通过，D4-2 40 项、D4-3 49 项 HTTP 检查通过；D5 48 项 HTTP 检查通过；D6 GIS 28 项 HTTP 检查通过。V3→V20 全部存量升级链通过，V19→V20 验证空间快照历史回填、不可变触发器、旧业务历史不变及运行账号只读权限。CI 端口改为按 Job 分段动态探测空闲端口，解决 49732 被占用问题。
 - Run #531：仅 README、D6 工程说明和 PR 描述同步后的文档复核；Backend、Frontend、Database Integration 3/3 通过，确认文档提交未引入构建或集成回归。
 - [Run #532](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49332026326)：首次 Backend Job 在下载 `actions/setup-java` 时遇到 codeload 网络超时，未进入构建；重试失败 Job 后 Backend、Frontend、Database Integration 均通过（3/3），确认最新 README 与架构路线图提交没有引入代码回归。
-- D6 公开地图不返回工单和坐标质量问题；未核验坐标不提供精确位置。公众热力图执行小样本抑制；业务管理员的可见范围取 GIS、区域、设施和工单权限交集。
+- [Run #533](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49340753125)：Backend、Frontend、Database Integration 3/3 全部通过；D6 28 项 HTTP 检查通过，D3/D4/D5 回归通过，V3→V20 存量升级链全部通过，特别验证 V19→V20 空间快照回填、历史记录保留、不可变触发器及 GIS 质量台账运行账户只读权限。当前代码审查又发现公开地图返回了 `verification` 状态及未核验数量汇总，与“公众不接触内部质量元数据”的权限边界不一致；已修正为公开 DTO 不返回该字段和内部汇总，并补充自动化断言，等待下一轮 CI。
+- D6 公开地图不返回工单和坐标质量问题；未核验坐标不提供精确位置，公开 DTO 不暴露 verification 状态及内部质量汇总。公众热力图执行小样本抑制；业务管理员的可见范围取 GIS、区域、设施和工单权限交集。
 - 目前不合并、不部署、不修改 main/develop。真实校园边界导入、不同角色浏览器人工验收及代码审查仍需单独完成。

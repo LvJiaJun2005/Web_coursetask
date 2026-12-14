@@ -87,7 +87,7 @@ V20 对存量工单按 created_at 回填位置历史和边界版本。缺失或�
 | 维修人员 | 当前有效派单及其关联设施、已核验空间点 | 不允许 | 当前有效服务工单区域内 | 不允许 |
 | 验收人员 | 当前有效验收指派及其关联设施、已核验空间点 | 不允许 | 不允许 | 不允许 |
 
-普通用户的地图不会返回未核验点的精确坐标，也不通过 bbox 查询、工单标记或质量字段间接暴露未核验位置。
+普通用户的地图不会返回未核验点的精确坐标、verification 状态、未核验设施汇总或坐标质量问题数量，也不通过 bbox 查询、工单标记或质量字段间接暴露未核验位置；公开设施仅以是否存在可绘制的已核验坐标决定是否显示地图点。
 
 ## 5. 前端入口
 
@@ -123,6 +123,7 @@ CI 通过仅代表自动化检查通过；真实校园边界数据核验、不�
 - Run #530：Backend、Frontend、Database Integration 3/3 全部通过。D3、D4、D5 集成回归通过；D6 GIS 28 项 HTTP 检查通过。V3→V20 全部存量升级链通过；V19→V20 验证空间快照回填、不可变触发器、既有业务历史不变和运行账号只读权限。
 - Run #531：文档同步后的 Backend、Frontend、Database Integration 3/3 通过。
 - Run #532：最新 README 与总体架构文档提交的首次 Backend Job 在下载 `actions/setup-java` 时发生 codeload 网络超时；重试失败 Job 后 Backend、Frontend、Database Integration 3/3 全部通过。
+- [Run #533](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49340753125)：Backend、Frontend、Database Integration 3/3 全部通过；D6 28 项 HTTP 检查通过，D3/D4/D5 回归通过，V3→V20 存量升级链全部通过，特别验证 V19→V20 空间快照回填、历史记录保留、不可变触发器及 GIS 质量台账运行账户只读权限。当前代码审查又发现公开地图返回了 `verification` 状态及未核验数量汇总，与“公众不接触内部质量元数据”的权限边界不一致；已修正为公开 DTO 不返回该字段和内部汇总，并补充自动化断言，等待下一轮 CI。
 
 ## 7. 当前限制与后续工作
 

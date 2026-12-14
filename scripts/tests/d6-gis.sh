@@ -148,7 +148,9 @@ check --argjson f "$facility_id" \
 
 request campus GET /api/gis/map 200
 check --argjson f "$facility_id" \
-  'any(.data.facilities.features[];.id==$f and .properties.verification=="UNVERIFIED" and .geometry==null)'
+  'any(.data.facilities.features[];.id==$f and (.properties|has("verification")|not) and .geometry==null)'
+check '(.data.summary|has("unverifiedFacilityCount")|not) and (.data.summary|has("openDataQualityIssueCount")|not)'
+check '.data.summary.verifiedFacilityCount==([.data.facilities.features[]|select(.geometry!=null)]|length)'
 check --argjson p "$private_facility_id" 'all(.data.facilities.features[];.id!=$p)'
 check '(.data.workOrders.features|length)==0 and (.data.dataQualityIssues.features|length)==0'
 check 'all(.data.facilities.features[]; (has("internalNote")|not) and (has("qualityIssue")|not) and (has("longitude")|not) and (has("latitude")|not))'

@@ -526,9 +526,9 @@ export interface GisMapData {
     boundaryCount: number
     facilityCount: number
     verifiedFacilityCount: number
-    unverifiedFacilityCount: number
+    unverifiedFacilityCount?: number
     workOrderCount: number
-    openDataQualityIssueCount: number
+    openDataQualityIssueCount?: number
   }
   basemap: { mode: string; externalTiles: boolean; notice: string }
 }
