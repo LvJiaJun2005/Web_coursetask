@@ -12,7 +12,11 @@ export PGPASSWORD="$DB_PASSWORD"
 export MIGRATION_DB_URL="jdbc:postgresql://${MIGRATION_DB_HOST:-${DB_HOST:-localhost}}:$DB_PORT/$db?currentSchema=app"
 query() { psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -p "$DB_PORT" -U app_runtime -d "$db" "$@"; }
 
-[[ "$(query -c "SELECT max(version) FROM app.flyway_schema_history WHERE success")" == "17" ]]
+actual_before_version="$(query -c "SELECT max(version::integer) FROM app.flyway_schema_history WHERE success")"
+if [[ "$actual_before_version" != "17" ]]; then
+  echo "Expected populated upgrade database at V17 before D5 upgrade; found V${actual_before_version:-none}." >&2
+  exit 1
+fi
 before_orders="$(query -c "SELECT md5(COALESCE(string_agg(concat_ws('|',id,work_order_no,facility_id,facility_no_snapshot,facility_name_snapshot,region_id_snapshot,region_name_snapshot,facility_category_id,facility_category_name_snapshot,fault_category_id,global_category_version_id,COALESCE(region_category_version_id::text,''),event_description,priority,status,created_by,COALESCE(current_technician_user_id::text,''),current_acceptance_user_id,row_version,created_at::text,updated_at::text),'|' ORDER BY id),'')) FROM app.work_orders")"
 before_events="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(e)::text,'|' ORDER BY id),'')) FROM app.work_order_events e")"
 before_notifications="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(n)::text,'|' ORDER BY id),'')) FROM app.user_notifications n")"
@@ -125,7 +129,11 @@ before_v19_decisions="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(d):
 
 mvn -B -pl backend flyway:migrate -Dflyway.target=19
 
-[[ "$(query -c "SELECT max(version) FROM app.flyway_schema_history WHERE success")" == "19" ]]
+actual_after_version="$(query -c "SELECT max(version::integer) FROM app.flyway_schema_history WHERE success")"
+if [[ "$actual_after_version" != "19" ]]; then
+  echo "Expected populated upgrade database at V19 after D5 upgrade; found V${actual_after_version:-none}." >&2
+  exit 1
+fi
 after_v19_orders="$(query -c "SELECT md5(COALESCE(string_agg(concat_ws('|',id,work_order_no,status,row_version,updated_at::text),'|' ORDER BY id),'')) FROM app.work_orders")"
 after_v19_events="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(e)::text,'|' ORDER BY id),'')) FROM app.work_order_events e")"
 after_v19_notifications="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(n)::text,'|' ORDER BY id),'')) FROM app.user_notifications n")"

@@ -246,3 +246,12 @@ CI 增加了并发组 `CI-PR-14`，同一 PR 有新提交时会取消旧运行�
 - CI 新增宿主机侧预检：通过 `127.0.0.1:$POSTGRES_PORT` 执行 `pg_isready` 和带密码的 `SELECT 1`；失败时输出 Compose 端口映射、容器状态和最近 100 行数据库日志。
 - 新增 `MIGRATION_DB_HOST=127.0.0.1`，`scripts/db/migrate.sh` 和 V17→V19 存量升级脚本的 Flyway JDBC URL 优先使用该变量。应用数据源仍使用 `DB_HOST=localhost`，不改变应用运行配置；psql 仍按原配置执行。
 - 这是一项连接路径诊断与确定性改进，不把 Run #504 的 EOF 直接断言为 IPv6 根因。修复后的 Backend、Frontend、Database Integration 仍需完整重跑；人工验收继续单独待办。
+
+
+## 13. Run #505：V17→V19 存量升级版本判断修正（2026-12-14）
+
+- Run #505 的 Backend、Frontend 通过；宿主机 PostgreSQL IPv4 连接预检、Flyway 初始迁移、Spring Boot 认证/会话生命周期、D1/D2/D3/D4 集成以及 D5 真实浏览器/API 验收返修均通过。D5 脚本报告 48 项 HTTP 检查通过，覆盖拒绝验收、追加式指派/决定历史、第二轮派单维修、最终验收和双管理员特殊终止。
+- V7→V17 存量升级链的 Flyway 迁移和每一阶段断言均执行成功，包括 V14→V15、V15→V16、V16→V17；D4 V16→V17 脚本最后输出 populated upgrade passed。
+- 随后 D4 V17 脚本调用 D5 V17→V19 存量升级脚本。该脚本在执行 V18 迁移之前，以 `SELECT max(version)` 检查当前版本。Flyway `version` 字段是文本类型，`max(version)` 按字符串排序，不能可靠表示数值最高版本；因此 V17 前置断言错误退出，V18/V19 未执行。
+- 已将前置与后置检查分别改为 `max(version::integer)`，并在版本不匹配时输出期望/实际版本。未放宽迁移目标或数据历史校验。
+- Run #505 整体仍为 2/3 Job 通过；本次修复提交后的 CI 必须实际执行并通过 V17→V18→V19、迁移前后业务历史摘要一致性、触发器与最小权限检查。人工验收仍单独待办。
