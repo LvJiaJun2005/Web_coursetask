@@ -31,22 +31,18 @@ before_decisions="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(d)::tex
 # Seed one pre-V20 unverified latest location so the migration's quality-issue backfill is observable.
 probe_info="$(migrator_query "
   WITH candidate AS (
-    SELECT f.id AS facility_id,h.region_id,h.point,
+    SELECT f.id AS facility_id,f.region_id,
       (SELECT id FROM app.users WHERE status='ACTIVE' ORDER BY id LIMIT 1) AS actor_id
     FROM app.facilities f
-    JOIN LATERAL (
-      SELECT x.* FROM app.facility_location_history x
-      WHERE x.facility_id=f.id AND x.point IS NOT NULL
-      ORDER BY x.recorded_at DESC,x.id DESC LIMIT 1
-    ) h ON TRUE
     ORDER BY f.id LIMIT 1
   )
   INSERT INTO app.facility_location_history(
     facility_id,region_id,point,verification,quality_issue,source,accuracy_note,reason,actor_id,recorded_at
   )
-  SELECT facility_id,region_id,point,'UNVERIFIED','D6_UPGRADE_BACKFILL_PROBE',
-    'D6 V20 upgrade test','Synthetic non-production probe',
-    'Verify V20 backfills pre-existing coordinate quality issues.',actor_id,clock_timestamp()
+  SELECT facility_id,region_id,public.ST_SetSRID(public.ST_MakePoint(120.5,30.5),4326),
+    'UNVERIFIED','D6_UPGRADE_BACKFILL_PROBE',
+    'D6 V20 upgrade test','Synthetic non-production probe coordinate',
+    'Verify V20 backfills a pre-existing unverified coordinate quality issue.',actor_id,clock_timestamp()
   FROM candidate
   RETURNING facility_id || '|' || id
 ")"
