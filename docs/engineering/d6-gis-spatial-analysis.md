@@ -121,6 +121,8 @@ CI 通过仅代表自动化检查通过；真实校园边界数据核验、不�
 - Run #527：Backend、Frontend、D3 登录、D4/D5 回归及 V3→V19 存量升级链通过；V19→V20 迁移成功，但原不可变快照探针未命中历史工单，因为测试位置记录时间晚于工单创建时间。
 - Run #529：D3 认证与会话检查通过；数据库集成在 Playwright WebServer 启动时发现端口 49732 已被占用，D6 未执行。CI 随后改为按 Job 分段动态探测空闲 TCP 端口。
 - Run #530：Backend、Frontend、Database Integration 3/3 全部通过。D3、D4、D5 集成回归通过；D6 GIS 28 项 HTTP 检查通过。V3→V20 全部存量升级链通过；V19→V20 验证空间快照回填、不可变触发器、既有业务历史不变和运行账号只读权限。
+- Run #531：文档同步后的 Backend、Frontend、Database Integration 3/3 通过。
+- Run #532：最新 README 与总体架构文档提交的首次 Backend Job 在下载 `actions/setup-java` 时发生 codeload 网络超时；重试失败 Job 后 Backend、Frontend、Database Integration 3/3 全部通过。
 
 ## 7. 当前限制与后续工作
 

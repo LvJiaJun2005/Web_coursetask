@@ -206,5 +206,6 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - [Run #529](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49327319732)：数据库集成在 D3 浏览器测试启动时遇到本轮 Playwright 端口 49732 已被占用，未到达 D6 和 V19→V20；Frontend/Backend Job 结果待本轮结束。CI 现改为动态探测空闲端口，后续需重新验证。
 - [Run #530](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49328854452)：Backend、Frontend、Database Integration 3/3 全部通过。D3 54 项 HTTP 检查及真实浏览器工单流程通过；D4-1 派单集成通过，D4-2 40 项、D4-3 49 项 HTTP 检查通过；D5 48 项 HTTP 检查通过；D6 GIS 28 项 HTTP 检查通过。V3→V20 全部存量升级链通过，V19→V20 验证空间快照历史回填、不可变触发器、旧业务历史不变及运行账号只读权限。CI 端口改为按 Job 分段动态探测空闲端口，解决 49732 被占用问题。
 - Run #531：仅 README、D6 工程说明和 PR 描述同步后的文档复核；Backend、Frontend、Database Integration 3/3 通过，确认文档提交未引入构建或集成回归。
+- [Run #532](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49332026326)：首次 Backend Job 在下载 `actions/setup-java` 时遇到 codeload 网络超时，未进入构建；重试失败 Job 后 Backend、Frontend、Database Integration 均通过（3/3），确认最新 README 与架构路线图提交没有引入代码回归。
 - D6 公开地图不返回工单和坐标质量问题；未核验坐标不提供精确位置。公众热力图执行小样本抑制；业务管理员的可见范围取 GIS、区域、设施和工单权限交集。
 - 目前不合并、不部署、不修改 main/develop。真实校园边界导入、不同角色浏览器人工验收及代码审查仍需单独完成。
