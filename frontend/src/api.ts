@@ -575,10 +575,15 @@ export interface GisHeatmapData {
 export const gis = {
   map: (params = new URLSearchParams()) => {
     const query = params.toString()
-    return request<{ data: GisMapData }>('/gis/map' + (query ? '?' + query : ''))
+    return request<{ data: GisMapData }>('/gis/map-data' + (query ? '?' + query : ''))
   },
   heatmap: (params = new URLSearchParams()) =>
     request<{ data: GisHeatmapData }>('/gis/heatmap?' + params.toString()),
+  regionStatistics: (regionId: number, params = new URLSearchParams()) => {
+    const query = params.toString()
+    return request<{ data: GisHeatmapData }>(`/gis/regions/${encodeURIComponent(String(regionId))}/statistics` +
+      (query ? '?' + query : ''))
+  },
   nearby: (longitude: number, latitude: number, radiusMeters = 3000) =>
     request<{ data: { facilityNo: string; name: string; longitude: number; latitude: number; distanceMeters: number }[] }>(
       '/gis/nearby?' + new URLSearchParams({

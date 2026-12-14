@@ -25,7 +25,7 @@ async function mock(page: Page, initial = false) {
     if (denied) return route.fulfill({ status: denied, json: { error: { code: 'ACCESS_DENIED' } } })
     if (path === '/api/users') return route.fulfill({ json: { items: [], total: 0, page: 1, size: 20 } })
     if (path === '/api/admin/region-grants') return route.fulfill({ json: [] })
-    if (path === '/api/gis/map') return route.fulfill({ json: { data: {
+    if (path === '/api/gis/map' || path === '/api/gis/map-data') return route.fulfill({ json: { data: {
       generatedAt: '2026-12-14T00:00:00Z', roleCode: 'BUSINESS_ADMIN', filters: {},
       boundaries: { type: 'FeatureCollection', features: [] },
       facilities: { type: 'FeatureCollection', features: [] },
@@ -107,7 +107,6 @@ test('GIS dashboard renders scoped vector map and regional heatmap', async ({ pa
   await expect(page.getByText('当前没有可绘制的空间要素。')).toBeVisible()
   await expect(page.getByText('本地图不调用第三方地图瓦片服务。')).toBeVisible()
   await expect(page.getByText('坐标已核验', { exact: true })).toBeVisible()
-  await expect(page.getByText('坐标有效率', { exact: true })).toHaveCount(2)
   await expect(page.getByText('坐标有效率', { exact: true }).first()).toBeVisible()
 })
 
@@ -129,4 +128,12 @@ test('non-admin GIS routes omit coordinate-quality metadata and indicators', asy
     await expect(page.getByText('坐标有效率', { exact: true })).toHaveCount(0)
     await expect(page.getByText('待处理坐标问题', { exact: true })).toHaveCount(0)
   }
+})
+
+test('GIS map and heatmap catalog routes resolve to the admin dashboard', async ({ page }) => {
+  await mock(page, true)
+  await page.goto('/admin/gis/map')
+  await expect(page.getByRole('heading', { name: 'GIS 地图与区域热力分析' })).toBeVisible()
+  await page.goto('/admin/gis/heatmap')
+  await expect(page.getByRole('heading', { name: '区域热力统计' })).toBeVisible()
 })

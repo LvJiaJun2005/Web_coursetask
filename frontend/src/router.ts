@@ -37,6 +37,8 @@ export const router = createRouter({
     { path: '/admin/work-orders', component: WorkOrders, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/admin/acceptance', component: AdminAcceptance, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/admin/gis', component: GisDashboard, meta: { role: 'BUSINESS_ADMIN' } },
+    { path: '/admin/gis/map', component: GisDashboard, meta: { role: 'BUSINESS_ADMIN' } },
+    { path: '/admin/gis/heatmap', component: GisDashboard, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/campus/gis', component: GisDashboard, meta: { role: 'CAMPUS_USER' } },
     { path: '/technician/gis', component: GisDashboard, meta: { role: 'TECHNICIAN' } },
     { path: '/acceptor/gis', component: GisDashboard, meta: { role: 'ACCEPTOR' } },

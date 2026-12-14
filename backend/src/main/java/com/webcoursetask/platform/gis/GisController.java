@@ -4,6 +4,7 @@ import com.webcoursetask.platform.auth.AppUserPrincipal;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -20,7 +21,7 @@ public class GisController {
         this.gis = gis;
     }
 
-    @GetMapping("/map")
+    @GetMapping({"/map", "/map-data"})
     public Map<String,Object> map(@AuthenticationPrincipal AppUserPrincipal actor,
         @RequestParam(required=false) Long regionId,
         @RequestParam(required=false) Long facilityCategoryId,
@@ -41,6 +42,21 @@ public class GisController {
     @GetMapping("/heatmap")
     public Map<String,Object> heatmap(@AuthenticationPrincipal AppUserPrincipal actor,
         @RequestParam(required=false) Long regionId,
+        @RequestParam(required=false) Long facilityCategoryId,
+        @RequestParam(required=false) Long faultCategoryId,
+        @RequestParam(required=false) String workOrderStatus,
+        @RequestParam(defaultValue="30d") String period,
+        @RequestParam(required=false) String from,
+        @RequestParam(required=false) String to,
+        @RequestParam(defaultValue="EVENT_COUNT") String metric) {
+        var filter = new GisService.HeatmapFilter(regionId,facilityCategoryId,faultCategoryId,
+            workOrderStatus,period,from,to,metric);
+        return Map.of("data",gis.heatmap(actor,filter));
+    }
+
+    @GetMapping("/regions/{regionId}/statistics")
+    public Map<String,Object> regionStatistics(@AuthenticationPrincipal AppUserPrincipal actor,
+        @PathVariable Long regionId,
         @RequestParam(required=false) Long facilityCategoryId,
         @RequestParam(required=false) Long faultCategoryId,
         @RequestParam(required=false) String workOrderStatus,
