@@ -146,7 +146,7 @@ CREATE FUNCTION app.protect_work_order_spatial_snapshot()
 RETURNS trigger LANGUAGE plpgsql AS $protect_spatial$
 BEGIN
   IF NEW.facility_location_history_id IS DISTINCT FROM OLD.facility_location_history_id
-    OR NEW.facility_point_snapshot IS DISTINCT FROM OLD.facility_point_snapshot
+    OR public.ST_AsEWKB(NEW.facility_point_snapshot) IS DISTINCT FROM public.ST_AsEWKB(OLD.facility_point_snapshot)
     OR NEW.region_boundary_version_id IS DISTINCT FROM OLD.region_boundary_version_id
     OR NEW.campus_boundary_version_id IS DISTINCT FROM OLD.campus_boundary_version_id
     OR NEW.coordinate_verification_snapshot IS DISTINCT FROM OLD.coordinate_verification_snapshot

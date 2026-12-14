@@ -27,7 +27,7 @@ app.work_orders 新增：
 | coordinate_verification_snapshot | MISSING / UNVERIFIED / VERIFIED |
 | spatial_snapshot_recorded_at | 空间快照记录时间，与工单创建时间一致 |
 
-work_order_spatial_snapshot_capture 在 INSERT 时根据工单创建时间选择当时有效的位置与边界版本；work_order_spatial_snapshot_update_guard 禁止后续修改这些空间快照字段。
+work_order_spatial_snapshot_capture 在 INSERT 时根据工单创建时间选择当时有效的位置与边界版本；work_order_spatial_snapshot_update_guard 禁止后续修改这些空间快照字段。Point 字段的不可变比较采用 ST_AsEWKB 转为二进制后比较，避免 PostGIS geometry 的等值运算符重载歧义影响普通工单更新。D4 优先级变更回归测试覆盖了这一保护触发器与既有业务更新的共存。
 
 V20 对存量工单按 created_at 回填位置历史和边界版本。缺失或未核验数据保留为明确状态，不将其伪装成有效坐标。
 

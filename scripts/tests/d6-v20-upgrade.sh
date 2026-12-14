@@ -81,7 +81,7 @@ SELECT
       ORDER BY h.recorded_at DESC,h.id DESC LIMIT 1
     ) l ON TRUE
     WHERE w.facility_location_history_id IS DISTINCT FROM l.id
-       OR w.facility_point_snapshot IS DISTINCT FROM l.point
+       OR public.ST_AsEWKB(w.facility_point_snapshot) IS DISTINCT FROM public.ST_AsEWKB(l.point)
   )
   AND NOT EXISTS(
     SELECT 1 FROM app.work_orders w
