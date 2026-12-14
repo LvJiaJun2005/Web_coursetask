@@ -37,5 +37,5 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 
 - D0–D3 已进入 `develop`。
 - D4 位于功能分支并通过 PR #13 的 CI Run #432（Backend、Frontend、Database Integration 3/3）；PR #13 仍为 Draft，人工验收未完成。
-- D5 位于 `feature/d5-acceptance-rework`，以 D4 为基线堆叠开发；PR #14 仍为 Draft。Run #502 的 Backend/Frontend 通过，Database Integration 的 D1/D2/D3/D4 与 D5 首轮浏览器拒绝验收通过，但第二轮返修派单失败。根因是 V10 派单触发器只允许 `DISPATCHED`，未覆盖 D5 `REWORKING`。新增 V19 以最新 `REWORK_REQUIRED` 维修轮次、上一位已接单维修人员的同事务撤销和匹配追加事件作为严格门槛；普通 D4 派单状态规则不放宽。V17→V19 存量升级和 D5 完整返修/最终验收/特殊终止仍待新 CI 验证。特殊终止历史 API 返回申请时与审批时状态/版本，管理员界面展示两组快照。CI 使用同一 PR 并发组取消过时运行。
+- D5 位于 `feature/d5-acceptance-rework`，以 D4 为基线堆叠开发；PR #14 仍为 Draft。Run #503 的 Backend/Frontend 通过，Database Integration 中 D1/D2/D3/D4 与 D5 完整浏览器/API返修流程通过。V7→V17 存量升级链在 D4 V13 测试脚本的复合主键排序错误处失败，V17→V19 尚未执行；已修正脚本并启用快照失败传播，新 CI 待验证。D5 仍未获得 3/3 完整 CI 通过证据，人工验收也未完成。特殊终止历史 API 返回申请时与审批时状态/版本，管理员界面展示两组快照。CI 使用同一 PR 并发组取消过时运行。
 - D4/D5 尚未合并至 `develop`，也未部署。后续合并顺序必须先 D4、后 D5。

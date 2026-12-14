@@ -96,8 +96,8 @@ PENDING_ACCEPTANCE
 
 ## 7. 当前待完成事项
 
-1. 等待本轮 V19 提交触发的最新 PR #14 完整 CI；Run #502 是 V19 修复前的失败基线，不能作为修复通过证据。
-2. 检查 Backend、Frontend、Database Integration 全部结果；重点确认 V18/V19 迁移、V17→V19 存量升级、D5 返修第二轮派单、维修与最终验收、特殊终止审批和幂等测试。
+1. 等待修复后的最新 PR #14 完整 CI；Run #503 的 Backend/Frontend 与 D5 核心集成流程通过，但 V7→V17 存量升级测试因复合主键排序错误失败，V17→V19 未执行。
+2. 检查 Backend、Frontend、Database Integration 全部结果；重点确认修正后的 V7→V17 升级链、V17→V19 存量升级、D5 返修第二轮派单、维修与最终验收、特殊终止审批和幂等测试。
 3. 如发现编译、迁移、权限、并发或集成问题，修复后在最新提交重新执行完整 CI；不得把排队状态记录为通过。
 4. 重点人工验证：验收人员不能验收自己维修的工单；不同区域不可越权；两名管理员独立审批；通知失败时事务回滚；浏览器证据预览。
 5. D4 PR #13 合入 develop 并完成合并后 CI 后，再将 D5 PR #14 的目标分支切换为 develop，并重新跑完整 CI。
@@ -132,7 +132,7 @@ PENDING_ACCEPTANCE
 ### 8.3 最新 PR 与 CI
 
 - D4 PR #13：Run #432 的三个 Job 全部成功（3/3），但 PR 仍为 Draft，人工验收待完成。
-- D5 PR #14：最新 Run #502 的 Backend/Frontend 通过；Database Integration 已通过 D1/D2/D3/D4 与 D5 首轮浏览器拒绝验收，但在返修后第二轮派单处失败（V10 触发器未允许 REWORKING）。V19 已针对该路径增加受限触发器覆盖；修复后的完整 CI 尚待执行。
+- D5 PR #14：最新 Run #503 的 Backend/Frontend 通过；Database Integration 已通过 D1/D2/D3/D4 和 D5 完整浏览器/API返修流程。V7→V17 存量升级在 D4 V13 测试脚本的复合主键排序处失败，V17→V19 未执行；脚本已修正，等待新 CI。
 - 本轮没有合并 PR、没有部署，也没有修改 `main` 或 `develop`。本次提交会触发新的 PR CI；合并前以 PR #14 Checks 页最新运行结果为准。
 - PR head 每次更新都会触发新 CI；Run #457 和 #486 均对应修复前代码，不得用作本轮修复的验收证据。合并前以 PR #14 Checks 页最新一次完整结果为准。
 
@@ -229,3 +229,11 @@ CI 增加了并发组 `CI-PR-14`，同一 PR 有新提交时会取消旧运行�
 - D5 集成脚本检查两个触发函数的窄化条件，并通过负向事务探针验证：没有匹配撤销事件时，即使尝试在同一事务撤销旧指派，也不能插入下一轮指派。
 - 存量升级脚本验证 V17→V18→V19，比较 V19 前后工单、维修指派、维修轮次、验收决定、事件和通知历史摘要不变，并检查两个触发函数定义。
 - 最新 Run #502 不作为 V19 修复通过证据；必须以新提交的 Backend、Frontend、Database Integration 全部成功为准。人工验收仍单独待办。
+
+
+## 11. Run #503：存量升级测试脚本修正（2026-12-14）
+
+- Run #503 的 Backend、Frontend 通过；Database Integration 的 D1/D2/D3/D4 与 D5 完整浏览器/API返修流程通过，说明 V19 受限返修派单路径已通过真实集成测试。
+- 失败发生在 V7→V17 存量升级链的 `scripts/tests/d4-v13-upgrade.sh` 快照函数：`fault_category_qualification_requirements` 使用复合主键 `(set_id, qualification_id)`，没有 `id` 列，脚本却使用 `ORDER BY id`。相同快照在迁移前后执行，因此日志出现两次 `column "id" does not exist`。
+- 此前 `snapshot()` 在命令替换中执行，Bash 未继承 `errexit`，导致查询错误未终止快照，形成不可靠的升级验证。已启用 `shopt -s inherit_errexit`，使快照查询失败立即终止测试；并将排序键改为复合主键 `set_id, qualification_id`。
+- V17→V19 存量升级步骤因前置链失败而被跳过；新提交必须重新跑完整 CI，不能将 Run #503 记为 3/3 通过。

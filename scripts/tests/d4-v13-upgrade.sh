@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Verify a populated V12 database upgrades to V13 without rewriting business or qualification history.
 set -Eeuo pipefail
+shopt -s inherit_errexit
 [[ "${GITHUB_ACTIONS:-}" == true && "${D1_SECURITY_CI:-}" == 1 ]]
 cd "$(dirname "$0")/../.."
 set -a
@@ -31,7 +32,7 @@ snapshot() {
   query -c "SELECT md5(string_agg(row_to_json(q)::text,'|' ORDER BY id)) FROM app.technician_qualification_records q"
   query -c "SELECT md5(string_agg(row_to_json(q)::text,'|' ORDER BY id)) FROM app.technician_qualification_reviews q"
   query -c "SELECT md5(string_agg(row_to_json(s)::text,'|' ORDER BY id)) FROM app.fault_category_qualification_sets s"
-  query -c "SELECT md5(string_agg(row_to_json(q)::text,'|' ORDER BY id)) FROM app.fault_category_qualification_requirements q"
+  query -c "SELECT md5(string_agg(row_to_json(q)::text,'|' ORDER BY set_id,qualification_id)) FROM app.fault_category_qualification_requirements q"
   query -c "SELECT md5(string_agg(row_to_json(e)::text,'|' ORDER BY id)) FROM app.work_order_events e"
 }
 before="$(snapshot)"
