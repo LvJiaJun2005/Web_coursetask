@@ -195,6 +195,8 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 
 - PR [#15](https://github.com/LvJiaJun2005/Web_coursetask/pull/15) 为 D6 Draft PR，基于 D5 最新提交，依赖 D4 PR #13 与 D5 PR #14 的既有业务基线；当前仍未合并。
 - D6 初始 CI [Run #510](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49284694009) 暴露 GIS Service Java 文本块语法错误，后续已修复。
+- [Run #541](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49358860828)：Backend、Frontend 通过；D3/D4/D5 回归和 V3→V20 存量升级链继续执行。D6 测试在调用区域统计后未重新请求地图数据，误将上一响应用于 GeoJSON 断言；已在同一测试脚本中恢复地图响应，并补充维修人员工单空间元数据脱敏断言。
+- [Run #542](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49359860869)：Backend、Frontend、Database Integration 3/3 全部通过。Frontend Lint、TypeScript、Build、Playwright 全部通过；D3/D4/D5 回归通过；D6 GIS 40 项 HTTP 检查通过；V3→V20 完整存量升级链通过，特别验证 V19→V20 的工单空间快照回填、既有工单/设施/维修/验收/事件/通知/位置历史不变、不可变触发器和 GIS 质量台账运行账号只读权限。
 - [Run #514](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49301783984) 的 Backend Verify 通过；Database Integration 发现 V20 快照保护触发器对 geometry 使用等值比较，导致既有 D4 优先级更新返回 500。已改为比较 EWKB。该运行的 Frontend Job 在下载 setup-node action 时因本机 runner 代理访问 codeload 超时，未进入前端构建。
 - [Run #516](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49307110364) 的 Backend 和 Frontend 均通过；D4-1、D4-2、D4-3 与 D5 集成测试通过。D6 集成测试发现它引用了 D2 已被重命名并替换的旧设施名称，导致 fixture 查询为空。现已改为引用有效替换设施，并进一步独立抑制公开热力图的事件数、受影响设施数和未完成工单数，避免次级指标泄露小样本数据；下一轮 CI 待验证。
 - [Run #517](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49309091338) 的 Backend 与 Frontend 通过；D4、D5 集成测试仍全部通过。D6 测试执行到公开热力图汇总断言时失败，原因是测试脚本访问了 `.summary`，而接口响应结构实际为 `.data.summary`。已修正公众与管理员两处汇总断言的 JSON 路径。
@@ -210,4 +212,5 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - [Run #533](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49340753125)：Backend、Frontend、Database Integration 3/3 全部通过；D6 28 项 HTTP 检查通过，D3/D4/D5 回归通过，V3→V20 存量升级链全部通过，特别验证 V19→V20 空间快照回填、历史记录保留、不可变触发器及 GIS 质量台账运行账户只读权限。当前代码审查又发现公开地图返回了 `verification` 状态及未核验数量汇总，与“公众不接触内部质量元数据”的权限边界不一致；已修正为公开 DTO 不返回该字段和内部汇总，并补充自动化断言，等待下一轮 CI。
 - [Run #536](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49348495012) 第 2 次尝试最终 3/3 通过：Backend Maven Verify、Frontend Lint/TypeScript/Build/Playwright、Database Integration 均成功。数据库集成通过 D3/D4/D5 回归、D6 GIS 28 项 HTTP 检查及 V3→V20 完整存量升级链；V19→V20 验证工单空间快照回填、历史数据不变、触发器恢复和 GIS 质量台账运行账号只读权限。首次尝试仅因自托管 runner 下载 setup-node action 超时，单独重跑 Frontend Job 后成功。公开地图 DTO 已移除 verification 状态及内部质量汇总，新增断言已通过。
 - D6 公开地图不返回工单和坐标质量问题；未核验坐标不提供精确位置，公开 DTO 不暴露 verification 状态及内部质量汇总。公众热力图执行小样本抑制；业务管理员的可见范围取 GIS、区域、设施和工单权限交集。
+- 当前 D6 地图采用本地 SVG 与 CSS 图表；V1.5 方案中提及的 Leaflet/ECharts 尚未接入，作为待对齐的技术实现差异单独保留，不将其误报为已完成。
 - 目前不合并、不部署、不修改 main/develop。真实校园边界导入、不同角色浏览器人工验收及代码审查仍需单独完成。

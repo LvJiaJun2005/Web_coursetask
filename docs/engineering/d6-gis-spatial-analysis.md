@@ -129,6 +129,8 @@ CI 通过仅代表自动化检查通过；真实校园边界数据核验、不�
 - Run #532：最新 README 与总体架构文档提交的首次 Backend Job 在下载 `actions/setup-java` 时发生 codeload 网络超时；重试失败 Job 后 Backend、Frontend、Database Integration 3/3 全部通过。
 - [Run #533](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49340753125)：Backend、Frontend、Database Integration 3/3 全部通过；D6 28 项 HTTP 检查通过，D3/D4/D5 回归通过，V3→V20 存量升级链全部通过，特别验证 V19→V20 空间快照回填、历史记录保留、不可变触发器及 GIS 质量台账运行账户只读权限。当前代码审查又发现公开地图返回了 `verification` 状态及未核验数量汇总，与“公众不接触内部质量元数据”的权限边界不一致；已修正为公开 DTO 不返回该字段和内部汇总，并补充自动化断言，等待下一轮 CI。
 - [Run #536](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49348495012) 第 2 次尝试最终 3/3 通过。Backend Maven Verify、Frontend lint/type-check/build/Playwright 和 Database Integration 均成功；D6 GIS 28 项 HTTP 检查、D3/D4/D5 回归及 V3→V20 完整存量升级链全部通过。V19→V20 已验证空间快照回填、既有业务历史摘要不变、不可变保护触发器恢复，以及 GIS 质量台账运行账户只读权限。首次尝试的 Frontend Job 因下载 setup-node action 网络超时失败，单独重跑该 Job 后通过。公开地图 DTO 不再返回 verification 状态、未核验设施数量或质量问题数量；新增隐私断言通过。
+- [Run #541](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49358860828)：Backend、Frontend 通过；D3/D4/D5 回归与 V3→V20 升级链通过。D6 地图数据断言使用了区域统计请求留下的上一份响应，属于测试顺序错误，并非 GIS API 数据错误；已在区域统计断言后重新请求地图，并增加维修人员工单空间元数据脱敏断言。
+- [Run #542](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49359860869)：Backend、Frontend、Database Integration 3/3 全部通过。Frontend Lint、TypeScript、Build、Playwright 成功；D6 GIS 40 项 HTTP 检查通过；D3/D4/D5 回归通过；V3→V20 存量升级链全部通过。V19→V20 重点验证历史空间快照回填、既有业务历史保持不变、不可变触发器恢复和 GIS 质量台账运行账号只读权限。
 
 ## 7. 当前限制与后续工作
 
@@ -136,4 +138,5 @@ CI 通过仅代表自动化检查通过；真实校园边界数据核验、不�
 - 真实校园边界应由管理员导入并审核 GeoJSON，不能使用 CI 合成边界代替生产边界。
 - 设施坐标须有来源、采集时间、精度说明和核验结果；定位仅作为辅助信息，不能以浏览器定位自动覆盖已核验档案。
 - 数据质量问题当前提供列表与地图展示；后续可增加受权限保护的逐条复核/解决工作流，并保留完整处理历史。
+- 当前地图使用本地 SVG 矢量渲染，图表使用 CSS/SVG；V1.5 方案中的 Leaflet/ECharts 尚未接入。若要求严格遵循该技术选型，需在后续专项中完成依赖引入、交互迁移和浏览器回归，当前不将其宣称为已完成。
 - D6 不改变 D0–D5 的业务状态机，不修改 main，不部署。

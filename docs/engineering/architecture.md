@@ -39,5 +39,5 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 - D0–D3 已进入 `develop`。
 - D4 位于功能分支，PR #13 仍为 Draft；自动化 CI Run #432 的 Backend、Frontend、Database Integration 3/3 通过。真实业务人工验收与最终代码审查尚未完成。
 - D5 位于 `feature/d5-acceptance-rework`，PR #14 仍为 Draft，目标分支为 `develop`；最新记录的 CI Run #509 为 3/3 通过。D5 48 项 HTTP/真实浏览器验收返修测试及 V3→V19 存量升级链通过；真实业务人工验收与最终代码审查尚未完成。
-- D6 位于 `feature/d6-gis-spatial-analysis`，PR #15 仍为 Draft，目标分支为 `develop`。CI [Run #539](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49357297914)：Backend 与 Database Integration 通过，D6 GIS 36 项 HTTP 检查及 V3→V20 存量升级链通过；Frontend 的 6 项 Playwright 中 5 项通过，唯一失败是坐标有效率文本定位存在两个匹配节点，断言已修正。此前 Run #536 已验证公开地图不返回坐标 verification 状态及内部质量汇总；当前也将坐标有效率和核验计数限制为业务管理员可见。真实校园边界导入、四角色人工浏览器验收和最终代码审查仍待完成。
+- D6 位于 `feature/d6-gis-spatial-analysis`，PR #15 仍为 Draft，目标分支为 `develop`。CI [Run #542](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49359860869) 的 Backend、Frontend、Database Integration 3/3 全部通过：Frontend Lint/TypeScript/Build/Playwright 通过，D6 GIS 40 项 HTTP 检查通过，D3/D4/D5 集成回归通过，V3→V20 完整存量升级链通过；V19→V20 验证工单空间快照回填、历史业务数据不变、不可变触发器恢复和 GIS 质量台账运行账号只读权限。D6 仍待真实校园边界导入、四角色真实浏览器人工验收和最终代码审查。当前本地 SVG/CSS 图表实现与 V1.5 方案中的 Leaflet/ECharts 选型存在差异，尚未完成技术栈对齐.
 - D4、D5、D6 均尚未合并至 `develop`，也未部署。合并顺序必须为 D4 → D5 → D6；每次合并后都需重新检查后续 PR 的差异基线和目标分支 CI。真实校园边界 GeoJSON 导入、四类角色浏览器人工验收和最终代码审查仍待完成。
