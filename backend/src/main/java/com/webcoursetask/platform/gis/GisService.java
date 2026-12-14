@@ -297,8 +297,11 @@ public class GisService {
             List<Long> boundaries = intersection(gis,authorization.accessibleRegionIds(actor.id(),"REGION_READ"));
             List<Long> facilities = intersection(gis,authorization.accessibleRegionIds(actor.id(),"FACILITY_READ"));
             List<Long> orders = intersection(gis,authorization.accessibleRegionIds(actor.id(),"WORK_ORDER_READ_SCOPED"));
-            return new Scope(narrow(boundaries,regionFilter),narrow(facilities,regionFilter),
-                narrow(orders,regionFilter),false,true,false,false);
+            if (regionFilter!=null && !boundaries.contains(regionFilter)
+                && !facilities.contains(regionFilter) && !orders.contains(regionFilter))
+                throw new RegionAuthorizationService.RegionScopeDeniedException();
+            return new Scope(narrowAvailable(boundaries,regionFilter),narrowAvailable(facilities,regionFilter),
+                narrowAvailable(orders,regionFilter),false,true,false,false);
         }
         if (actor.roleCode() == RoleCode.CAMPUS_USER) {
             List<Long> active = jdbc.queryForList(
@@ -353,6 +356,11 @@ public class GisService {
         return jdbc.queryForList(
             "SELECT a.region_id FROM app.active_region_ancestry a WHERE a.ancestor_id=? AND a.region_id IN ("+
                 placeholders(base)+") ORDER BY a.region_id",Long.class,parameters.toArray());
+    }
+
+    private List<Long> narrowAvailable(List<Long> base,Long regionId) {
+        if (regionId==null || base.contains(regionId)) return narrow(base,regionId);
+        return List.of();
     }
 
     private List<Long> intersection(List<Long> left,List<Long> right) {

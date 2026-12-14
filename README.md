@@ -191,7 +191,7 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 
 ## D6 GIS 空间地图与区域热力分析
 
-见 [D6 GIS 空间地图与区域热力分析说明](docs/engineering/d6-gis-spatial-analysis.md)。D6 新增 V20 空间快照、坐标质量台账和 GIS_READ 权限；提供按角色裁剪的 GeoJSON 地图（规范入口 `/api/gis/map-data`，兼容 `/api/gis/map`）、区域热力、`/api/gis/regions/{id}/statistics` 区域统计、PostGIS 附近设施搜索及数据质量查询。前端使用 Leaflet 1.9.4 渲染本地 GeoJSON 矢量图层，并使用 ECharts 5.6.0 展示趋势与分类图表；不请求第三方地图瓦片。地图和热力图共享区域 ID、设施/故障分类、工单状态及日期范围筛选；没有已发布边界或核验坐标时显示空状态。
+见 [D6 GIS 空间地图与区域热力分析说明](docs/engineering/d6-gis-spatial-analysis.md)。D6 新增 V20 空间快照、坐标质量台账和 GIS_READ 权限；提供按角色裁剪的 GeoJSON 地图（规范入口 `/api/gis/map-data`，兼容 `/api/gis/map`）、区域热力、`/api/gis/regions/{id}/statistics` 区域统计、PostGIS 附近设施搜索及数据质量查询。前端使用 Leaflet 1.9.4 渲染本地 GeoJSON 矢量图层，并使用 ECharts 5.6.0 展示趋势与分类图表；不请求第三方地图瓦片。地图和热力图共享区域 ID、设施/故障分类、工单状态及日期范围筛选；没有已发布边界或核验坐标时显示空状态。 业务管理员各图层按对应权限独立裁剪：边界使用 GIS_READ + REGION_READ，设施/质量使用 GIS_READ + FACILITY_READ，工单使用 GIS_READ + WORK_ORDER_READ_SCOPED。
 
 - PR [#15](https://github.com/LvJiaJun2005/Web_coursetask/pull/15) 为 D6 Draft PR，基于 D5 最新提交，依赖 D4 PR #13 与 D5 PR #14 的既有业务基线；当前仍未合并。
 - D6 初始 CI [Run #510](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49284694009) 暴露 GIS Service Java 文本块语法错误，后续已修复。
