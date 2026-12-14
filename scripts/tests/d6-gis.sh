@@ -155,6 +155,23 @@ check --argjson p "$private_facility_id" 'all(.data.facilities.features[];.id!=$
 check '(.data.workOrders.features|length)==0 and (.data.dataQualityIssues.features|length)==0'
 check 'all(.data.facilities.features[]; (has("internalNote")|not) and (has("qualityIssue")|not) and (has("longitude")|not) and (has("latitude")|not))'
 
+# The technician sees only current active assignments, even when a closed order retains the historical technician pointer.
+technician_password='D4TestOnly-2026-Strong!'
+tech_id=$(sql "SELECT id FROM app.users WHERE username='d4-qualification-tech' AND role_code='TECHNICIAN' AND status='ACTIVE'")
+closed_tech_orders=$(sql "SELECT count(*) FROM app.work_orders WHERE current_technician_user_id=$tech_id AND region_id_snapshot=$region_a1 AND status='CLOSED'")
+[[ -n "$tech_id" && "$closed_tech_orders" -ge 1 ]]
+tech_assignment_body=$(jq -nc --argjson t "$tech_id" '{technicianUserId:$t,assignmentMode:"NORMAL",note:"D6 GIS active-assignment map scope test",reason:null,responseDeadline:null}')
+tech_order_version=$(sql "SELECT row_version FROM app.work_orders WHERE id=$work_order_id")
+request root POST "/api/work-orders/$work_order_id/assignments" 201 "$tech_assignment_body" "$tech_order_version" d6-gis-tech-dispatch-001
+tech_assignment_id=$(uid)
+login technician d4-qualification-tech "$technician_password"
+request technician POST "/api/work-orders/$work_order_id/assignments/$tech_assignment_id/response" 200 '{"decision":"ACCEPT","reason":null}' "" d6-gis-tech-accept-001
+request technician GET /api/gis/map 200
+check --argjson o "$work_order_id" 'any(.data.workOrders.features[];.id==$o and .properties.status=="DISPATCHED")'
+request technician GET '/api/gis/map?workOrderStatus=CLOSED' 200
+check 'all(.data.workOrders.features[];.properties.status!="CLOSED")'
+request root GET /api/gis/map 200
+
 request campus GET '/api/gis/heatmap?period=30d&metric=EVENT_COUNT' 200
 check --argjson r "$empty_region" \
   'any(.data.regions[];.regionId==$r and .suppressed==true and .eventCount==null and .value==null)'
@@ -165,6 +182,13 @@ check 'all(.data.regions[]; .openWorkOrderCount==null or .openWorkOrderCount>=3)
 check '.data.summary.totalOpenWorkOrderCount==null or .data.summary.totalOpenWorkOrderCount>=3'
 check 'all(.data.trend[]; .eventCount==null or .eventCount>=3)'
 check 'all(.data.faultCategoryDistribution[]; .eventCount>=3)'
+check '.data.summary.totalEventCount==null or ([.data.regions[]|select(.eventCount!=null)|.eventCount]|add//0)==.data.summary.totalEventCount'
+check '.data.summary.totalEventCount==null or ([.data.faultCategoryDistribution[].eventCount]|add//0)==.data.summary.totalEventCount'
+check '.data.summary.totalEventCount==null or ([.data.trend[]|select(.eventCount!=null)|.eventCount]|add//0)==.data.summary.totalEventCount'
+request campus GET "/api/gis/heatmap?regionId=$region_a1&period=30d&metric=EVENT_COUNT" 200
+check '.data.summary.totalEventCount==null or ([.data.regions[]|select(.eventCount!=null)|.eventCount]|add//0)==.data.summary.totalEventCount'
+check '.data.summary.totalEventCount==null or ([.data.faultCategoryDistribution[].eventCount]|add//0)==.data.summary.totalEventCount'
+check '.data.summary.totalEventCount==null or ([.data.trend[]|select(.eventCount!=null)|.eventCount]|add//0)==.data.summary.totalEventCount'
 
 request root GET '/api/gis/heatmap?period=30d&metric=EVENT_COUNT' 200
 check --argjson r "$region_a1" 'any(.data.regions[];.regionId==$r and .eventCount>=1)'

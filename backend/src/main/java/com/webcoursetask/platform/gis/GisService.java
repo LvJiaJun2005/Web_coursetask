@@ -174,8 +174,15 @@ public class GisService {
         }
 
         Map<String,Object> summary = new LinkedHashMap<>();
-        boolean suppressMetricSummary = scope.publicUser() && suppressedRegions>0;
-        boolean suppressEventSummary = scope.publicUser() && suppressedEventRegions>0;
+        long visibleCategoryEvents = distribution.stream()
+            .mapToLong(row -> number(row.get("eventCount"))).sum();
+        boolean suppressedCategoryBuckets = scope.publicUser() && visibleCategoryEvents < totalEvents;
+        boolean suppressedTrendBuckets = scope.publicUser() &&
+            trend.stream().anyMatch(row -> row.get("eventCount") == null);
+        boolean suppressEventSummary = scope.publicUser() &&
+            (suppressedEventRegions > 0 || suppressedCategoryBuckets || suppressedTrendBuckets);
+        boolean suppressMetricSummary = scope.publicUser() && (suppressedRegions > 0 ||
+            (("EVENT_COUNT".equals(metric) || "EVENT_RATE_PER_100".equals(metric)) && suppressEventSummary));
         boolean suppressOpenSummary = scope.publicUser() && suppressedOpenWorkOrderRegions>0;
         Object aggregateRate = suppressEventSummary || totalFacilityDenominator==0 ? null :
             round(totalRateEvents*100d/totalFacilityDenominator);
@@ -207,7 +214,7 @@ public class GisService {
         result.put("trend", trend);
         result.put("summary", summary);
         result.put("notice", scope.publicUser()
-            ? "公众视图已执行小样本抑制；少于 3 起有效故障事件的区域不展示精确统计值。"
+            ? "公众视图对区域事件、受影响设施、未结工单、故障类别和趋势时间桶分别执行小样本抑制；存在被抑制的区域或分类/时间桶时，不返回可用于反推隐藏数量的事件总量及单位设施故障率。"
             : "故障事件按工单编号去重；返修轮次不重复计为故障事件。");
         return result;
     }
@@ -443,9 +450,13 @@ public class GisService {
         }
         if (filter.facilityCategoryId()!=null) { sql.append(" AND w.facility_category_id=?"); args.add(filter.facilityCategoryId()); }
         if (filter.faultCategoryId()!=null) { sql.append(" AND w.fault_category_id=?"); args.add(filter.faultCategoryId()); }
-        if (scope.technician()) { sql.append(" AND w.current_technician_user_id=?"); args.add(actor.id()); }
+        if (scope.technician()) {
+            sql.append(" AND w.current_technician_user_id=? AND w.status IN " +
+                "('DISPATCHED','IN_PROGRESS','PENDING_ACCEPTANCE','REWORKING')");
+            args.add(actor.id());
+        }
         if (scope.acceptor()) {
-            sql.append(" AND EXISTS(SELECT 1 FROM app.work_order_acceptance_current c " +
+            sql.append(" AND w.status='PENDING_ACCEPTANCE' AND EXISTS(SELECT 1 FROM app.work_order_acceptance_current c " +
                 "JOIN app.work_order_acceptance_assignments a ON a.id=c.assignment_id " +
                 "WHERE c.work_order_id=w.id AND c.status='ACTIVE' AND a.acceptor_user_id=?)");
             args.add(actor.id());
