@@ -223,3 +223,26 @@ D4 至少覆盖 V1.5 的 T32—T41：
 - CI [Run #507](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49223143354) 的 Database Integration Job 已通过 V7→V17 完整升级链及独立 V17→V19 D5 升级步骤。
 - D4 V16→V17 脚本结束时确认 schema 版本为 V17；随后 CI 独立调用 D5 脚本，成功执行 V18、V19 迁移及历史一致性、触发器和最小权限断言。
 - Backend、Frontend、Database Integration 最终均成功（3/3）。D4 PR #13 仍为 Draft，真实业务人工验收仍待完成。
+
+
+## 12. 当前 PR 与人工验收状态（2026-12-14）
+
+- D4 PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13) 仍为 Draft，目标分支为 `develop`；CI [Run #432](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49108251007) 的 Backend、Frontend、Database Integration 3/3 通过。
+- D5 PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 仍为 Draft，目标分支为 `develop`；最新 CI [Run #508](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49224709799) 3/3 通过。D5 自动化测试不替代人工验收。
+- 当前两个 PR 均没有提交的 Review，也没有未解决的 inline review thread；代码审查仍待执行。
+
+D4 人工验收至少逐项确认：
+
+1. 管理员只看到有效授权区域内的工单和候选维修人员；候选人员状态、技能/资质与当前任务量展示准确。
+2. 普通/强制派单、拒绝、超时、撤回和重新派发历史清晰；强制派单 15 分钟超时只提醒、不自动接单；普通派单失败累计三次时突出提醒。
+3. 维修人员只能看到当前有效派发给自己的任务；到场确认必须上传本轮现场照片并填写说明。
+4. 维修时间轴只追加，附件下载按所属工单/轮次重新鉴权；结果提交后进入待验收，不允许直接结单。
+
+D5 人工验收至少逐项确认：
+
+1. 维修人员不能验收自己参与维修的当前轮次；撤销旧验收指派后，旧人员不能继续提交。
+2. 跨区域访问和写入被拒绝；验收人员只读取当前指定工单所需的维修记录和证据。
+3. 特殊终止申请人与审批人为不同且具备相同区域权限的业务管理员；申请后工单版本变化时必须按最新版本审批。
+4. 通知失败时事务回滚；浏览器中维修证据预览/下载与对象权限一致。
+
+合并顺序保持 D4 PR #13 → 合并后 CI → D5 PR #14。PR #14 已经以 `develop` 为目标分支；D4 合并后先检查 PR #14 的差异是否仅包含 D5 增量，再运行/核验完整 CI。人工验收或代码审查未完成时，不将 PR 标记为 Ready，不合并，不部署。
