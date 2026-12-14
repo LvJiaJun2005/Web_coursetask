@@ -4,7 +4,7 @@
 单校区试点，前后端分离，模块化单体。本期严格采用四类业务角色：师生用户、业务管理员、维修人员、验收人员；一个账号只绑定一种角色，角色变更采用替换而非叠加，并记录变更前后角色、操作者和时间。核心系统管理员不作为本期业务角色，平台部署维护由项目开发/运维人员通过受控方式完成。
 
 ## 技术分层
-- 前端：Vue 3 + TypeScript + Element Plus；Leaflet、ECharts 后续接入。
+- 前端：Vue 3 + TypeScript + Element Plus；D6 地图采用本地 SVG 矢量渲染，当前未接入第三方地图瓦片，统计图表使用本地组件。
 - 接入：Nginx + HTTPS + 同源 REST API。
 - 后端：Java 21 + Spring Boot 3.5 + Spring Security。
 - 数据访问：Spring JDBC；空间查询使用 PostGIS SQL。
@@ -32,10 +32,12 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 - D3：重复故障人工关联、工单创建/查询、优先级历史和关联纠正。
 - D4：普通/强制派单、接收/拒绝/超时、维修资质、维修轮次、追加式维修记录、证据与维修结果提交。
 - D5：验收指派历史、验收决定、返修新轮次、事务化结单和双管理员特殊终止审批。
+- D6：GIS 空间地图、角色范围 GeoJSON、区域热力分析、PostGIS 附近设施查询、坐标质量台账和工单空间快照。
 
 ## 当前交付状态（2026-12-14）
 
 - D0–D3 已进入 `develop`。
-- D4 位于功能分支并通过 PR #13 的 CI Run #432（Backend、Frontend、Database Integration 3/3）；PR #13 仍为 Draft，人工验收未完成。
-- D5 位于 `feature/d5-acceptance-rework`，PR #14 仍为 Draft，目标分支为 `develop`，当前 head 为 `5afcc629`。CI [Run #507](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49223143354) 与最新 [Run #508](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49224709799) 均 3/3 通过：Backend、Frontend（Lint/TypeScript/Build/Playwright）和 Database Integration 全部成功。数据库集成通过 D1–D5 业务流程、D5 48 项 HTTP/真实浏览器验收返修测试，以及 V3→V17、V17→V19 存量升级链；工单、指派、维修、验收、事件和通知历史一致性检查通过。PR #13、#14 均仍为 Draft，暂无代码审查记录；D4/D5 真实业务人工验收仍待完成。特殊终止历史 API 返回申请时与审批时状态/版本，管理员界面展示两组快照。CI 使用同一 PR 并发组取消过时运行。
-- D4/D5 尚未合并至 `develop`，也未部署。后续合并顺序必须先 D4、后 D5。
+- D4 位于功能分支，PR #13 仍为 Draft；自动化 CI Run #432 的 Backend、Frontend、Database Integration 3/3 通过。真实业务人工验收与最终代码审查尚未完成。
+- D5 位于 `feature/d5-acceptance-rework`，PR #14 仍为 Draft，目标分支为 `develop`；最新记录的 CI Run #509 为 3/3 通过。D5 48 项 HTTP/真实浏览器验收返修测试及 V3→V19 存量升级链通过；真实业务人工验收与最终代码审查尚未完成。
+- D6 位于 `feature/d6-gis-spatial-analysis`，PR #15 仍为 Draft，目标分支为 `develop`。CI [Run #530](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49328854452) 的 Backend、Frontend、Database Integration 3/3 全部通过；D6 GIS 28 项 HTTP 检查及 V3→V20 存量升级链通过，V19→V20 验证空间快照回填、不可变保护、历史数据保留和运行账号只读权限。
+- D4、D5、D6 均尚未合并至 `develop`，也未部署。合并顺序必须为 D4 → D5 → D6；每次合并后都需重新检查后续 PR 的差异基线和目标分支 CI。真实校园边界 GeoJSON 导入、四类角色浏览器人工验收和最终代码审查仍待完成。
