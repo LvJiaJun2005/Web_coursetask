@@ -216,3 +216,10 @@ D4 至少覆盖 V1.5 的 T32—T41：
 - Run #506 证明 D4 V16→V17 存量升级和其后的 D5 V17→V19 首次执行均通过；失败原因是 D4 脚本内部嵌套调用 D5 脚本，而 CI 工作流又单独执行一次 D5 step，导致第二次执行面对已处于 V19 的数据库。
 - 已将 `scripts/tests/d4-v17-upgrade.sh` 的职责限定为 D4 升级至 V17，并增加结束版本断言；D5 V17→V19 只由 CI 中独立步骤执行一次。
 - 这项修复只调整测试编排与版本边界，不修改 D4/D5 业务逻辑、迁移 SQL 或权限。
+
+
+## 11. Run #507：D4→D5 存量升级链通过（2026-12-14）
+
+- CI [Run #507](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49223143354) 的 Database Integration Job 已通过 V7→V17 完整升级链及独立 V17→V19 D5 升级步骤。
+- D4 V16→V17 脚本结束时确认 schema 版本为 V17；随后 CI 独立调用 D5 脚本，成功执行 V18、V19 迁移及历史一致性、触发器和最小权限断言。
+- Backend、Frontend、Database Integration 最终均成功（3/3）。D4 PR #13 仍为 Draft，真实业务人工验收仍待完成。

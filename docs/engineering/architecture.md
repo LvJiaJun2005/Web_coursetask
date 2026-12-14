@@ -37,5 +37,5 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 
 - D0–D3 已进入 `develop`。
 - D4 位于功能分支并通过 PR #13 的 CI Run #432（Backend、Frontend、Database Integration 3/3）；PR #13 仍为 Draft，人工验收未完成。
-- D5 位于 `feature/d5-acceptance-rework`，以 D4 为基线堆叠开发；PR #14 仍为 Draft。Run #503 的 Backend/Frontend 通过，Database Integration 中 D1/D2/D3/D4 与 D5 完整浏览器/API返修流程通过。V7→V17 存量升级链在 D4 V13 测试脚本的复合主键排序错误处失败，V17→V19 尚未执行；已修正脚本并启用快照失败传播，新 CI 待验证。D5 仍未获得 3/3 完整 CI 通过证据，人工验收也未完成。特殊终止历史 API 返回申请时与审批时状态/版本，管理员界面展示两组快照。CI 使用同一 PR 并发组取消过时运行。
+- D5 位于 `feature/d5-acceptance-rework`，以 D4 为基线堆叠开发；PR #14 仍为 Draft。CI [Run #507](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49223143354) 已 3/3 通过：Backend、Frontend（Lint/TypeScript/Build/Playwright）和 Database Integration 全部成功。数据库集成通过 D1–D5 业务流程、D5 48 项 HTTP/真实浏览器验收返修测试，以及 V3→V17、V17→V19 存量升级链；工单、指派、维修、验收、事件和通知历史一致性检查通过。Run #506 暴露的 D5 存量升级重复调用已修正。PR #13、#14 均仍为 Draft，尚未合并；人工业务验收仍待完成。特殊终止历史 API 返回申请时与审批时状态/版本，管理员界面展示两组快照。CI 使用同一 PR 并发组取消过时运行。
 - D4/D5 尚未合并至 `develop`，也未部署。后续合并顺序必须先 D4、后 D5。

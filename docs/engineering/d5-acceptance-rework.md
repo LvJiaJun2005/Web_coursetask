@@ -265,3 +265,14 @@ CI 增加了并发组 `CI-PR-14`，同一 PR 有新提交时会取消旧运行�
 - 根因是调用链重复：`scripts/tests/d4-v17-upgrade.sh` 在验证 D4 V16→V17 后又调用 `d5-v18-upgrade.sh`，而 `.github/workflows/ci.yml` 已有独立的“Verify populated V17 to V19 upgrade chain”步骤。
 - 已移除 D4 脚本中的嵌套 D5 调用，并增加 D4 脚本结束时的 V17 版本断言；工作流仍保留独立 D5 step，使完整存量升级顺序明确为：D4 链止于 V17 → D5 链从 V17 升至 V19。
 - 修复后的完整 CI 尚待执行；PR #14 仍为 Draft，不合并、不部署。人工验收仍单独待办。
+
+
+## 15. Run #507：D5 完整 CI 验收通过（2026-12-14）
+
+- CI [Run #507](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49223143354) 对提交 `baf77c9285dd30681bb09cf361164d869feb8bb1fd36cd0e7565f3dd2d5a7c4c` 完成全部 3 个 Job：Backend、Frontend、Database Integration 均成功。
+- Backend：`mvn -B -pl backend verify` 成功，24 项测试无失败、无错误。
+- Frontend：依赖安装、ESLint、TypeScript 类型检查、Vite 构建、Chromium 安装和 Playwright 浏览器 UI 测试全部通过。
+- Database Integration：PostGIS 启动、宿主机连接预检、Flyway 初始迁移、运行账号最小权限、D2-3/D4-1/D4-2/D4-3 schema 检查、认证与 Session 生命周期全部通过。
+- D5 真实集成测试通过：48 项 HTTP 检查及真实浏览器验收拒绝、追加式指派/决定历史、第二轮派单和维修、最终验收、独立双管理员特殊终止审批。
+- 存量升级链通过：V3→V4、V4→V5、V5→V6、V6→V7、V7→V17，以及独立 V17→V18→V19；D5 迁移后工单、维修指派、维修轮次、验收决定、事件和通知历史摘要保持一致。D4 升级脚本停在 V17，D5 升级脚本只执行一次。
+- 当前自动化 CI 已达到 3/3 通过，但 PR #14 仍为 Draft 并堆叠在 PR #13 之上；PR #13 仍未合并。真实业务人工验收、PR 代码审查和按 D4→D5 顺序合并仍未完成。本次不修改 `main`、不合并 PR、不部署。
