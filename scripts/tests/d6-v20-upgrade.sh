@@ -14,6 +14,7 @@ if [[ -v MIGRATION_DB_HOST ]]; then migration_host="$MIGRATION_DB_HOST"; fi
 export PGPASSWORD="$DB_PASSWORD"
 export MIGRATION_DB_URL="jdbc:postgresql://$migration_host:$DB_PORT/$db?currentSchema=app"
 query() { psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -p "$DB_PORT" -U app_runtime -d "$db" "$@"; }
+migrator_query() { PGPASSWORD="$MIGRATOR_PASSWORD" psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -p "$DB_PORT" -U "$MIGRATOR_USERNAME" -d "$db" -c "$1"; }
 
 before_version="$(query -c "SELECT max(version::integer) FROM app.flyway_schema_history WHERE success")"
 if [[ "$before_version" != "19" ]]; then
@@ -26,6 +27,32 @@ before_notifications="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(n):
 before_assignments="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(a)::text,'|' ORDER BY id),'')) FROM app.work_order_assignments a")"
 before_rounds="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(r)::text,'|' ORDER BY id),'')) FROM app.work_order_repair_rounds r")"
 before_decisions="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(d)::text,'|' ORDER BY id),'')) FROM app.work_order_acceptance_decisions d")"
+
+# Seed one pre-V20 unverified latest location so the migration's quality-issue backfill is observable.
+probe_info="$(migrator_query "
+  WITH candidate AS (
+    SELECT f.id AS facility_id,h.region_id,h.point,
+      (SELECT id FROM app.users WHERE status='ACTIVE' ORDER BY id LIMIT 1) AS actor_id
+    FROM app.facilities f
+    JOIN LATERAL (
+      SELECT x.* FROM app.facility_location_history x
+      WHERE x.facility_id=f.id AND x.point IS NOT NULL
+      ORDER BY x.recorded_at DESC,x.id DESC LIMIT 1
+    ) h ON TRUE
+    ORDER BY f.id LIMIT 1
+  )
+  INSERT INTO app.facility_location_history(
+    facility_id,region_id,point,verification,quality_issue,source,accuracy_note,reason,actor_id,recorded_at
+  )
+  SELECT facility_id,region_id,point,'UNVERIFIED','D6_UPGRADE_BACKFILL_PROBE',
+    'D6 V20 upgrade test','Synthetic non-production probe',
+    'Verify V20 backfills pre-existing coordinate quality issues.',actor_id,clock_timestamp()
+  FROM candidate
+  RETURNING facility_id || '|' || id
+")"
+IFS='|' read -r probe_facility_id probe_location_id <<< "$probe_info"
+[[ -n "$probe_facility_id" && -n "$probe_location_id" ]]
+
 before_locations="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(l)::text,'|' ORDER BY id),'')) FROM app.facility_location_history l")"
 before_facility_history="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(h)::text,'|' ORDER BY id),'')) FROM app.facility_history h")"
 before_order_count="$(query -c "SELECT count(*) FROM app.work_orders")"
@@ -43,7 +70,7 @@ after_version="$(query -c "SELECT max(version::integer) FROM app.flyway_schema_h
 [[ "$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(h)::text,'|' ORDER BY id),'')) FROM app.facility_history h")" == "$before_facility_history" ]]
 [[ "$(query -c "SELECT count(*) FROM app.work_orders")" == "$before_order_count" ]]
 
-query <<'SQL' | grep -qx t
+query <<SQL | grep -qx t
 SELECT
   (SELECT count(*) FROM app.work_orders WHERE coordinate_verification_snapshot NOT IN ('MISSING','UNVERIFIED','VERIFIED'))=0
   AND NOT EXISTS(
@@ -81,7 +108,9 @@ SELECT
   AND NOT has_table_privilege('app_runtime','app.gis_data_quality_issues','INSERT')
   AND NOT has_table_privilege('app_runtime','app.gis_data_quality_issues','UPDATE')
   AND NOT has_table_privilege('app_runtime','app.gis_data_quality_issues','DELETE')
-  AND EXISTS(SELECT 1 FROM app.gis_data_quality_issues);
+  AND EXISTS(SELECT 1 FROM app.gis_data_quality_issues
+    WHERE facility_id=$probe_facility_id AND location_history_id=$probe_location_id
+      AND issue_code='D6_UPGRADE_BACKFILL_PROBE' AND status='OPEN');
 SQL
 
 probe_error=$(mktemp)
