@@ -29,7 +29,7 @@ app.work_orders 新增：
 
 work_order_spatial_snapshot_capture 在 INSERT 时根据工单创建时间选择当时有效的位置与边界版本；work_order_spatial_snapshot_update_guard 禁止后续修改这些空间快照字段。Point 字段的不可变比较采用 ST_AsEWKB 转为二进制后比较，避免 PostGIS geometry 的等值运算符重载歧义影响普通工单更新。D4 优先级变更回归测试覆盖了这一保护触发器与既有业务更新的共存。
 
-V20 对存量工单按 created_at 回填位置历史和边界版本。缺失或未核验数据保留为明确状态，不将其伪装成有效坐标。
+V20 对存量工单按 created_at 回填位置历史和边界版本。缺失或未核验数据保留为明确状态，不将其伪装成有效坐标。回填期间仅临时禁用既有 `work_order_update_guard` 触发器，空间快照回填完成后在同一迁移事务内立即重新启用；若迁移失败，事务回滚会恢复原触发器状态。存量升级测试明确断言该触发器迁移后处于启用状态。
 
 ### 2.2 空间索引与数据质量台账
 
@@ -109,7 +109,7 @@ CI 新增两项：
 
 CI 通过仅代表自动化检查通过；真实校园边界数据核验、不同角色浏览器人工验收和地图业务验收仍须单独记录。
 
-当前 CI 记录（2026-12-14）：
+当前 CI 记录（更新至 2026-12-15）：
 
 - Run #514：Backend Verify 通过；数据库集成暴露 PostGIS geometry 等值运算符歧义，已将快照不可变检查改为 EWKB 比较。Frontend Job 当时遇到自托管 runner 下载 actions/setup-node 超时。
 - Run #516：Backend、Frontend 通过；D4-1、D4-2、D4-3、D5 集成测试通过。D6 fixture 原引用的设施已被 D2 替换流程退役，现改为引用有效替换设施。
@@ -124,6 +124,7 @@ CI 通过仅代表自动化检查通过；真实校园边界数据核验、不�
 - Run #531：文档同步后的 Backend、Frontend、Database Integration 3/3 通过。
 - Run #532：最新 README 与总体架构文档提交的首次 Backend Job 在下载 `actions/setup-java` 时发生 codeload 网络超时；重试失败 Job 后 Backend、Frontend、Database Integration 3/3 全部通过。
 - [Run #533](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49340753125)：Backend、Frontend、Database Integration 3/3 全部通过；D6 28 项 HTTP 检查通过，D3/D4/D5 回归通过，V3→V20 存量升级链全部通过，特别验证 V19→V20 空间快照回填、历史记录保留、不可变触发器及 GIS 质量台账运行账户只读权限。当前代码审查又发现公开地图返回了 `verification` 状态及未核验数量汇总，与“公众不接触内部质量元数据”的权限边界不一致；已修正为公开 DTO 不返回该字段和内部汇总，并补充自动化断言，等待下一轮 CI。
+- [Run #536](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49348495012) 第 2 次尝试最终 3/3 通过。Backend Maven Verify、Frontend lint/type-check/build/Playwright 和 Database Integration 均成功；D6 GIS 28 项 HTTP 检查、D3/D4/D5 回归及 V3→V20 完整存量升级链全部通过。V19→V20 已验证空间快照回填、既有业务历史摘要不变、不可变保护触发器恢复，以及 GIS 质量台账运行账户只读权限。首次尝试的 Frontend Job 因下载 setup-node action 网络超时失败，单独重跑该 Job 后通过。公开地图 DTO 不再返回 verification 状态、未核验设施数量或质量问题数量；新增隐私断言通过。
 
 ## 7. 当前限制与后续工作
 

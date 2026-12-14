@@ -2,7 +2,7 @@
 
 本仓库用于建设单校区试点的公共设施报修、工单协同、维修验收、GIS 分析与预测预警平台。
 
-> 当前阶段（2026-12-14）：D0、D1、D2-1 至 D2-4、D3 已进入 `develop`。D4 派单与维修位于 PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13)，仍为 Draft，CI Run [#432](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49108251007) 的 Backend、Frontend、Database Integration 3/3 通过，人工业务验收待完成。D5 专业验收与返修位于 PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14)，仍为 Draft，目标分支已是 `develop`，开发基线包含 D4。D5 最新 CI Run [#508](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49224709799) 3/3 通过；Run #507 的功能提交也为 3/3。验证覆盖 Backend 24 项测试、Frontend Lint/TypeScript/Build/Playwright、D1–D4 回归、D5 48 项 HTTP 与真实浏览器验收/返修/第二轮维修/最终验收/双管理员特殊终止，以及 V3→V17、V17→V19 存量升级和历史数据一致性。D5 自动化验收通过，但 D4/D5 真实业务人工验收和 PR 代码审查尚未完成；必须先处理 D4 PR #13，再处理 D5 PR #14。当前不合并、不部署公网。
+> 当前阶段（2026-12-15）：D0、D1、D2-1 至 D2-4、D3 已进入 `develop`。D4 派单与维修位于 PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13)，仍为 Draft，CI Run [#432](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49108251007) 的 Backend、Frontend、Database Integration 3/3 通过，人工业务验收待完成。D5 专业验收与返修位于 PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14)，仍为 Draft，目标分支已是 `develop`，开发基线包含 D4。D5 最新 CI Run [#509](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49236569349) 3/3 通过；Run #507、#508 的功能与回归提交也均为 3/3。验证覆盖 Backend 24 项测试、Frontend Lint/TypeScript/Build/Playwright、D1–D4 回归、D5 48 项 HTTP 与真实浏览器验收/返修/第二轮维修/最终验收/双管理员特殊终止，以及 V3→V17、V17→V19 存量升级和历史数据一致性。D5 自动化验收通过，但 D4/D5 真实业务人工验收和 PR 代码审查尚未完成；必须先处理 D4 PR #13，再处理 D5 PR #14。当前不合并、不部署公网。
 
 ## 技术基线
 
@@ -208,5 +208,6 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - Run #531：仅 README、D6 工程说明和 PR 描述同步后的文档复核；Backend、Frontend、Database Integration 3/3 通过，确认文档提交未引入构建或集成回归。
 - [Run #532](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49332026326)：首次 Backend Job 在下载 `actions/setup-java` 时遇到 codeload 网络超时，未进入构建；重试失败 Job 后 Backend、Frontend、Database Integration 均通过（3/3），确认最新 README 与架构路线图提交没有引入代码回归。
 - [Run #533](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49340753125)：Backend、Frontend、Database Integration 3/3 全部通过；D6 28 项 HTTP 检查通过，D3/D4/D5 回归通过，V3→V20 存量升级链全部通过，特别验证 V19→V20 空间快照回填、历史记录保留、不可变触发器及 GIS 质量台账运行账户只读权限。当前代码审查又发现公开地图返回了 `verification` 状态及未核验数量汇总，与“公众不接触内部质量元数据”的权限边界不一致；已修正为公开 DTO 不返回该字段和内部汇总，并补充自动化断言，等待下一轮 CI。
+- [Run #536](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49348495012) 第 2 次尝试最终 3/3 通过：Backend Maven Verify、Frontend Lint/TypeScript/Build/Playwright、Database Integration 均成功。数据库集成通过 D3/D4/D5 回归、D6 GIS 28 项 HTTP 检查及 V3→V20 完整存量升级链；V19→V20 验证工单空间快照回填、历史数据不变、触发器恢复和 GIS 质量台账运行账号只读权限。首次尝试仅因自托管 runner 下载 setup-node action 超时，单独重跑 Frontend Job 后成功。公开地图 DTO 已移除 verification 状态及内部质量汇总，新增断言已通过。
 - D6 公开地图不返回工单和坐标质量问题；未核验坐标不提供精确位置，公开 DTO 不暴露 verification 状态及内部质量汇总。公众热力图执行小样本抑制；业务管理员的可见范围取 GIS、区域、设施和工单权限交集。
 - 目前不合并、不部署、不修改 main/develop。真实校园边界导入、不同角色浏览器人工验收及代码审查仍需单独完成。
