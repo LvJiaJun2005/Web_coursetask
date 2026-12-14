@@ -144,7 +144,7 @@ const categoryBars = computed(() => {
 })
 function valueText(value: unknown): string {
   if (value === null || value === undefined || value === '') return '—'
-  if (typeof value === 'object') return JSON.stringify(value)
+  if (typeof value === 'object') return JSON.stringify(value) ?? String(value)
   return String(value)
 }
 function selectProperties(value: Record<string, unknown>) {
