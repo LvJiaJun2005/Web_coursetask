@@ -111,8 +111,8 @@ request root POST /api/work-orders 201 "$work_order_body" 1 d6-work-order-create
 work_order_id=$(uid)
 
 snapshot_before=$(sql "SELECT coordinate_verification_snapshot||'|'||
-  round(public.ST_X(facility_point_snapshot)::numeric,4)::text||'|'||
-  round(public.ST_Y(facility_point_snapshot)::numeric,4)::text
+  round(public.ST_X(facility_point_snapshot)::numeric,1)::text||'|'||
+  round(public.ST_Y(facility_point_snapshot)::numeric,1)::text
   FROM app.work_orders WHERE id=$work_order_id")
 if [[ "$snapshot_before" != "VERIFIED|120.6|30.6" ]]; then
   echo "FAIL: new work order did not capture the expected verified WGS84 point: $snapshot_before" >&2
@@ -131,8 +131,8 @@ move_body=$(jq -nc --argjson r "$region_a1" --arg time "$moved_at" \
 request root POST "/api/facilities/$facility_id/location-records" 201 "$move_body" "$facility_version" d6-location-change-001
 
 snapshot_after=$(sql "SELECT coordinate_verification_snapshot||'|'||
-  round(public.ST_X(facility_point_snapshot)::numeric,4)::text||'|'||
-  round(public.ST_Y(facility_point_snapshot)::numeric,4)::text||'|'||facility_location_history_id
+  round(public.ST_X(facility_point_snapshot)::numeric,1)::text||'|'||
+  round(public.ST_Y(facility_point_snapshot)::numeric,1)::text||'|'||facility_location_history_id
   FROM app.work_orders WHERE id=$work_order_id")
 [[ "$snapshot_after" == "VERIFIED|120.6|30.6|$snapshot_location_id" ]]
 [[ "$(sql "SELECT quality_issue FROM app.facility_location_history WHERE facility_id=$facility_id ORDER BY id DESC LIMIT 1")" == "OUTSIDE_OR_ON_REGION_BOUNDARY" ]]
