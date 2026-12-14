@@ -68,6 +68,11 @@ WITH spatial AS (
     ORDER BY b.effective_from DESC,b.version DESC LIMIT 1
   ) cb ON TRUE
 )
+-- V9 protects runtime work-order updates through an audited priority-change guard.
+-- This migration only adds derived spatial snapshots, so disable that one user trigger
+-- for this bounded backfill and restore it immediately afterwards in the same transaction.
+ALTER TABLE app.work_orders DISABLE TRIGGER work_order_update_guard;
+
 UPDATE app.work_orders w
 SET facility_location_history_id=s.location_id,
     facility_point_snapshot=s.point,
@@ -77,6 +82,8 @@ SET facility_location_history_id=s.location_id,
     spatial_snapshot_recorded_at=w.created_at
 FROM spatial s
 WHERE s.id=w.id;
+
+ALTER TABLE app.work_orders ENABLE TRIGGER work_order_update_guard;
 
 CREATE INDEX ix_work_order_spatial_point
   ON app.work_orders USING gist(facility_point_snapshot)

@@ -90,6 +90,8 @@ SELECT
     AND tgname='work_order_spatial_snapshot_capture' AND NOT tgisinternal)
   AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='app.work_orders'::regclass
     AND tgname='work_order_spatial_snapshot_update_guard' AND NOT tgisinternal)
+  AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='app.work_orders'::regclass
+    AND tgname='work_order_update_guard' AND tgenabled='O' AND NOT tgisinternal)
   AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='app.facility_location_history'::regclass
     AND tgname='facility_location_quality_issue' AND NOT tgisinternal)
   AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='app.region_boundary_versions'::regclass
