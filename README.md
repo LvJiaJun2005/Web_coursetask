@@ -2,7 +2,7 @@
 
 本仓库用于建设单校区试点的公共设施报修、工单协同、维修验收、GIS 分析与预测预警平台。
 
-> 当前阶段（2026-12-14）：D0、D1、D2-1 至 D2-4、D3 已进入 `develop`。D4 派单与维修已在功能分支实现，PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13) 仍为 Draft、尚未合并；其 CI Run [#432](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49108251007) 的 Backend、Frontend、Database Integration 三个 Job 均通过，人工业务验收仍待完成。D5 专业验收与返修在 `feature/d5-acceptance-rework` 上继续开发，PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 仍为 Draft 并堆叠在 D4 之上。历史 CI 已暴露并定位 Java 编译括号错误、V18 对 D4 状态触发函数的变量名回归，以及验收历史表锁定范围过宽的问题；相关代码已在当前分支修复。Run #495 的 Backend/Frontend 通过，但 Database Integration 在 D5 权限预检处失败：测试错误地用 `has_table_privilege(..., 'INSERT')` 检查 V18 有意授予的列级 INSERT。当前提交已改为列级权限断言并补充失败诊断；D5 浏览器/API 与 V17→V18 升级测试尚未通过完整 CI 验证，不能宣称 D5 自动化验收完成。自动化 CI 通过不代表人工验收完成；本项目仍处于课程开发阶段，不应直接部署公网。
+> 当前阶段（2026-12-14）：D0、D1、D2-1 至 D2-4、D3 已进入 `develop`。D4 派单与维修已在功能分支实现，PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13) 仍为 Draft、尚未合并；其 CI Run [#432](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49108251007) 的 Backend、Frontend、Database Integration 三个 Job 均通过，人工业务验收仍待完成。D5 专业验收与返修在 `feature/d5-acceptance-rework` 上继续开发，PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 仍为 Draft 并堆叠在 D4 之上。最新 Run #502（head `28ff5cc`）Backend、Frontend 通过；Database Integration 已通过 D1/D2/D3/D4 和 D5 首轮浏览器拒绝验收，但在第二轮返修派单时失败。根因是 V10 派单触发器只允许 `DISPATCHED`，未覆盖 D5 `REWORKING`。新增 V19 以最新 `REWORK_REQUIRED` 维修轮次、上一位已接单维修人员的同事务撤销和匹配追加事件作为严格门槛；普通 D4 派单状态规则不放宽。V17→V19 存量升级与 D5 完整流程仍待新 CI 验证，不能宣称 D5 自动化验收完成。自动化 CI 通过不代表人工验收完成；本项目仍处于课程开发阶段，不应直接部署公网。
 
 ## 技术基线
 
@@ -180,10 +180,10 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 
 ## D5 专业验收、返修与特殊终止
 
-见 [D5 专业验收、返修闭环与特殊终止说明](docs/engineering/d5-acceptance-rework.md)。D5 使用 V18 增量迁移，提供追加式验收指派历史、验收结论与检查项、拒绝验收后的返修闭环，以及双业务管理员审批的特殊终止。返修沿用原工单编号并调用 D4 维修流程创建下一维修轮次。
+见 [D5 专业验收、返修闭环与特殊终止说明](docs/engineering/d5-acceptance-rework.md)。D5 使用 V18–V19 增量迁移，提供追加式验收指派历史、验收结论与检查项、拒绝验收后的返修闭环，以及双业务管理员审批的特殊终止。返修沿用原工单编号并调用 D4 维修流程创建下一维修轮次。
 
 - PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 仍为 Draft，当前堆叠在 D4 分支之上，尚未合并。
 - 历史 CI [Run #457](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49120674523) 未通过：Backend 在 `AcceptanceService.java` 第 488 行编译失败，Database Integration 在 D4-3 schema 断言处失败，Frontend 通过。根因是缺少 Java 右括号，以及 V18 重写 D4 工单状态触发函数时重新引入了 PL/pgSQL 变量与列名冲突。
-- 已修复历史 Backend 编译错误、V18 中 D4 维修轮次/验收指派变量名回归，以及验收历史表锁定权限问题；D5 API/Playwright 集成测试与 V17→V18 存量升级测试已接入 CI。Run #495（head `8e4492e`）的 Backend 24 项测试通过、Frontend 通过；Database Integration 中 D1/D2/D3/D4 测试通过，但在 D5 权限预检处退出。原因是测试把列级 INSERT 误当成表级 INSERT；当前提交修正为 `has_any_column_privilege` / `has_column_privilege` 检查，并增加可读诊断。Run #495 未执行 D5 浏览器/API 和 V17→V18 升级测试。特殊终止历史 API 已补齐申请时版本字段，管理员页面同时展示申请时与审批时状态/版本。新提交触发完整 CI，必须以 PR #14 Checks 页最新一次完整结果为准。CI 按 PR 分组并发，同一 PR 新提交会取消过时运行，避免唯一 Runner 被旧提交占用。
+- 已修复历史 Backend 编译错误、V18 中 D4 维修轮次/验收指派变量名回归，以及验收历史表锁定权限问题。最新 Run #502（head `28ff5cc`）Backend、Frontend 均通过；Database Integration 已通过 D1/D2/D3/D4 及 D5 首轮浏览器拒绝验收，但在第二轮返修派单时失败。根因是 V10 的派单插入/更新触发器只允许工单处于 `DISPATCHED`，没有覆盖 D5 的 `REWORKING` 状态。当前新增 V19，仅允许在最新维修轮次为 `REWORK_REQUIRED`、上一位已接单维修人员的指派在同一事务中撤销且存在匹配追加事件时创建下一轮派单；普通 D4 拒绝、超时、改派规则保持不变。D5 真实 API/浏览器流程与 V17→V19 存量升级必须由新 CI 重新验证，不能宣称 D5 自动化验收完成。特殊终止历史 API 已补齐申请时版本字段，管理员页面同时展示申请时与审批时状态/版本。CI 按 PR 分组并发，同一 PR 新提交会取消过时运行，避免唯一 Runner 被旧提交占用。
 - 特殊终止审批保留申请时的工单快照，并记录决策时的当前状态与版本；过期申请仍可由另一名管理员拒绝，审批通过则必须重新验证当前工单状态。
 - D5 自动化与人工验收均未完成前，不得合并 PR #14 或宣称 D5 已完成。每次 PR head 更新都会触发新的 CI；合并前必须以 PR #14 Checks 页最新一次完整结果为准。

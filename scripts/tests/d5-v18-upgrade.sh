@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify a populated V17 database upgrades to V18 without rewriting D3/D4 business history.
+# Verify a populated V17 database upgrades through V18 and V19 without rewriting D3/D4 business history.
 set -Eeuo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${D1_SECURITY_CI:-}" == 1 ]]
 cd "$(dirname "$0")/../.."
@@ -115,4 +115,46 @@ SELECT
      pg_get_functiondef('app.validate_work_order_update()'::regprocedure))=0;
 SQL
 
-echo 'D5 V17-to-V18 populated upgrade passed: D3/D4 work-order, event and notification history is unchanged; legacy ineligible assignees are retained as inactive history; V18 indexes, triggers and least-privilege grants are verified.'
+# V19 replaces only D4 dispatch trigger functions; business history must remain stable.
+before_v19_orders="$(query -c "SELECT md5(COALESCE(string_agg(concat_ws('|',id,work_order_no,status,row_version,updated_at::text),'|' ORDER BY id),'')) FROM app.work_orders")"
+before_v19_events="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(e)::text,'|' ORDER BY id),'')) FROM app.work_order_events e")"
+before_v19_notifications="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(n)::text,'|' ORDER BY id),'')) FROM app.user_notifications n")"
+before_v19_assignments="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(a)::text,'|' ORDER BY id),'')) FROM app.work_order_assignments a")"
+before_v19_rounds="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(r)::text,'|' ORDER BY id),'')) FROM app.work_order_repair_rounds r")"
+before_v19_decisions="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(d)::text,'|' ORDER BY id),'')) FROM app.work_order_acceptance_decisions d")"
+
+mvn -B -pl backend flyway:migrate -Dflyway.target=19
+
+[[ "$(query -c "SELECT max(version) FROM app.flyway_schema_history WHERE success")" == "19" ]]
+after_v19_orders="$(query -c "SELECT md5(COALESCE(string_agg(concat_ws('|',id,work_order_no,status,row_version,updated_at::text),'|' ORDER BY id),'')) FROM app.work_orders")"
+after_v19_events="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(e)::text,'|' ORDER BY id),'')) FROM app.work_order_events e")"
+after_v19_notifications="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(n)::text,'|' ORDER BY id),'')) FROM app.user_notifications n")"
+after_v19_assignments="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(a)::text,'|' ORDER BY id),'')) FROM app.work_order_assignments a")"
+after_v19_rounds="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(r)::text,'|' ORDER BY id),'')) FROM app.work_order_repair_rounds r")"
+after_v19_decisions="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(d)::text,'|' ORDER BY id),'')) FROM app.work_order_acceptance_decisions d")"
+[[ "$after_v19_orders" == "$before_v19_orders" ]]
+[[ "$after_v19_events" == "$before_v19_events" ]]
+[[ "$after_v19_notifications" == "$before_v19_notifications" ]]
+[[ "$after_v19_assignments" == "$before_v19_assignments" ]]
+[[ "$after_v19_rounds" == "$before_v19_rounds" ]]
+[[ "$after_v19_decisions" == "$before_v19_decisions" ]]
+
+query <<'SQL' | grep -qx t
+SELECT
+ position('order_status=''REWORKING''' IN
+   pg_get_functiondef('app.validate_work_order_assignment_insert()'::regprocedure))>0
+ AND position('REWORK_REQUIRED' IN
+   pg_get_functiondef('app.validate_work_order_assignment_insert()'::regprocedure))>0
+ AND position('reworkDispatch' IN
+   pg_get_functiondef('app.validate_work_order_assignment_insert()'::regprocedure))>0
+ AND position('order_status=''REWORKING''' IN
+   pg_get_functiondef('app.protect_work_order_assignment()'::regprocedure))>0
+ AND position('OLD.status=''ACCEPTED''' IN
+   pg_get_functiondef('app.protect_work_order_assignment()'::regprocedure))>0
+ AND position('NEW.status=''REVOKED''' IN
+   pg_get_functiondef('app.protect_work_order_assignment()'::regprocedure))>0
+ AND position('REWORK_REQUIRED' IN
+   pg_get_functiondef('app.protect_work_order_assignment()'::regprocedure))>0;
+SQL
+
+echo 'D5 V17-to-V19 populated upgrade passed: V18 acceptance bootstrap and V19 controlled rework-dispatch guards are installed; existing work-order, assignment, repair, acceptance, event and notification history is unchanged.'

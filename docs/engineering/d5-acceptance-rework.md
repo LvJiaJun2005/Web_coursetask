@@ -6,7 +6,7 @@
 - D4 PR：[#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13)，目标 `develop`，仍需按 D4 自身验收流程处理。
 - D5 分支：`feature/d5-acceptance-rework`
 - D5 PR：[#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14)，Draft，堆叠在 D4 之上。
-- D5 新增迁移：V18。V1–V17 全部保持不变。
+- D5 新增迁移：V18、V19。V1–V18 保持不变；V19 只替换既有 D4 派单触发函数，不改写历史迁移。
 - 不修改 `main`，不部署；PR #14 不得先于 D4 PR #13 合并。
 
 ## 2. 数据模型
@@ -90,14 +90,14 @@ PENDING_ACCEPTANCE
 ## 6. 测试安排
 
 - `scripts/tests/d5-acceptance.sh`：在 D4 真实维修集成数据上运行真实浏览器验收拒绝、指派变更、第二轮派单/维修、最终验收、幂等重放、申请后工单版本变化、终止申请过期后拒绝，以及独立终止审批。
-- `scripts/tests/d5-v18-upgrade.sh`：在已升级至 V17 的隔离数据库验证 V17→V18、历史数据保持、旧的无效验收账号回填为 INACTIVE、触发器和最小权限。
-- CI 工作流在 D4 真实维修集成之后显式调用一次 `D5_ACCEPTANCE_CI=1 bash scripts/tests/d5-acceptance.sh`；D4 维修 fixture 脚本只负责准备数据，不再重复调用 D5。V7→V17 存量升级链完成后，再调用 `D1_SECURITY_CI=1 bash scripts/tests/d5-v18-upgrade.sh` 验证 V17→V18。
+- `scripts/tests/d5-v18-upgrade.sh`：在已升级至 V17 的隔离数据库验证 V17→V18→V19；核对历史数据保持、旧的无效验收账号回填为 INACTIVE、V18 触发器/最小权限，以及 V19 的受限返修派单触发器。
+- CI 工作流在 D4 真实维修集成之后显式调用一次 `D5_ACCEPTANCE_CI=1 bash scripts/tests/d5-acceptance.sh`；D4 维修 fixture 脚本只负责准备数据，不再重复调用 D5。V7→V17 存量升级链完成后，再调用 `D1_SECURITY_CI=1 bash scripts/tests/d5-v18-upgrade.sh` 验证 V17→V18→V19。
 - 真实人工验收尚未执行；CI 自动化不能替代人工验收。
 
 ## 7. 当前待完成事项
 
-1. 等待当前 PR #14 head 对应的完整 CI 结束；Run #457 的第 488 行编译错误、Run #490 的第 423 行编译错误均为已修复的历史问题；Run #486/#487/#488/#489 也已被新提交替代，不得作为当前提交通过证据。
-2. 检查 Backend、Frontend、Database Integration 全部结果；重点确认 Java 编译、D4-3 schema 回归、V18 迁移、V17→V18 存量升级、D5 浏览器验收/返修流程、特殊终止审批和幂等测试。
+1. 等待本轮 V19 提交触发的最新 PR #14 完整 CI；Run #502 是 V19 修复前的失败基线，不能作为修复通过证据。
+2. 检查 Backend、Frontend、Database Integration 全部结果；重点确认 V18/V19 迁移、V17→V19 存量升级、D5 返修第二轮派单、维修与最终验收、特殊终止审批和幂等测试。
 3. 如发现编译、迁移、权限、并发或集成问题，修复后在最新提交重新执行完整 CI；不得把排队状态记录为通过。
 4. 重点人工验证：验收人员不能验收自己维修的工单；不同区域不可越权；两名管理员独立审批；通知失败时事务回滚；浏览器证据预览。
 5. D4 PR #13 合入 develop 并完成合并后 CI 后，再将 D5 PR #14 的目标分支切换为 develop，并重新跑完整 CI。
@@ -132,7 +132,7 @@ PENDING_ACCEPTANCE
 ### 8.3 最新 PR 与 CI
 
 - D4 PR #13：Run #432 的三个 Job 全部成功（3/3），但 PR 仍为 Draft，人工验收待完成。
-- D5 PR #14：Run #495 的 Backend 24 项测试通过、Frontend 通过；Database Integration 的 D1/D2/D3/D4 集成通过，但在 D5 权限预检处失败。原因是测试把列级 INSERT 当作表级 INSERT 检查；当前提交已改用 PostgreSQL 列级权限函数并增加诊断。D5 浏览器/API 与 V17→V18 存量升级尚未执行。
+- D5 PR #14：最新 Run #502 的 Backend/Frontend 通过；Database Integration 已通过 D1/D2/D3/D4 与 D5 首轮浏览器拒绝验收，但在返修后第二轮派单处失败（V10 触发器未允许 REWORKING）。V19 已针对该路径增加受限触发器覆盖；修复后的完整 CI 尚待执行。
 - 本轮没有合并 PR、没有部署，也没有修改 `main` 或 `develop`。本次提交会触发新的 PR CI；合并前以 PR #14 Checks 页最新运行结果为准。
 - PR head 每次更新都会触发新 CI；Run #457 和 #486 均对应修复前代码，不得用作本轮修复的验收证据。合并前以 PR #14 Checks 页最新一次完整结果为准。
 
@@ -207,3 +207,25 @@ CI 增加了并发组 `CI-PR-14`，同一 PR 有新提交时会取消旧运行�
 - 已将 D5 预检改为：验证 SELECT 表级权限；验证八个服务写入列均有 INSERT 权限；验证存在列级 INSERT；验证不存在表级 INSERT、UPDATE 和 DELETE 权限。
 - 新增 `assert_sql` 辅助函数，权限断言失败时会输出预期值、实际值和具体检查说明，避免 `set -e` 使失败表现为无诊断的退出码 1。
 - 本轮只修正测试表达，不扩大数据库授权、不修改 V18 迁移权限，不放宽追加式历史表的不可变约束。下一轮 CI 必须继续验证 D5 拒绝验收、指派变更、第二轮维修、最终验收、双管理员特殊终止以及 V17→V18 存量升级。
+
+
+## 10. V19：受限返修派单状态转换修复（2026-12-14）
+
+### 10.1 Run #502 根因
+
+- Run #502 的 Backend、Frontend 通过；Database Integration 中 D1/D2/D3/D4 全部通过，D5 首轮浏览器拒绝验收也通过。
+- 第二轮返修派单调用 `POST /api/work-orders/{id}/assignments` 时，D5 工单已处于 `REWORKING`。现有 V10 `app.protect_work_order_assignment()` 只允许在 `DISPATCHED` 状态解决指派；V10 `app.validate_work_order_assignment_insert()` 也只允许 `PENDING_DISPATCH/DISPATCHED`。因此 D5 服务在撤销上一轮已接单维修人员并创建下一轮指派时被数据库拒绝。
+- 这是数据库状态机与 D5 返修业务状态之间的缺口，不是应当通过把测试期望改为 500 来规避的问题。
+
+### 10.2 V19 修复边界
+
+- 不修改 V10 或 V18；新增 V19 替换两个既有触发函数。
+- 在 `REWORKING` 状态下，仅允许撤销上一轮已接单（`ACCEPTED`）的当前维修人员指派，并要求最新维修轮次状态为 `REWORK_REQUIRED`、维修人员与工单当前维修人员一致。
+- 在 `REWORKING` 状态下创建下一轮指派，必须同时满足：最新轮次为 `REWORK_REQUIRED`；上一轮当前维修人员指派已由同一管理员在当前事务撤销；存在同事务 `ASSIGNMENT_REVOKED` 追加事件且 `reworkDispatch=true`。
+- 既有管理员区域权限、维修人员区域/资质校验、唯一有效指派、指派编号顺序、事件审计和事务原子性均保留。普通 D4 拒绝、超时、撤销和 DISPATCHED 改派规则不放宽。
+
+### 10.3 回归测试
+
+- D5 集成脚本检查两个触发函数的窄化条件，并通过负向事务探针验证：没有匹配撤销事件时，即使尝试在同一事务撤销旧指派，也不能插入下一轮指派。
+- 存量升级脚本验证 V17→V18→V19，比较 V19 前后工单、维修指派、维修轮次、验收决定、事件和通知历史摘要不变，并检查两个触发函数定义。
+- 最新 Run #502 不作为 V19 修复通过证据；必须以新提交的 Backend、Frontend、Database Integration 全部成功为准。人工验收仍单独待办。

@@ -94,6 +94,10 @@ assert_sql f "app_runtime cannot update append-only acceptance assignment histor
   "SELECT has_table_privilege(current_user,'app.work_order_acceptance_assignments','UPDATE')"
 assert_sql f "app_runtime cannot delete append-only acceptance assignment history" \
   "SELECT has_table_privilege(current_user,'app.work_order_acceptance_assignments','DELETE')"
+assert_sql t "D5 rework assignment insertion is gated by the latest rejected round and same-transaction revocation event" \
+  "SELECT position('order_status=''REWORKING''' IN pg_get_functiondef('app.validate_work_order_assignment_insert()'::regprocedure))>0 AND position('REWORK_REQUIRED' IN pg_get_functiondef('app.validate_work_order_assignment_insert()'::regprocedure))>0 AND position('reworkDispatch' IN pg_get_functiondef('app.validate_work_order_assignment_insert()'::regprocedure))>0"
+assert_sql t "D5 rework revocation is limited to the prior accepted technician assignment" \
+  "SELECT position('order_status=''REWORKING''' IN pg_get_functiondef('app.protect_work_order_assignment()'::regprocedure))>0 AND position('OLD.status=''ACCEPTED''' IN pg_get_functiondef('app.protect_work_order_assignment()'::regprocedure))>0 AND position('NEW.status=''REVOKED''' IN pg_get_functiondef('app.protect_work_order_assignment()'::regprocedure))>0 AND position('REWORK_REQUIRED' IN pg_get_functiondef('app.protect_work_order_assignment()'::regprocedure))>0"
 
 login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
 root_id=$(sql "SELECT id FROM app.users WHERE username='$BOOTSTRAP_ADMIN_USERNAME'")
@@ -126,6 +130,32 @@ cd ..
 
 tech_id=$(sql "SELECT id FROM app.users WHERE username='d4-qualification-tech' AND role_code='TECHNICIAN' AND status='ACTIVE'")
 [[ -n "$tech_id" ]]
+
+# The database must reject a rework assignment if the previous accepted assignment
+# is revoked without its same-transaction ASSIGNMENT_REVOKED event.
+active_assignment_id=$(sql "SELECT id FROM app.work_order_assignments WHERE work_order_id=$order_id AND status='ACCEPTED' ORDER BY assignment_no DESC LIMIT 1")
+[[ -n "$active_assignment_id" ]]
+probe_error="$work/rework-dispatch-bypass.err"
+if sql "BEGIN;
+UPDATE app.work_order_assignments
+SET status='REVOKED',resolved_by=$root_id,resolved_at=clock_timestamp(),resolution_reason='D5 negative guard probe'
+WHERE id=$active_assignment_id;
+INSERT INTO app.work_order_assignments(
+ work_order_id,assignment_no,assignment_mode,assigned_by,assigned_to,idempotency_key,request_digest
+) VALUES (
+ $order_id,
+ (SELECT COALESCE(max(assignment_no),0)+1 FROM app.work_order_assignments WHERE work_order_id=$order_id),
+ 'NORMAL',$root_id,$tech_id,'d5-rework-bypass-001',repeat('f',64)
+);
+ROLLBACK;" >/dev/null 2>"$probe_error"; then
+  echo "FAIL: database accepted a rework assignment without the matching revocation event." >&2
+  exit 1
+fi
+if ! grep -q "A rework dispatch requires the latest rejected repair round" "$probe_error"; then
+  cat "$probe_error" >&2
+  echo "FAIL: rework bypass was rejected for an unexpected reason." >&2
+  exit 1
+fi
 
 # The eligible-user lookup is object- and region-scoped, and excludes a technician who repaired this order.
 request root GET "/api/work-orders/$order_id/acceptance-eligible-users" 200
