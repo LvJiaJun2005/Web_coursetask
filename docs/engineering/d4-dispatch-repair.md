@@ -209,3 +209,10 @@ D4 至少覆盖 V1.5 的 T32—T41：
 - D4 自动化结果可以作为 PR #13 当前提交的 CI 证据，但真实业务环境人工验收仍未完成；PR #13 保持 Draft，不因 CI 通过自动合并。
 - D5 PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 叠加在 D4 之上。历史 CI [Run #457](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49120674523) 的 Backend 因 Java 语法错误失败，Database Integration 在 D4-3 schema 断言失败，Frontend 通过。D4-3 断言失败的根因是 V18 重写 `app.validate_work_order_update()` 时把 PL/pgSQL 变量重新命名为与 SQL 列同名的 `repair_round_id`，使 D4 原有的无歧义变量保护回归；本轮已恢复 `v_repair_round_id` 并为验收指派变量使用 `v_acceptance_assignment_id`。
 - PR #14 的 D5 专项浏览器/API 测试与 V17→V18 存量升级测试已接入工作流。Run #495 的 Backend/Frontend 通过，D1/D2/D3/D4 集成通过；Database Integration 在 D5 权限预检处失败，原因是测试使用表级 INSERT 检查列级 INSERT 授权。当前提交修正了权限断言并增加失败诊断；D5 浏览器/API 与 V17→V18 存量升级尚未执行。D4 PR #13 的 Run #432 仍是 D4 独立提交的 3/3 通过证据，不代表堆叠 D5 分支已通过。人工验收仍单独列为待办。
+
+
+## 10. D4→D5 存量升级脚本职责边界（2026-12-14）
+
+- Run #506 证明 D4 V16→V17 存量升级和其后的 D5 V17→V19 首次执行均通过；失败原因是 D4 脚本内部嵌套调用 D5 脚本，而 CI 工作流又单独执行一次 D5 step，导致第二次执行面对已处于 V19 的数据库。
+- 已将 `scripts/tests/d4-v17-upgrade.sh` 的职责限定为 D4 升级至 V17，并增加结束版本断言；D5 V17→V19 只由 CI 中独立步骤执行一次。
+- 这项修复只调整测试编排与版本边界，不修改 D4/D5 业务逻辑、迁移 SQL 或权限。

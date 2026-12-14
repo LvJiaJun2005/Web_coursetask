@@ -57,7 +57,10 @@ RETURNING notification_code;
 ROLLBACK;
 SQL
 
-echo 'D4 V16-to-V17 populated upgrade passed: notification history is unchanged, existing notification codes remain valid, and app_runtime can insert REPAIR_SUBMITTED without gaining update/delete privileges.'
+actual_version="$(query -c "SELECT max(version::integer) FROM app.flyway_schema_history WHERE success")"
+if [[ "$actual_version" != "17" ]]; then
+  echo "Expected D4 populated-upgrade chain to stop at V17; found V${actual_version:-none}." >&2
+  exit 1
+fi
 
-# Continue the same populated database through the stacked D5 migration.
-D1_SECURITY_CI=1 bash scripts/tests/d5-v18-upgrade.sh
+echo 'D4 V16-to-V17 populated upgrade passed: notification history is unchanged, existing notification codes remain valid, and app_runtime can insert REPAIR_SUBMITTED without gaining update/delete privileges.'

@@ -184,6 +184,6 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 
 - PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 仍为 Draft，当前堆叠在 D4 分支之上，尚未合并。
 - 历史 CI [Run #457](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49120674523) 未通过：Backend 在 `AcceptanceService.java` 第 488 行编译失败，Database Integration 在 D4-3 schema 断言处失败，Frontend 通过。根因是缺少 Java 右括号，以及 V18 重写 D4 工单状态触发函数时重新引入了 PL/pgSQL 变量与列名冲突。
-- 已修复历史 Backend 编译错误、V18 中 D4 维修轮次/验收指派变量名回归、验收历史表锁定权限问题，以及 V10 派单触发器不支持 D5 `REWORKING` 状态的问题。Run #505 的 Backend、Frontend、宿主机数据库连接预检、Flyway 初始迁移、认证会话生命周期、D1/D2/D3/D4 和 D5 48 项 HTTP/真实浏览器验收返修均通过。存量 V3→V7、V7→V17 的迁移及各阶段断言通过；最后 D5 V17→V19 升级脚本的版本前置断言失败，根因是 `max(version)` 对 Flyway 文本版本字段执行字符串排序。已将 V17/V19 版本检查改为 `max(version::integer)`，并增加实际版本诊断。修复后的完整 CI 尚待执行，V17→V19 迁移尚无通过证据。特殊终止历史 API 已补齐申请时版本字段，管理员页面同时展示申请时与审批时状态/版本。CI 按 PR 分组并发，同一 PR 新提交会取消过时运行，避免唯一 Runner 被旧提交占用。
+- 已修复历史 Backend 编译错误、V18 中 D4 维修轮次/验收指派变量名回归、验收历史表锁定权限问题，以及 V10 派单触发器不支持 D5 `REWORKING` 状态的问题。Run #506 的 Backend、Frontend 通过；Database Integration 已通过认证会话、D1/D2/D3/D4、D5 48 项 HTTP/真实浏览器验收返修测试，以及 V7→V19 存量迁移链各阶段断言。D5 V17→V19 迁移第一次执行成功，且迁移前后工单、维修指派、维修轮次、验收决定、事件和通知历史摘要保持不变；随后同一脚本被重复调用，因数据库已处于 V19 而按 V17 前置条件退出。根因是 `d4-v17-upgrade.sh` 内部调用了 D5 升级脚本，而 CI 工作流又单独调用一次。现已将 D4 链限定为停在 V17，并增加显式版本断言；D5 V17→V19 继续由独立 CI step 执行一次。修复后的完整 CI 尚待执行。特殊终止历史 API 保留申请时快照并记录审批时状态/版本。CI 按 PR 分组并发，同一 PR 新提交会取消过时运行，避免唯一 Runner 被旧提交占用。
 - 特殊终止审批保留申请时的工单快照，并记录决策时的当前状态与版本；过期申请仍可由另一名管理员拒绝，审批通过则必须重新验证当前工单状态。
 - D5 自动化与人工验收均未完成前，不得合并 PR #14 或宣称 D5 已完成。每次 PR head 更新都会触发新的 CI；合并前必须以 PR #14 Checks 页最新一次完整结果为准。
