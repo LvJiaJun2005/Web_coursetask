@@ -39,7 +39,7 @@ jobs:
         shell: bash
         run: |
           offset=$((GITHUB_RUN_ID % 10000))
-          echo "PLAYWRIGHT_PORT=$((40000 + offset))" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_PORT=$((50000 + offset))" >> "$GITHUB_ENV"
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.head_ref || github.ref_name }}
