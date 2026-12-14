@@ -42,7 +42,7 @@ request() {
   if [[ -n "$body" ]]; then args+=(-H 'Content-Type: application/json' --data "$body"); fi
   if [[ -n "$version" ]]; then args+=(-H "If-Match: \"$version\""); fi
   if [[ -n "$key" ]]; then args+=(-H "Idempotency-Key: $key"); fi
-  status=$(curl "\${args[@]}" "$base$path")
+  status=$(curl "${args[@]}" "$base$path")
   if [[ "$status" != "$expected" ]]; then
     printf 'FAIL %s %s %s: expected %s, received %s; response=%s\n' "$actor" "$method" "$path" "$expected" "$status" "$(cat "$work/response.json")" >&2
     if [[ -f /tmp/backend.log ]]; then tail -n 220 /tmp/backend.log >&2; fi
