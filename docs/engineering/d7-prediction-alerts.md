@@ -263,3 +263,10 @@ Run #620 是当前最新完整 3/3 CI 结果，已复验 V22 数据迁移、运�
 - 已核对 GisService：每个区域响应均写入 eventCountSuppressed、affectedFacilityCountSuppressed、openWorkOrderCountSuppressed 三个布尔字段；这属于前端 API 类型定义遗漏，不是后端接口缺字段。
 - 已在 frontend/src/api.ts 的 GisHeatmapRegion 中补齐三个必需 boolean 字段，并同步到累计 D7 分支。未改动小样本抑制逻辑或后端响应行为。
 - 修复提交后需以新 CI 的 Frontend Lint、vue-tsc、Build、Playwright 结果为准；旧失败 Run 不能作为修复通过证据。
+
+## 2026-12-16 D7 CI 缺陷修复记录
+
+- 最新 D7 Workflow Run #49574036206 的 Backend Job 通过；Database Integration 与 Frontend Job 失败。Frontend 的 vue-tsc 报告 D7 页面引用的 `predictionRuns`、`predictionRules`、`faultAlerts` 及相关类型未在 `frontend/src/api.ts` 导出，且消息资源类型未包含 `FAULT_ALERT`。
+- 已在 `frontend/src/api.ts` 补齐预测批次、预测规则、模拟预警预览、故障预警列表/详情/动作/快照的响应类型和请求方法；将 `NotificationItem.resourceType` 扩展为包含 `FAULT_ALERT`。接口路径、请求字段和响应结构按 D7 Controller/Service 实际契约定义。
+- Database Integration 的 D7 runs 集成测试预期区域重叠请求返回 HTTP 409，但测试 JSON 使用了 `scopeRegionId`；后端 `CreateRunRequest` 实际绑定字段为 `regionId`，导致请求先触发 400 参数校验。已修正 `scripts/tests/d7-runs.sh` 的测试请求字段为 `regionId`，并补充注释，保持后端验证逻辑不变。
+- 上述修复已提交到 D7 分支；本次代码修复尚待新的完整 CI（Frontend type-check/build、Backend、Database Integration）验证。D5 PR #14 与 D6 PR #15 的当前最新 CI 均为 3/3 成功；D4 PR #13 当前仍排队。
