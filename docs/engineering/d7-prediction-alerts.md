@@ -140,5 +140,6 @@ V21 新增以下主要数据对象：
 - D7 Run #564：规则版本 API HTTP 集成、D4–D6 回归和 V20→V21 存量升级 3/3 通过。
 - D7 Run #581：设施风险批次 API、F/R/W/T/A 业务数据提取及风险快照验证 3/3 通过。
 - D7 Run #584：设施风险与区域 MA(3) 批次 API 验证 3/3 通过；22 项 D7 HTTP 检查通过，包含区域预测快照、幂等重放/冲突、运行列表和维修人员访问拒绝；V20→V21 存量升级通过。
+- D7 Run #589：Backend Maven Verify 通过；Frontend Lint 因 Alerts.vue 未使用的 FaultAlertStatus 类型导入失败（已在后续提交中删除）；Database Integration 在 Set up job 阶段下载 actions/setup-java 时连续超时，数据库专项测试尚未执行。
 
-CI 通过只证明已覆盖的代码和测试通过，不代表 D7 全部业务功能完成。Run #586 的 Backend Verify 已通过；Database Integration 在首次预警主记录 INSERT 时发现 trigger_details 参数需要显式转换为 JSONB，导致预测批次事务回滚。已补上 JSONB 显式转换，并修正“只有获得有效快照的目标才累计低阈值次数”的判断，避免数据不足或目标未参与本次计算时误触发复核。修复提交后的完整 CI 仍待验证。每日调度、OpenAPI 和 P01–P25 完整验收尚未完成；本轮新增的前端工作台及消息跳转仍待最新 CI 验证。PR #16 仍为 Draft，不合并、不部署公网。
+CI 通过只证明已覆盖的代码和测试通过，不代表 D7 全部业务功能完成。Run #586 曾发现预警主记录 INSERT 的 JSONB 参数类型问题，已通过显式 JSONB 转换修复；Run #589 的 Backend Verify 随后通过。Run #589 的 Frontend Lint 发现 Alerts.vue 存在一个未使用的 FaultAlertStatus 类型导入，已在后续提交中删除；Database Integration 则因本地 Runner 下载 actions/setup-java 时 codeload 超时，未进入数据库测试。修复提交后的完整 CI 仍待验证。每日调度、OpenAPI 和 P01–P25 完整验收尚未完成；预警工作台及消息跳转仍需浏览器人工验收。PR #16 仍为 Draft，不合并、不部署公网。

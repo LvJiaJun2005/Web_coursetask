@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   errorMessage, faultAlerts, type FaultAlert, type FaultAlertAction,
-  type FaultAlertSnapshot, type FaultAlertStatus,
+  type FaultAlertSnapshot,
 } from '../api'
 
 const route = useRoute()
