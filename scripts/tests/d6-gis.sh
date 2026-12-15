@@ -149,7 +149,8 @@ historical_to=$(date -u -d "@$((boundary_effective_epoch - 1))" +%Y-%m-%dT%H:%M:
 request root GET "/api/gis/heatmap?from=$historical_from&to=$historical_to&metric=EVENT_COUNT" 200
 check --argjson r "$region_a1" --argjson b "$snapshot_boundary_id" --argjson v "$snapshot_boundary_version" \
   'any(.data.regions[];.regionId==$r and .boundaryVersionId==$b and .boundaryVersion==$v and .eventCount>=1 and .geometry!=null)'
-check --argjson b "$new_boundary_id" 'all(.data.regions[];.boundaryVersionId!=$b)'
+check --argjson r "$region_a1" --argjson b "$new_boundary_id" \
+  'any(.data.regions[];.regionId==$r and .boundaryVersionId==$b and .currentBoundaryVersion==true and (.eventCount==0 or .eventCount==null))'
 [[ "$(sql "SELECT region_boundary_version_id FROM app.work_orders WHERE id=$work_order_id")" == "$snapshot_boundary_id" ]]
 
 current_from=$(date -u -d "@$boundary_effective_epoch" +%Y-%m-%dT%H:%M:%SZ)
