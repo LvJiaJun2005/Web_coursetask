@@ -32,7 +32,7 @@ before_facilities="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(f)::te
 before_orders="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(w)::text,'|' ORDER BY id),'')) FROM app.work_orders w")"
 before_reports="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(r)::text,'|' ORDER BY id),'')) FROM app.fault_reports r")"
 before_notifications="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(n)::text,'|' ORDER BY id),'')) FROM app.user_notifications n")"
-before_runs="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(r)::text,'|' ORDER BY id),'')) FROM app.prediction_runs")"
+before_runs="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(r)::text,'|' ORDER BY r.id),'')) FROM app.prediction_runs r")"
 before_snapshots="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(s)::text,'|' ORDER BY id),'')) FROM app.prediction_snapshots")"
 before_alerts="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(a)::text,'|' ORDER BY id),'')) FROM app.fault_alerts")"
 
@@ -44,7 +44,7 @@ assert_same "facilities" "$before_facilities" "$(query -c "SELECT md5(COALESCE(s
 assert_same "work_orders" "$before_orders" "$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(w)::text,'|' ORDER BY id),'')) FROM app.work_orders w")"
 assert_same "fault_reports" "$before_reports" "$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(r)::text,'|' ORDER BY id),'')) FROM app.fault_reports r")"
 assert_same "notifications" "$before_notifications" "$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(n)::text,'|' ORDER BY id),'')) FROM app.user_notifications n")"
-assert_same "prediction_runs" "$before_runs" "$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(r)::text,'|' ORDER BY id),'')) FROM app.prediction_runs")"
+assert_same "prediction_runs" "$before_runs" "$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(r)::text,'|' ORDER BY r.id),'')) FROM app.prediction_runs r")"
 assert_same "prediction_snapshots" "$before_snapshots" "$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(s)::text,'|' ORDER BY id),'')) FROM app.prediction_snapshots")"
 assert_same "fault_alerts" "$before_alerts" "$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(a)::text,'|' ORDER BY id),'')) FROM app.fault_alerts")"
 
