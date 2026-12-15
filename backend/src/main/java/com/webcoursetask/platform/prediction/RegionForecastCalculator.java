@@ -1,6 +1,7 @@
 package com.webcoursetask.platform.prediction;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import org.springframework.stereotype.Component;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -10,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+@Component
 public final class RegionForecastCalculator {
     public record PeriodData(LocalDate periodStart, LocalDate periodEnd, long eventCount,
                              long activeFacilityCount, long verifiedCoordinateCount) {}

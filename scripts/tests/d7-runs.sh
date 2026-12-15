@@ -110,7 +110,7 @@ done
 check '.data.snapshotCount==.data.processedCount'
 check '.data.totalSampleCount==(.data.processedCount+.data.excludedCount)'
 request root GET "/api/fault-predictions/runs/$region_run_id/snapshots?limit=100" 200
-check '.data|type=="array"'
+check '.data|type=="array" and length>0'
 check 'all(.data[]; .snapshotType=="REGION_FORECAST" and .facilityId==null and .regionId!=null and (.actualPeriods|type=="array") and (.forecastDetails|type=="object") and (.dataQualityStatus=="SUFFICIENT" or .dataQualityStatus=="INSUFFICIENT"))'
 request_key root /api/fault-predictions/runs 202 d7-region-forecast-all-0001 "$region_run_body"
 check --argjson id "$region_run_id" '.data.id==$id'
