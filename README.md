@@ -249,7 +249,7 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 ## 2026-12-15 D6 G12 历史边界版本热力图
 
 - 原实现的热力图区域查询只读取当前有效边界版本，未按工单创建时保存的 region_boundary_version_id 分组；当区域发布新边界后，历史故障事件可能被画到新边界上，不能满足 G12/BR-58。
-- 现按区域边界版本的 effective_from 时间区间选择热力图几何，并按 work_orders.region_boundary_version_id 分组统计故障事件；跨版本统计区间会分别返回历史版本与当前版本。当前未结工单和坐标覆盖率仍按当前快照呈现。
+- 现按区域边界版本的 effective_from 时间区间选择热力图几何，并按 work_orders.region_boundary_version_id 分组统计故障事件；同时将工单保存的边界版本 ID 作为权威引用，即使边界发布与工单创建并发，也不会因 effective_from 与提交可见性时序差异而丢失历史事件。跨版本统计区间会分别返回历史版本与当前版本。当前未结工单和坐标覆盖率仍按当前快照呈现。
 - 热力图区域返回 boundaryVersionId、boundaryVersion、boundaryEffectiveFrom 和 currentBoundaryVersion；前端地图用区域+版本作为 Feature ID，历史边界采用虚线区分，排行表显示版本状态。没有历史边界快照的旧工单仍保留为无几何版本行，不会被强行绘制到当前边界。
 - scripts/tests/d6-gis.sh 新增 G12：先创建带旧边界快照的工单，再发布新边界；查询新边界生效前后的热力图，验证事件仍落在旧边界版本、新版本只承载生效后的事件，且工单空间快照不变。
 - 本轮 D6 修复已同步到 D7 累计分支。最新 CI 尚未完成，G12 自动化结果待新提交验证；真实校园边界导入和四角色浏览器人工验收仍未完成。
