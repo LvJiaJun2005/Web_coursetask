@@ -2,7 +2,7 @@
 
 本仓库用于建设单校区试点的公共设施报修、工单协同、维修验收、GIS 分析与预测预警平台。
 
-> 当前阶段（2026-12-15）：D0、D1、D2-1 至 D2-4、D3 已进入 `develop`。D4 派单与维修位于 PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13)，仍为 Draft，CI Run [#432](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49108251007) 的 Backend、Frontend、Database Integration 3/3 通过，人工业务验收待完成。D5 专业验收与返修位于 PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14)，仍为 Draft，目标分支已是 `develop`，开发基线包含 D4。D5 最新 CI Run [#509](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49236569349) 3/3 通过；Run #507、#508 的功能与回归提交也均为 3/3。验证覆盖 Backend 24 项测试、Frontend Lint/TypeScript/Build/Playwright、D1–D4 回归、D5 48 项 HTTP 与真实浏览器验收/返修/第二轮维修/最终验收/双管理员特殊终止，以及 V3→V17、V17→V19 存量升级和历史数据一致性。D5 自动化验收通过，但 D4/D5 真实业务人工验收和 PR 代码审查尚未完成；必须先处理 D4 PR #13，再处理 D5 PR #14。当前不合并、不部署公网。
+> 当前阶段（2026-12-15）：D0、D1、D2-1 至 D2-4、D3 已进入 develop。D4 派单与维修位于 Draft PR #13，CI Run #432 3/3 通过，人工业务验收待完成。D5 专业验收与返修位于 Draft PR #14，最新 CI Run #509 3/3 通过，D4/D5 真实业务人工验收和代码审查仍待完成。D6 GIS 位于 Draft PR #15，最新独立验证 Run #552 3/3 通过；真实校园边界导入和四角色浏览器人工验收待完成。D7 设施风险预测与故障预警位于 Draft PR #16，V21 数据库基础、规则版本管理 API 与规则校验已实现，Run #564 3/3 通过；预测批次计算、区域预测、预警生命周期、前端页面和 P01–P25 完整验收仍待开发。D4→D5→D6→D7 按顺序集成；当前不合并、不部署公网、不修改 main。
 
 ## 技术基线
 
@@ -215,3 +215,15 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - D6 公开地图不返回工单和坐标质量问题；未核验坐标不提供精确位置，公开 DTO 不暴露 verification 状态及内部质量汇总。公众热力图执行小样本抑制；业务管理员的可见范围取 GIS、区域、设施和工单权限交集。
 - 当前 D6 地图已接入 Leaflet 1.9.4，本地图层使用数据库返回的 GeoJSON；趋势和分类图表使用 ECharts 5.6.0。未接入第三方在线瓦片、地理编码或导航服务。真实校园边界导入、四角色浏览器人工验收和当前提交的完整 CI 仍待完成。
 - 目前不合并、不部署、不修改 main/develop。真实校园边界导入、不同角色浏览器人工验收及代码审查仍需单独完成。
+
+
+## D7 设施风险预测与故障预警
+
+见 D7 设施风险预测与故障预警工程说明（docs/engineering/d7-prediction-alerts.md）。D7 使用 V21 增量迁移，建立规则版本/激活历史、预测批次/快照、故障预警/动作历史及演示数据标记；运行账号按最小权限访问预测与预警表，并保留 D4/D5 通知代码兼容性。
+
+- Draft PR #16 基于 D6，包含累计 D6 + D7 变更；必须等待 D4 PR #13、D5 PR #14、D6 PR #15 按顺序完成集成，不得提前合并。
+- 已实现：F/R/W/T/A 风险模型纯计算基础 PredictionMath、规则配置校验 PredictionRuleValidator、规则版本查询/创建/激活 API，以及校园级规则管理权限、二次确认、预期当前版本冲突检查和审计记录。
+- 规则 API：GET /api/prediction-rule-versions、GET /api/prediction-rule-versions/active、POST /api/prediction-rule-versions、POST /api/prediction-rule-versions/{id}/activations。
+- Run #558、#559、#561、#564 均完成 3/3；Run #564 已覆盖规则 API 真实 HTTP 集成、D4–D6 回归及 V20→V21 存量升级。
+- 尚待实现：预测批次计算、F/R/W/T/A 真实业务数据提取、设施风险快照、区域 MA(3) 预测与误差评估、预警去重及状态流转/追加动作、通知联动、每日调度、前端预测/预警工作台、OpenAPI 更新和 P01–P25 全量端到端验收。
+- D7 仍处于开发阶段；自动化通过不代表业务功能已完成。当前不合并、不部署公网。

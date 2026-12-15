@@ -41,3 +41,10 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 - D5 位于 `feature/d5-acceptance-rework`，PR #14 仍为 Draft，目标分支为 `develop`；最新记录的 CI Run #509 为 3/3 通过。D5 48 项 HTTP/真实浏览器验收返修测试及 V3→V19 存量升级链通过；真实业务人工验收与最终代码审查尚未完成。
 - D6 位于 `feature/d6-gis-spatial-analysis`，PR #15 仍为 Draft，目标分支为 `develop`。Run #542 与文档复核 Run #544 的 Backend、Frontend、Database Integration 均 3/3 通过，但均早于 Leaflet/ECharts 前端重构；Run #545 因真实后端浏览器登录停留在 `/login` 被取消。Leaflet 1.9.4、ECharts 5.6.0 已接入，本轮增加区域 ID 在地图与热力图之间的共享筛选及回归测试，当前提交必须取得新的完整 3/3 CI 结果。D6 仍待真实校园边界导入、四类角色浏览器人工验收和最终代码审查。
 - D4、D5、D6 均尚未合并至 `develop`，也未部署。合并顺序必须为 D4 → D5 → D6；每次合并后都需重新检查后续 PR 的差异基线和目标分支 CI。真实校园边界 GeoJSON 导入、四类角色浏览器人工验收和最终代码审查仍待完成。
+
+
+## D7 预测预警模块边界
+
+prediction-alert 模块在 D2–D6 已验证的设施、故障报告、工单、维修、验收与 GIS 数据之上运行。规则版本不可变，规则激活记录追加式管理；预测批次必须保存数据截止时间、适用区域、规则版本和模拟标记；预测快照保留原始特征、标准化特征分数、权重及数据充分性，不能把缺失特征当作零风险。预警动作必须追加记录操作者、原因和前后状态，分区管理员只能操作当前授权区域。
+
+当前 D7 已完成 V21 数据库基础与规则版本管理 API；预测批次执行、业务特征提取、预警生命周期、通知联动和前端页面仍在开发，具体状态以 docs/engineering/d7-prediction-alerts.md 为准。
