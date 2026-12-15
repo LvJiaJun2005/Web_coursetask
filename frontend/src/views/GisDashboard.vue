@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as L from 'leaflet'
+import type * as GeoJSON from 'geojson'
 import * as echarts from 'echarts/core'
 import type { ECharts } from 'echarts/core'
 import { BarChart, LineChart } from 'echarts/charts'
