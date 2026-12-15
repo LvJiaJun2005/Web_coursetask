@@ -1265,7 +1265,7 @@ public class PredictionRunService {
               WHERE run_type=? AND status IN ('QUEUED','RUNNING')
                 AND scope_region_ids && %s
                 AND (scope_facility_category_id IS NULL
-                  OR ? IS NULL OR scope_facility_category_id=?))
+                  OR ?::bigint IS NULL OR scope_facility_category_id=?))
             """.formatted(regionArray), rs -> rs.next() && rs.getBoolean(1), args.toArray()));
     }
 
