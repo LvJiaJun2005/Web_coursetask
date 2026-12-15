@@ -114,7 +114,7 @@ V21 新增以下主要数据对象：
 - FaultAlertService 在设施风险/区域预测成功后自动刷新对应预警；simulation 批次不会创建真实预警。
 - FaultAlertController 提供预警列表、详情、动作历史、快照历史和人工动作 API；区域权限按 ALERT_READ / ALERT_MANAGE 交集裁剪。
 - NotificationService 新增 SYSTEM 类预警通知，支持创建、升级和连续低风险复核提醒。
-- `scripts/tests/d7-alerts.sh` 新增端到端场景：真实创建同设施同分类重复工单、预测触发、通知、幂等人工确认/处置、关闭后重触发关联、连续两次低于阈值仍不自动关闭，以及维修人员拒绝访问；当前提交的 CI 结果待核验。
+- `scripts/tests/d7-alerts.sh` 端到端场景已由 Run #590 验证：真实创建同设施同分类重复工单、预测触发、通知、幂等人工确认/处置、关闭后重触发关联、连续两次低于阈值仍不自动关闭，以及维修人员拒绝访问；30 项 HTTP 检查通过。
 - PredictionRuleService / PredictionRuleController：
   - GET /api/prediction-rule-versions
   - GET /api/prediction-rule-versions/active
@@ -124,13 +124,28 @@ V21 新增以下主要数据对象：
 - 创建和激活均写入审计事件；规则配置参数错误返回 422，激活版本过期返回 409，缺少二次确认返回 428。
 - scripts/tests/d7-rules.sh 已接入 Database Integration，覆盖规则列表、当前版本、草稿创建、非法权重拒绝、二次确认、激活、旧版本冲突及维修人员访问拒绝。
 
-## 8. 尚待实现
+## 8. V22 每日调度、重试与运行恢复（本轮新增，待 CI 验证）
 
-1. 每日自动预测调度、失败恢复、卡住批次超时回收和批次可观测性；
-2. OpenAPI 文档与 P01–P25 全量端到端验收；
-3. 预警工作台仍需进行真实业务数据抽样与业务管理员浏览器人工验收。
+V22 在 V21 基础上增量新增调度与恢复元数据，不修改 V1–V21 的既有业务记录：
 
-## 9. CI 与验收状态
+- `prediction_schedules`：两条默认校园级计划。设施风险每日 02:00、区域预测每日 02:15，时区均为 Asia/Shanghai；默认最多 3 次尝试，失败重试间隔 300 秒。
+- `prediction_schedule_executions`：每个计划日期唯一一条执行记录，保存 PENDING/RUNNING/SUCCEEDED/FAILED/SKIPPED 状态、当前尝试、最大尝试次数、下次重试时间和最近失败原因。
+- `prediction_schedule_attempts`：追加式关联每次尝试与独立的 prediction_runs 批次；失败尝试不会被覆盖，重试创建新的批次并保留原失败批次。
+- `prediction_run_heartbeats`：与预测计算事务分离提交的工作心跳，避免长事务回滚心跳或与批次最终状态更新争用同一行。
+- 调度器使用 PostgreSQL advisory lock 防止多实例重复调度；计划日期唯一约束、批次幂等键和 active-scope 锁共同防止重复运行。
+- 应用启动及每 30 秒轮询时恢复 QUEUED 批次；15 分钟没有心跳的 RUNNING 批次会被标记 FAILED，计划执行记录随后按剩余尝试次数安排重试。
+- 与手动预测共享同一预测计算、规则版本、区域快照和预警刷新流程；计划运行的 `run_source=SCHEDULED`、`requested_by=NULL`，审计事件保留系统触发来源。
+- 如果相同范围已有手动/计划批次运行，计划执行延后 5 分钟，不并发重复计算；无活动区域时记录 SKIPPED；没有有效规则或规则校验失败时记录 FAILED，等待管理员修正。
+- CI 数据库集成环境的常规 D1–D7 API 回归显式关闭自动调度，避免测试时钟触发真实计划；V21→V22 存量升级脚本在独立升级数据库验证新表、默认计划、运行账号最小权限和写入事务回滚。
+- `scripts/tests/d7-scheduling.sh` 在隔离 CI 数据库临时启用快速 Cron，真实启动 Spring Boot 调度器，验证设施/区域每日计划生成、SCHEDULED 批次与心跳记录；随后停止并重启应用，验证 QUEUED 批次恢复、过期 RUNNING 批次失败判定、第二次尝试及追加式失败/成功历史。脚本退出时恢复每日 02:00/02:15 Asia/Shanghai 计划。
+
+## 9. 尚待实现
+
+1. V22 调度与恢复代码的完整 CI 验证，包括新迁移、Cron 单测、调度状态机和真实运行账号权限；本轮提交后等待新 Run。
+2. OpenAPI 文档更新与 P01–P25 全量端到端验收。
+3. 真实业务数据抽样、业务管理员浏览器人工验收和最终代码审查。
+
+## 10. CI 与验收状态
 
 - D6 Run #552：Backend、Frontend、Database Integration 3/3 通过。
 - D7 Run #558：V20→V21 数据库迁移、权限与通知兼容性验证 3/3 通过。
@@ -140,6 +155,6 @@ V21 新增以下主要数据对象：
 - D7 Run #564：规则版本 API HTTP 集成、D4–D6 回归和 V20→V21 存量升级 3/3 通过。
 - D7 Run #581：设施风险批次 API、F/R/W/T/A 业务数据提取及风险快照验证 3/3 通过。
 - D7 Run #584：设施风险与区域 MA(3) 批次 API 验证 3/3 通过；22 项 D7 HTTP 检查通过，包含区域预测快照、幂等重放/冲突、运行列表和维修人员访问拒绝；V20→V21 存量升级通过。
-- D7 Run #589：Backend Maven Verify 通过；Frontend Lint 因 Alerts.vue 未使用的 FaultAlertStatus 类型导入失败（已在后续提交中删除）；Database Integration 在 Set up job 阶段下载 actions/setup-java 时连续超时，数据库专项测试尚未执行。
+- D7 Run #590（提交 5a57097d）：Backend Verify、Frontend Lint/TypeScript/Build/Playwright、Database Integration 3/3 通过；D7 fault-alert 集成脚本输出 30 项 HTTP 检查通过，覆盖重复故障预警、去重、SYSTEM 通知、追加式人工动作、幂等、终态历史和两轮低阈值人工复核；V20→V21 存量升级通过。
 
-CI 通过只证明已覆盖的代码和测试通过，不代表 D7 全部业务功能完成。Run #586 曾发现预警主记录 INSERT 的 JSONB 参数类型问题，已通过显式 JSONB 转换修复；Run #589 的 Backend Verify 随后通过。Run #589 的 Frontend Lint 发现 Alerts.vue 存在一个未使用的 FaultAlertStatus 类型导入，已在后续提交中删除；Database Integration 则因本地 Runner 下载 actions/setup-java 时 codeload 超时，未进入数据库测试。修复提交后的完整 CI 仍待验证。每日调度、OpenAPI 和 P01–P25 完整验收尚未完成；预警工作台及消息跳转仍需浏览器人工验收。PR #16 仍为 Draft，不合并、不部署公网。
+CI 通过只证明已覆盖的代码和测试通过，不代表 D7 全部业务功能完成。Run #590 证明预警闭环与前端工作台的当前版本通过自动化检查；本轮 V22 调度、重试、工作线程心跳、重启恢复及 V21→V22 存量升级测试已加入 CI，尚未运行，必须以新提交对应的完整 CI 结果为准。OpenAPI、P01–P25、真实业务数据抽样和浏览器人工验收仍待完成。PR #16 仍为 Draft，不合并、不部署公网。

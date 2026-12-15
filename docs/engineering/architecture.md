@@ -33,6 +33,7 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 - D4：普通/强制派单、接收/拒绝/超时、维修资质、维修轮次、追加式维修记录、证据与维修结果提交。
 - D5：验收指派历史、验收决定、返修新轮次、事务化结单和双管理员特殊终止审批。
 - D6：GIS 空间地图、角色范围 GeoJSON、区域热力分析、PostGIS 附近设施查询、坐标质量台账和工单空间快照。
+- D7：设施风险评分、区域趋势预测、规则版本、故障预警处置、每日自动调度、有限重试、运行心跳与进程重启恢复。
 
 ## 当前交付状态（2026-12-15）
 
@@ -47,4 +48,4 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 
 prediction-alert 模块在 D2–D6 已验证的设施、故障报告、工单、维修、验收与 GIS 数据之上运行。规则版本不可变，规则激活记录追加式管理；预测批次必须保存数据截止时间、适用区域、规则版本和模拟标记；预测快照保留原始特征、标准化特征分数、权重及数据充分性，不能把缺失特征当作零风险。预警动作必须追加记录操作者、原因和前后状态，分区管理员只能操作当前授权区域。
 
-当前 D7 已完成 V21 数据库基础、规则版本管理 API、F/R/W/T/A 设施风险批次计算与快照、区域 MA(3) 预测批次与历史快照；本轮新增预警生成/去重、追加式处置生命周期及 SYSTEM 通知联动，端到端 CI 待验证。每日调度、失败恢复、OpenAPI 与 P01–P25 完整验收仍在开发；本轮已加入故障预警工作台，前端 CI 与人工验收待完成，具体状态以 docs/engineering/d7-prediction-alerts.md 为准。
+当前 D7 已完成 V21 数据库基础、规则版本管理 API、F/R/W/T/A 设施风险批次计算与快照、区域 MA(3) 预测批次与历史快照、预警生成/去重、追加式处置生命周期、SYSTEM 通知和故障预警工作台。Run #590 的 Backend、Frontend、Database Integration 3/3 通过，D7 30 项 HTTP 专项检查通过。当前分支新增 V22 每日调度、有限重试、独立运行心跳、卡住任务恢复及重启后 QUEUED 批次恢复，等待新一轮 CI 验证。OpenAPI 与 P01–P25 完整验收、真实业务数据抽样和浏览器人工验收仍待完成；具体状态以 docs/engineering/d7-prediction-alerts.md 为准。

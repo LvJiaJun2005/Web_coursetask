@@ -26,6 +26,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.DayOfWeek;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -38,6 +39,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class PredictionRunService {
@@ -52,7 +55,9 @@ public class PredictionRunService {
     private final RegionForecastCalculator regionForecastCalculator;
     private final FaultAlertService faultAlerts;
     private final TransactionTemplate transactions;
+    private final TransactionTemplate heartbeatTransactions;
     private final TaskExecutor predictionExecutor;
+    private final Set<Long> submittedRunIds = ConcurrentHashMap.newKeySet();
     private final ZoneId zone;
 
     public PredictionRunService(JdbcTemplate jdbc, ObjectMapper json,
@@ -70,6 +75,8 @@ public class PredictionRunService {
         this.faultAlerts = faultAlerts;
         this.transactions = new TransactionTemplate(transactionManager);
         this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        this.heartbeatTransactions = new TransactionTemplate(transactionManager);
+        this.heartbeatTransactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.predictionExecutor = predictionExecutor;
         this.zone = ZoneId.of(timeZone);
     }
@@ -82,13 +89,7 @@ public class PredictionRunService {
             throw new RunConflictException();
         }
         if (reservation == null) throw new IllegalStateException("Prediction run reservation returned no result.");
-        if (reservation.created()) {
-            try {
-                predictionExecutor.execute(() -> executeAsync(reservation.context()));
-            } catch (RuntimeException ex) {
-                markFailed(reservation.id(), ex);
-            }
-        }
+        if (reservation.created()) submitQueuedRun(reservation.id());
         return detail(actor, reservation.id());
     }
 
@@ -301,6 +302,8 @@ public class PredictionRunService {
         if (regions.size() > 1000) throw new IllegalArgumentException("Prediction scope exceeds the 1000-region limit.");
         String scopeFingerprint = scopeType + "|" + scopeRegionId + "|" + regions + "|" + categoryId;
         String activeScopeKey = runType + ":" + fingerprint(scopeFingerprint);
+        lockActiveScope(activeScopeKey);
+        if (activeScopeInUse(activeScopeKey)) throw new RunConflictException();
         Long sequence = jdbc.queryForObject("SELECT nextval('app.prediction_run_number_seq')", Long.class);
         String runNo = "PR-" + DateTimeFormatter.ofPattern("yyyyMMdd").format(cutoff.atZone(zone))
             + "-" + String.format(Locale.ROOT, "%08d", sequence);
@@ -336,8 +339,169 @@ public class PredictionRunService {
         return new Reservation(id, true, context);
     }
 
-    private void executeAsync(RunContext context) {
+    long reserveScheduledRun(String scheduleCode, LocalDate scheduledFor, int attemptNo) {
+        if (scheduleCode == null || !scheduleCode.matches("[A-Z0-9_]{3,40}")
+            || scheduledFor == null || attemptNo < 1 || attemptNo > 5) {
+            throw new IllegalArgumentException("Invalid scheduled prediction identity.");
+        }
+        String runType = jdbc.query("""
+            SELECT run_type FROM app.prediction_schedules
+            WHERE schedule_code=? AND enabled=TRUE
+            """, rs -> {
+                if (!rs.next()) throw new IllegalArgumentException("Prediction schedule is disabled or missing.");
+                return rs.getString("run_type");
+            }, scheduleCode);
+        List<Long> regions = jdbc.query("""
+            SELECT DISTINCT a.region_id
+            FROM app.active_region_ancestry a
+            JOIN app.regions r ON r.id=a.region_id
+            WHERE r.status='ACTIVE'
+            ORDER BY a.region_id
+            """, (rs,row) -> rs.getLong(1));
+        if (regions.isEmpty()) throw new NoActiveRegionsException();
+        if (regions.size() > 1000) throw new IllegalArgumentException("Scheduled prediction scope exceeds the 1000-region limit.");
+
+        ActiveRule activeRule = activeRule();
+        ruleValidator.validate(activeRule.config());
+        String periodType = activeRule.config().path("featureSettings").path("T").path("periodType").asText("MONTH");
+        Instant cutoff = databaseNow();
+        String scopeFingerprint = "ALL|null|" + regions + "|null";
+        String activeScopeKey = runType + ":" + fingerprint(scopeFingerprint);
+        String key = "SCHED-" + scheduleCode + "-" + scheduledFor.toString().replace("-", "") + "-A" + attemptNo;
+        String deduplicationKey = "PREDICTION_SCHEDULE:" + scheduleCode + ":" + scheduledFor + ":A" + attemptNo;
+
+        lockIdempotency(deduplicationKey);
+        lockActiveScope(activeScopeKey);
+        if (activeScopeInUse(activeScopeKey)) throw new ActiveScopeBusyException();
+
+        Map<String,Object> requestFingerprint = new LinkedHashMap<>();
+        requestFingerprint.put("scheduleCode", scheduleCode);
+        requestFingerprint.put("scheduledFor", scheduledFor.toString());
+        requestFingerprint.put("attemptNo", attemptNo);
+        requestFingerprint.put("runType", runType);
+        requestFingerprint.put("scopeRegionIds", regions);
+        requestFingerprint.put("dataCutoffAt", cutoff.toString());
+        requestFingerprint.put("ruleVersionId", activeRule.id());
+        String requestDigest = fingerprint(requestFingerprint);
+
+        Long sequence = jdbc.queryForObject("SELECT nextval('app.prediction_run_number_seq')", Long.class);
+        String runNo = "PR-" + DateTimeFormatter.ofPattern("yyyyMMdd").format(cutoff.atZone(zone))
+            + "-" + String.format(Locale.ROOT, "%08d", sequence);
+        String sql = """
+            INSERT INTO app.prediction_runs(
+              run_no,run_type,run_source,scope_type,scope_region_id,scope_region_ids,
+              scope_facility_category_id,data_cutoff_at,period_type,rule_version_id,requested_by,
+              idempotency_key,request_digest,deduplication_key,active_scope_key,is_simulation
+            )
+            VALUES(?,?,'SCHEDULED','ALL',NULL,ARRAY[%s]::bigint[],NULL,?,?,?,NULL,?,?,?, ?,FALSE)
+            RETURNING id
+            """.formatted(placeholders(regions.size()));
+        List<Object> args = new ArrayList<>();
+        args.add(runNo);
+        args.add(runType);
+        args.addAll(regions);
+        args.add(Timestamp.from(cutoff));
+        args.add(periodType);
+        args.add(activeRule.id());
+        args.add(key);
+        args.add(requestDigest);
+        args.add(deduplicationKey);
+        args.add(activeScopeKey);
+        Long id = jdbc.queryForObject(sql, Long.class, args.toArray());
+        if (id == null) throw new IllegalStateException("Scheduled prediction run reservation returned no ID.");
+        return id;
+    }
+
+    public void submitQueuedRun(long runId) {
+        if (!submittedRunIds.add(runId)) return;
+        RunContext context;
         try {
+            context = queuedContext(runId);
+        } catch (RuntimeException ex) {
+            submittedRunIds.remove(runId);
+            log.error("Could not load queued prediction run {}", runId, ex);
+            return;
+        }
+        if (context == null) {
+            submittedRunIds.remove(runId);
+            return;
+        }
+        try {
+            predictionExecutor.execute(() -> {
+                try {
+                    executeAsync(context);
+                } finally {
+                    submittedRunIds.remove(runId);
+                }
+            });
+        } catch (RuntimeException ex) {
+            submittedRunIds.remove(runId);
+            log.warn("Prediction executor is busy; queued run {} will be retried by scheduler recovery.", runId, ex);
+        }
+    }
+
+    public void recoverQueuedRuns() {
+        List<Long> queued = jdbc.queryForList("""
+            SELECT id FROM app.prediction_runs
+            WHERE status='QUEUED'
+            ORDER BY created_at,id
+            LIMIT 100
+            """, Long.class);
+        for (Long runId : queued) submitQueuedRun(runId);
+    }
+
+    private RunContext queuedContext(long runId) {
+        return jdbc.query("""
+            SELECT p.id,p.run_no,p.run_type,p.requested_by,p.scope_region_ids,
+              p.scope_facility_category_id,p.data_cutoff_at,p.period_type,p.rule_version_id,
+              p.is_simulation,v.rule_config::text AS rule_config
+            FROM app.prediction_runs p
+            JOIN app.prediction_rule_versions v ON v.id=p.rule_version_id
+            WHERE p.id=? AND p.status='QUEUED'
+            """, rs -> {
+                if (!rs.next()) return null;
+                java.sql.Array sqlArray = rs.getArray("scope_region_ids");
+                Object values = sqlArray.getArray();
+                int length = java.lang.reflect.Array.getLength(values);
+                List<Long> regionIds = new ArrayList<>(length);
+                for (int i=0;i<length;i++) {
+                    regionIds.add(((Number)java.lang.reflect.Array.get(values,i)).longValue());
+                }
+                Number requestedBy = (Number)rs.getObject("requested_by");
+                Long actorId = requestedBy == null ? null : requestedBy.longValue();
+                try {
+                    return new RunContext(rs.getLong("id"),rs.getString("run_no"),
+                        rs.getString("run_type"),actorId,List.copyOf(regionIds),
+                        (Long)rs.getObject("scope_facility_category_id"),
+                        rs.getTimestamp("data_cutoff_at").toInstant(),rs.getString("period_type"),
+                        rs.getLong("rule_version_id"),json.readTree(rs.getString("rule_config")),
+                        rs.getBoolean("is_simulation"));
+                } catch (Exception ex) {
+                    throw new IllegalStateException("Queued prediction context could not be reconstructed.", ex);
+                }
+            }, runId);
+    }
+
+    private void executeAsync(RunContext context) {
+        Integer started = transactions.execute(status -> {
+            int claimed = jdbc.update("""
+                UPDATE app.prediction_runs
+                SET status='RUNNING',started_at=clock_timestamp()
+                WHERE id=? AND status='QUEUED'
+                """, context.id());
+            if (claimed == 1) {
+                jdbc.update("""
+                    INSERT INTO app.prediction_run_heartbeats(run_id,heartbeat_at)
+                    VALUES(?,clock_timestamp())
+                    ON CONFLICT(run_id) DO UPDATE SET heartbeat_at=clock_timestamp()
+                    """, context.id());
+            }
+            return claimed;
+        });
+        if (started == null || started != 1) return;
+
+        try {
+            heartbeat(context.id());
             transactions.execute(status -> {
                 if ("FACILITY_RISK".equals(context.runType())) executeFacilityRisk(context);
                 else if ("REGION_FORECAST".equals(context.runType())) executeRegionForecast(context);
@@ -353,15 +517,42 @@ public class PredictionRunService {
         }
     }
 
+    private void heartbeat(long runId) {
+        try {
+            heartbeatTransactions.execute(status -> jdbc.update("""
+                UPDATE app.prediction_run_heartbeats h
+                SET heartbeat_at=clock_timestamp()
+                FROM app.prediction_runs r
+                WHERE h.run_id=? AND r.id=h.run_id AND r.status='RUNNING'
+                """, runId));
+        } catch (RuntimeException ex) {
+            log.warn("Could not refresh prediction run heartbeat for {}", runId, ex);
+        }
+    }
+
+    public void failStaleRunningRuns(Duration timeout) {
+        if (timeout == null || timeout.isNegative() || timeout.isZero()) return;
+        List<Long> stale = jdbc.query("""
+            SELECT r.id FROM app.prediction_runs r
+            JOIN app.prediction_run_heartbeats h ON h.run_id=r.id
+            WHERE r.status='RUNNING'
+              AND h.heartbeat_at < clock_timestamp() - (? * INTERVAL '1 second')
+            ORDER BY h.heartbeat_at,r.id
+            """, (rs,row) -> rs.getLong(1), Math.max(1L,timeout.toSeconds()));
+        for (Long runId : stale) {
+            try {
+                markFailed(runId,new IllegalStateException(
+                    "Prediction worker heartbeat expired after " + timeout + "; the run was marked failed for recovery."));
+            } catch (RuntimeException ex) {
+                log.error("Could not mark stale prediction run {} as failed.",runId,ex);
+            }
+        }
+    }
+
     private void executeFacilityRisk(RunContext context) {
         long started = System.nanoTime();
-        int changed = jdbc.update("""
-            UPDATE app.prediction_runs SET status='RUNNING',started_at=clock_timestamp()
-            WHERE id=? AND status='QUEUED'
-            """, context.id());
-        if (changed != 1) throw new RunConflictException();
-
         List<FacilityRow> candidates = loadFacilities(context);
+        heartbeat(context.id());
         List<FacilityRow> eligible = candidates.stream()
             .filter(f -> "ACTIVE".equals(f.status()))
             .filter(f -> context.simulation() || !f.demo())
@@ -369,10 +560,13 @@ public class PredictionRunService {
         Instant eventStart = scorer.earliestRequiredEventStart(context.ruleConfig(), context.cutoff());
         Map<Long,List<FacilityRiskScorer.WorkOrderEvent>> events = loadEvents(
             eligible.stream().map(FacilityRow::id).toList(), eventStart, context.cutoff(), context.simulation());
+        heartbeat(context.id());
         Map<Long,FacilityRiskScorer.RepairMetrics> repairs = loadRepairMetrics(
             eligible.stream().map(FacilityRow::id).toList(),
             scorer.repairWindowStart(context.ruleConfig(), context.cutoff()), context.cutoff(), context.simulation());
+        heartbeat(context.id());
 
+        int heartbeatCounter = 0;
         for (FacilityRow facility : eligible) {
             FacilityRiskScorer.FacilityProfile profile = new FacilityRiskScorer.FacilityProfile(
                 facility.id(), facility.regionId(), facility.categoryId(), facility.categoryCode(),
@@ -382,41 +576,41 @@ public class PredictionRunService {
                 repairs.getOrDefault(facility.id(), new FacilityRiskScorer.RepairMetrics(0,0,0)),
                 context.ruleConfig(), context.cutoff());
             insertSnapshot(context, facility, result);
+            if (++heartbeatCounter % 25 == 0) heartbeat(context.id());
         }
+        heartbeat(context.id());
 
         long elapsed = Math.max(0L, (System.nanoTime() - started) / 1_000_000L);
         int excluded = candidates.size() - eligible.size();
-        jdbc.update("""
+        int completed = jdbc.update("""
             UPDATE app.prediction_runs
             SET status='SUCCEEDED',finished_at=clock_timestamp(),elapsed_ms=?,
               total_sample_count=?,processed_count=?,excluded_count=?,error_summary=NULL
             WHERE id=? AND status='RUNNING'
             """, elapsed, candidates.size(), eligible.size(), excluded, context.id());
+        if (completed != 1) throw new RunConflictException();
         audit(context.actorId(), context.id(), "PREDICTION_RUN_FACILITY_RISK", Map.of(
             "runNo", context.runNo(), "runType", "FACILITY_RISK",
             "totalFacilities", candidates.size(), "processedFacilities", eligible.size(),
             "excludedFacilities", excluded, "isSimulation", context.simulation(),
             "ruleVersionId", context.ruleVersionId()));
         if (!context.simulation()) {
+            heartbeat(context.id());
             faultAlerts.refreshFacilityAlerts(context.id(), context.regionIds(), context.categoryId(),
                 context.ruleVersionId(), context.ruleConfig());
+            heartbeat(context.id());
         }
     }
 
     private void executeRegionForecast(RunContext context) {
         long started = System.nanoTime();
-        int changed = jdbc.update("""
-            UPDATE app.prediction_runs SET status='RUNNING',started_at=clock_timestamp()
-            WHERE id=? AND status='QUEUED'
-            """, context.id());
-        if (changed != 1) throw new RunConflictException();
-
         LocalDate targetStart = currentPeriodStart(context.cutoff(), context.periodType());
         LocalDate targetEnd = shiftPeriod(targetStart, context.periodType(), 1);
         int historyPeriods = context.ruleConfig().path("forecast").path("historyPeriods").asInt(3);
         int historyCount = Math.max(historyPeriods + 3, 6);
         Map<Long,List<RegionForecastCalculator.PeriodData>> history =
             loadRegionPeriods(context, targetStart, historyCount);
+        heartbeat(context.id());
         JsonNode forecastConfig = context.ruleConfig().path("forecast");
 
         int processed = 0;
@@ -426,23 +620,28 @@ public class PredictionRunService {
                 periods, context.periodType(), targetStart, targetEnd, forecastConfig);
             insertRegionSnapshot(context, regionId, result);
             processed++;
+            if (processed % 10 == 0) heartbeat(context.id());
         }
+        heartbeat(context.id());
 
         long elapsed = Math.max(0L, (System.nanoTime() - started) / 1_000_000L);
-        jdbc.update("""
+        int completed = jdbc.update("""
             UPDATE app.prediction_runs
             SET status='SUCCEEDED',finished_at=clock_timestamp(),elapsed_ms=?,
               total_sample_count=?,processed_count=?,excluded_count=0,error_summary=NULL
             WHERE id=? AND status='RUNNING'
             """, elapsed, context.regionIds().size(), processed, context.id());
+        if (completed != 1) throw new RunConflictException();
         audit(context.actorId(), context.id(), "PREDICTION_RUN_REGION_FORECAST", Map.of(
             "runNo", context.runNo(), "runType", "REGION_FORECAST",
             "totalRegions", context.regionIds().size(), "processedRegions", processed,
             "periodType", context.periodType(), "isSimulation", context.simulation(),
             "ruleVersionId", context.ruleVersionId()));
         if (!context.simulation()) {
+            heartbeat(context.id());
             faultAlerts.refreshRegionAlerts(context.id(), context.regionIds(), context.categoryId(),
                 context.ruleVersionId());
+            heartbeat(context.id());
         }
     }
 
@@ -719,8 +918,8 @@ public class PredictionRunService {
                 """, runId);
             jdbc.update("""
                 UPDATE app.prediction_runs
-                SET status='FAILED',finished_at=clock_timestamp(),elapsed_ms=COALESCE(elapsed_ms,0),
-                    error_summary=?
+                SET status='FAILED',finished_at=clock_timestamp(),
+                    elapsed_ms=COALESCE(elapsed_ms,0),error_summary=?
                 WHERE id=? AND status='RUNNING'
                 """, failure, runId);
             return null;
@@ -895,7 +1094,19 @@ public class PredictionRunService {
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", rs -> null, scope);
     }
 
-    private void audit(long actorId, long runId, String actionCode, Map<String,Object> details) {
+    private void lockActiveScope(String scope) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",
+            rs -> null, "PREDICTION_ACTIVE_SCOPE:" + scope);
+    }
+
+    private boolean activeScopeInUse(String scope) {
+        return Boolean.TRUE.equals(jdbc.query("""
+            SELECT EXISTS(SELECT 1 FROM app.prediction_runs
+              WHERE active_scope_key=? AND status IN ('QUEUED','RUNNING'))
+            """, rs -> rs.next() && rs.getBoolean(1), scope));
+    }
+
+    private void audit(Long actorId, long runId, String actionCode, Map<String,Object> details) {
         jdbc.update("""
             INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
             VALUES(?, ?, 'PREDICTION_RUN', ?, 'SUCCESS', ?::jsonb)
@@ -941,7 +1152,7 @@ public class PredictionRunService {
     private record Reservation(long id, boolean created, RunContext context) {}
     private record ExistingRun(long id, String requestDigest) {}
     private record ActiveRule(long id, JsonNode config) {}
-    private record RunContext(long id, String runNo, String runType, long actorId, List<Long> regionIds,
+    private record RunContext(long id, String runNo, String runType, Long actorId, List<Long> regionIds,
                               Long categoryId, Instant cutoff, String periodType,
                               long ruleVersionId, JsonNode ruleConfig, boolean simulation) {}
     private record FacilityRow(long id, long regionId, long categoryId, String categoryCode,
@@ -951,4 +1162,10 @@ public class PredictionRunService {
 
     public static class RunNotFoundException extends RuntimeException {}
     public static class RunConflictException extends RuntimeException {}
+    public static class ActiveScopeBusyException extends RuntimeException {
+        public ActiveScopeBusyException() { super("Another prediction run for the same scope is already queued or running."); }
+    }
+    public static class NoActiveRegionsException extends RuntimeException {
+        public NoActiveRegionsException() { super("No active campus regions are available for scheduled prediction."); }
+    }
 }

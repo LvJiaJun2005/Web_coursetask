@@ -249,6 +249,7 @@ jobs:
           export DB_USERNAME=app_runtime
           export DB_PASSWORD
           export SERVER_PORT="$BACKEND_PORT"
+          export PREDICTION_SCHEDULER_ENABLED=false
           mvn -B -pl backend spring-boot:run >/tmp/backend.log 2>&1 &
           BACKEND_PID=$!
           trap 'kill "$BACKEND_PID" 2>/dev/null || true' EXIT
@@ -462,6 +463,10 @@ jobs:
         run: D1_SECURITY_CI=1 bash scripts/tests/d6-v20-upgrade.sh
       - name: Verify populated V20 to V21 prediction and alert upgrade
         run: D1_SECURITY_CI=1 bash scripts/tests/d7-v21-upgrade.sh
+      - name: Verify populated V21 to V22 prediction scheduling upgrade
+        run: D1_SECURITY_CI=1 bash scripts/tests/d7-v22-upgrade.sh
+      - name: Verify D7 daily scheduler, retries and restart recovery
+        run: D1_SECURITY_CI=1 bash scripts/tests/d7-scheduling.sh
       - name: Stop PostGIS
         if: always() && hashFiles('.env') != ''
         run: docker compose down -v

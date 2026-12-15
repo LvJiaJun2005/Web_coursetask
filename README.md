@@ -219,14 +219,15 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 
 ## D7 设施风险预测与故障预警
 
-见 D7 设施风险预测与故障预警工程说明（docs/engineering/d7-prediction-alerts.md）。D7 使用 V21 增量迁移，建立规则版本/激活历史、预测批次/快照、故障预警/动作历史及演示数据标记；运行账号按最小权限访问预测与预警表，并保留 D4/D5 通知代码兼容性。
+见 [D7 设施风险预测与故障预警工程说明](docs/engineering/d7-prediction-alerts.md)。D7 使用 V21–V22 增量迁移，提供规则版本/激活历史、设施风险与区域趋势预测、预警生命周期、每日自动调度、有限重试及进程重启恢复。
 
-- Draft PR #16 基于 D6，包含累计 D6 + D7 变更；必须等待 D4 PR #13、D5 PR #14、D6 PR #15 按顺序完成集成，不得提前合并。
-- 已实现：F/R/W/T/A 风险模型纯计算与真实数据提取、设施风险快照、周/月区域 MA(3) 预测、滚动 MAE/基线 MAE、趋势异常与每百设施故障率；规则版本查询/创建/激活 API、校园级规则管理权限、二次确认、预期当前版本冲突检查和审计记录。
-- 规则 API：GET /api/prediction-rule-versions、GET /api/prediction-rule-versions/active、POST /api/prediction-rule-versions、POST /api/prediction-rule-versions/{id}/activations。
-- Run #558、#559、#561、#564 均完成 3/3；Run #581 完成设施风险预测批次 API 的 3/3 验证；Run #584 完成设施风险与区域预测批次 API 的 3/3 验证，Database Integration 通过 22 项 D7 HTTP 检查、D4–D6 回归和 V20→V21 存量升级。
-- 已实现（本轮待 CI 验证）：非模拟预测批次成功后自动生成设施高风险、同设施同分类重复故障、区域趋势异常和区域高故障率预警；未关闭预警按去重键刷新快照与发生次数，风险等级上升追加 ESCALATE 动作并通知；连续两次未达到触发条件时追加人工复核提示，不自动关闭；已关闭预警再次触发时创建新记录并关联 previousAlertId。
-- 新增 `/api/fault-alerts` 查询、详情、动作历史、预测快照历史及动作提交 API。人工动作支持 CONFIRM、START_PROCESSING、RESOLVE、IGNORE、ESCALATE、COMMENT；要求区域 ALERT_READ + ALERT_MANAGE、原因、Idempotency-Key，动作与审计均追加保存。SYSTEM 通知只投递给当前区域有 ALERT_READ 权限的有效业务管理员。
-- 前端新增 `/admin/alerts` 故障预警中心，支持筛选、详情、预测依据、动作时间轴、人工处置和从消息中心直接定位预警；前端集成与类型检查待本轮 CI 验证。
-- 尚待实现：每日自动预测调度/失败恢复、OpenAPI 更新和 P01–P25 全量端到端验收，以及真实业务数据抽样和浏览器人工验收。当前区域预测在历史周期样本不足时会明确保存 INSUFFICIENT，不伪造预测值。
-- D7 仍处于开发阶段；自动化通过不代表业务功能已完成。当前不合并、不部署公网。
+- Draft PR [#16](https://github.com/LvJiaJun2005/Web_coursetask/pull/16) 目标为 `develop`，基于 D6；仍需按 D4 → D5 → D6 → D7 的依赖顺序集成，不提前合并。
+- 已实现：F/R/W/T/A 可解释设施风险评分、周/月区域 MA(3) 预测、滚动 MAE/基线 MAE、规则版本管理、设施/区域快照及风险数据充分性标记。
+- 已实现：设施高风险、同设施同分类重复故障、区域趋势异常和区域高故障率预警；支持预警去重、追加式动作、人工确认/处置、幂等和 SYSTEM 消息通知。
+- 前端已新增 `/admin/alerts` 故障预警中心，消息中心支持定位到具体预警。
+- D7 Run #590（提交 `5a57097d`）Backend、Frontend、Database Integration 3/3 通过；D7 专项 30 项 HTTP 检查通过，包含重复故障预警、去重、通知、人工处置幂等、终态历史和两轮人工复核；V20→V21 存量升级通过。
+- 本轮新增（待 CI 验证）：V22 每日调度与恢复。设施风险每日 02:00、区域预测每日 02:15（Asia/Shanghai）；每次调度最多 3 次尝试，失败后间隔 5 分钟；每次尝试保留独立预测批次与追加式尝试关联。运行心跳独立提交，15 分钟无心跳的 RUNNING 批次标记失败并进入计划重试；重启后自动重新提交 QUEUED 批次。
+- 本轮新增 CI：V21→V22 存量升级、最小权限写入路径和 Cron 时间计算单测；下一轮完整 CI 同时验证 Runner 本地 Action Archive Cache。
+- 尚待完成：OpenAPI 更新、P01–P25 全量端到端验收、真实业务数据抽样、业务管理员浏览器人工验收及最终代码审查。CI 通过不代表人工业务验收完成。
+- PR #16 仍为 Draft，不合并、不部署公网；不修改 `main`。
+
