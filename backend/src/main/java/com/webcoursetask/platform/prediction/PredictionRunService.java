@@ -429,8 +429,10 @@ public class PredictionRunService {
         if (regions.size() > 1000) throw new IllegalArgumentException("Prediction scope exceeds the 1000-region limit.");
         String scopeFingerprint = scopeType + "|" + scopeRegionId + "|" + regions + "|" + categoryId;
         String activeScopeKey = runType + ":" + fingerprint(scopeFingerprint);
-        lockActiveScope(activeScopeKey);
-        if (activeScopeInUse(activeScopeKey)) throw new RunConflictException();
+        // Serialize reservations by run type, then reject any overlapping region/category scope.
+        // Exact-scope locks alone allow a campus run and a regional run to refresh the same alerts concurrently.
+        lockActiveScope("PREDICTION_ACTIVE_SCOPE:" + runType);
+        if (activeScopeInUse(runType, regions, categoryId)) throw new RunConflictException();
         Long sequence = jdbc.queryForObject("SELECT nextval('app.prediction_run_number_seq')", Long.class);
         String runNo = "PR-" + DateTimeFormatter.ofPattern("yyyyMMdd").format(cutoff.atZone(zone))
             + "-" + String.format(Locale.ROOT, "%08d", sequence);
@@ -498,8 +500,8 @@ public class PredictionRunService {
         String deduplicationKey = "PREDICTION_SCHEDULE:" + scheduleCode + ":" + scheduledFor + ":A" + attemptNo;
 
         lockIdempotency(deduplicationKey);
-        lockActiveScope(activeScopeKey);
-        if (activeScopeInUse(activeScopeKey)) throw new ActiveScopeBusyException();
+        lockActiveScope("PREDICTION_ACTIVE_SCOPE:" + runType);
+        if (activeScopeInUse(runType, regions, null)) throw new ActiveScopeBusyException();
 
         Map<String,Object> requestFingerprint = new LinkedHashMap<>();
         requestFingerprint.put("scheduleCode", scheduleCode);
@@ -1250,11 +1252,21 @@ public class PredictionRunService {
             rs -> null, "PREDICTION_ACTIVE_SCOPE:" + scope);
     }
 
-    private boolean activeScopeInUse(String scope) {
+    private boolean activeScopeInUse(String runType, List<Long> regions, Long categoryId) {
+        if (regions == null || regions.isEmpty()) return false;
+        String regionArray = "ARRAY[" + placeholders(regions.size()) + "]::bigint[]";
+        List<Object> args = new ArrayList<>();
+        args.add(runType);
+        args.addAll(regions);
+        args.add(categoryId);
+        args.add(categoryId);
         return Boolean.TRUE.equals(jdbc.query("""
             SELECT EXISTS(SELECT 1 FROM app.prediction_runs
-              WHERE active_scope_key=? AND status IN ('QUEUED','RUNNING'))
-            """, rs -> rs.next() && rs.getBoolean(1), scope));
+              WHERE run_type=? AND status IN ('QUEUED','RUNNING')
+                AND scope_region_ids && %s
+                AND (scope_facility_category_id IS NULL
+                  OR ? IS NULL OR scope_facility_category_id=?))
+            """.formatted(regionArray), rs -> rs.next() && rs.getBoolean(1), args.toArray()));
     }
 
     private void audit(Long actorId, long runId, String actionCode, Map<String,Object> details) {
