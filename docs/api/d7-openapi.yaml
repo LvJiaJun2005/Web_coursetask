@@ -1,0 +1,1129 @@
+openapi: 3.1.0
+info:
+  title: Campus Facilities D7 Prediction and Fault Alert API
+  version: 1.0.0
+  description: |
+    D7 API contract for prediction-rule versions, prediction runs and snapshots,
+    facility risk history, and fault-alert review and actions.
+
+    Authentication uses the existing server-side session cookie (JSESSIONID).
+    Obtain a CSRF token through GET /auth/csrf or the existing session endpoint;
+    send it in X-XSRF-TOKEN for POST requests. All successful controller
+    responses are wrapped in a top-level data property. Errors use
+    { error: { code, message } }.
+
+    Every endpoint is restricted to BUSINESS_ADMIN. Service-level permissions
+    and region-level object authorization still apply: prediction reads require
+    PREDICTION_READ; prediction execution additionally requires PREDICTION_RUN;
+    rule changes require campus-wide PREDICTION_RULE_MANAGE; alert reads require
+    ALERT_READ; alert actions require both ALERT_READ and ALERT_MANAGE.
+servers:
+  - url: /api
+    description: Same-origin application API
+tags:
+  - name: Prediction Rules
+  - name: Prediction Runs
+  - name: Fault Alerts
+security:
+  - sessionCookie: []
+paths:
+  /prediction-rule-versions:
+    get:
+      tags: [Prediction Rules]
+      operationId: listPredictionRuleVersions
+      summary: List immutable prediction rule versions
+      description: Requires BUSINESS_ADMIN and PREDICTION_READ.
+      responses:
+        '200':
+          description: Rule versions ordered by descending version number.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleVersionListEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Prediction Rules]
+      operationId: createPredictionRuleVersion
+      summary: Create a draft prediction rule version
+      description: |
+        Requires campus-wide PREDICTION_RULE_MANAGE. The new version is immutable
+        and is not activated by creation. The rule configuration is validated
+        before persistence and the operation is audited.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRuleRequest'
+      responses:
+        '201':
+          description: Draft rule version created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleVersionEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/InvalidPredictionRule'
+  /prediction-rule-versions/active:
+    get:
+      tags: [Prediction Rules]
+      operationId: getActivePredictionRuleVersion
+      summary: Get the currently active prediction rule
+      description: Requires BUSINESS_ADMIN and PREDICTION_READ.
+      responses:
+        '200':
+          description: Active rule version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleVersionEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /prediction-rule-versions/{versionId}/activations:
+    post:
+      tags: [Prediction Rules]
+      operationId: activatePredictionRuleVersion
+      summary: Activate a rule version with explicit confirmation
+      description: |
+        Requires campus-wide PREDICTION_RULE_MANAGE. expectedActiveVersionId
+        must match the currently active version. confirmed must be true and a
+        non-empty reason is required. Activation history is append-only.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - name: versionId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActivateRuleRequest'
+      responses:
+        '200':
+          description: Newly active rule version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RuleVersionEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+  /fault-predictions/runs:
+    post:
+      tags: [Prediction Runs]
+      operationId: createPredictionRun
+      summary: Queue a facility-risk or region-forecast run
+      description: |
+        Requires BUSINESS_ADMIN with both PREDICTION_RUN and PREDICTION_READ
+        in the requested region scope. Idempotency-Key is required and must
+        contain 8–80 characters matching [A-Za-z0-9._:-]. The response is
+        accepted asynchronously; poll the returned run resource for status.
+        dataCutoffAt defaults to the database clock and cannot be in the future.
+        simulation defaults to false.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePredictionRunRequest'
+      responses:
+        '202':
+          description: Prediction run accepted and queued or already reserved by the same idempotent request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PredictionRunDetailEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/InvalidPredictionRule'
+    get:
+      tags: [Prediction Runs]
+      operationId: listPredictionRuns
+      summary: List prediction runs visible to the current administrator
+      description: Requires BUSINESS_ADMIN and PREDICTION_READ. Results are region-scope filtered.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: Most recent visible prediction runs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PredictionRunListEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /fault-predictions/runs/{runId}:
+    get:
+      tags: [Prediction Runs]
+      operationId: getPredictionRun
+      summary: Get prediction run status and aggregate counts
+      description: Requires BUSINESS_ADMIN and PREDICTION_READ in every region included by the run.
+      parameters:
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Prediction run and snapshot aggregates.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PredictionRunDetailEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /fault-predictions/runs/{runId}/snapshots:
+    get:
+      tags: [Prediction Runs]
+      operationId: listPredictionSnapshots
+      summary: List facility-risk or region-forecast snapshots for a run
+      description: Requires BUSINESS_ADMIN and PREDICTION_READ. A run outside the caller's readable region scope is returned as not found.
+      parameters:
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: riskLevel
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [OBSERVING, LOW, MEDIUM, HIGH, CRITICAL]
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+      responses:
+        '200':
+          description: Prediction snapshots ordered by risk score and target.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PredictionSnapshotListEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /fault-predictions/facilities/{facilityId}:
+    get:
+      tags: [Prediction Runs]
+      operationId: getFacilityRiskHistory
+      summary: Get a facility and its recent risk history
+      description: Requires BUSINESS_ADMIN and PREDICTION_READ for the facility's region.
+      parameters:
+        - name: facilityId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Facility summary, latest risk snapshot and risk history.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FacilityPredictionEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /fault-alerts:
+    get:
+      tags: [Fault Alerts]
+      operationId: listFaultAlerts
+      summary: List fault alerts with filters and pagination
+      description: Requires BUSINESS_ADMIN and ALERT_READ. A regionId filter must be within the caller's readable region scope.
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/FaultAlertStatus'
+        - name: targetType
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [FACILITY, REGION]
+        - name: alertType
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/FaultAlertType'
+        - name: regionId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000000
+            default: 1
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Paginated alerts in the caller's authorized regions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FaultAlertPageEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /fault-alerts/{alertId}:
+    get:
+      tags: [Fault Alerts]
+      operationId: getFaultAlert
+      summary: Get a fault alert
+      description: Requires BUSINESS_ADMIN and ALERT_READ for the target region.
+      parameters:
+        - name: alertId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Fault alert detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FaultAlertEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /fault-alerts/{alertId}/actions:
+    get:
+      tags: [Fault Alerts]
+      operationId: listFaultAlertActions
+      summary: Get append-only fault alert action history
+      description: Requires BUSINESS_ADMIN and ALERT_READ for the target region.
+      parameters:
+        - name: alertId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Action timeline, including system-generated actions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FaultAlertActionListEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Fault Alerts]
+      operationId: createFaultAlertAction
+      summary: Add an idempotent human action to a fault alert
+      description: |
+        Requires BUSINESS_ADMIN with both ALERT_READ and ALERT_MANAGE for the
+        target region. Idempotency-Key is required and must contain 8–80
+        characters matching [A-Za-z0-9._:-]. Replaying the same key and payload
+        returns the existing alert; reusing the key with a different payload
+        returns 409.
+
+        CONFIRM is allowed from PENDING_CONFIRMATION; START_PROCESSING from
+        CONFIRMED; RESOLVE from CONFIRMED or PROCESSING; IGNORE from
+        PENDING_CONFIRMATION; ESCALATE is allowed for open alerts; COMMENT
+        appends a note without changing the alert state.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - name: alertId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFaultAlertActionRequest'
+      responses:
+        '200':
+          description: Updated alert after the action has been appended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FaultAlertEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /fault-alerts/{alertId}/snapshots:
+    get:
+      tags: [Fault Alerts]
+      operationId: listFaultAlertSnapshots
+      summary: Get the prediction evidence snapshots linked to an alert
+      description: Requires BUSINESS_ADMIN and ALERT_READ for the target region.
+      parameters:
+        - name: alertId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Historical snapshots that triggered or refreshed the alert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FaultAlertSnapshotListEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: JSESSIONID
+      description: Server-side authenticated session cookie.
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-XSRF-TOKEN
+      description: CSRF token returned by the existing authentication flow and mirrored in the XSRF-TOKEN cookie.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated request key; the same key must not be reused for a different request payload.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 80
+        pattern: '^[A-Za-z0-9._:-]{8,80}$'
+  responses:
+    BadRequest:
+      description: Invalid request fields, query parameters, or idempotency key.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Unauthorized:
+      description: Authentication is required or the session has expired.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Forbidden:
+      description: The caller lacks the required role, permission, or CSRF validation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    NotFound:
+      description: The resource does not exist or is outside the caller's authorized region scope.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Conflict:
+      description: The current state, active version, scope, or idempotency key conflicts with the request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    PreconditionRequired:
+      description: Explicit second confirmation and expected active rule version are required.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    InvalidPredictionRule:
+      description: Prediction rule configuration failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+  schemas:
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+    RuleVersionEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/RuleVersion'
+    RuleVersionListEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/RuleVersion'
+    RuleVersion:
+      type: object
+      required: [id, versionNo, name, ruleConfig, reason, createdAt, active]
+      properties:
+        id:
+          type: integer
+          format: int64
+        versionNo:
+          type: integer
+          format: int64
+        name:
+          type: string
+        description:
+          type: [string, 'null']
+        ruleConfig:
+          $ref: '#/components/schemas/PredictionRuleConfig'
+        createdBy:
+          type: [integer, 'null']
+          format: int64
+        createdByName:
+          type: [string, 'null']
+        reason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        active:
+          type: boolean
+        activatedAt:
+          type: [string, 'null']
+          format: date-time
+    CreateRuleRequest:
+      type: object
+      required: [name, ruleConfig, reason]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: [string, 'null']
+          maxLength: 1000
+        ruleConfig:
+          $ref: '#/components/schemas/PredictionRuleConfig'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    ActivateRuleRequest:
+      type: object
+      required: [expectedActiveVersionId, reason, confirmed]
+      properties:
+        expectedActiveVersionId:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Must equal the version ID that is active at request time.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        confirmed:
+          type: boolean
+          enum: [true]
+    PredictionRuleConfig:
+      type: object
+      required: [featureWeights, minimumValidFeatures, minimumObservationDays, riskThresholds, featureSettings, forecast]
+      description: |
+        F/R/W/T/A feature weights must sum to 1. Risk thresholds must be
+        strictly increasing. W rejectionRatioWeight + reworkCountWeight and
+        A ageWeight + categoryRiskWeight must each sum to 1. Each score-band
+        array must be non-empty with strictly increasing max and non-decreasing
+        score values.
+      properties:
+        featureWeights:
+          type: object
+          required: [F, R, W, T, A]
+          properties:
+            F: { type: number, minimum: 0, maximum: 1 }
+            R: { type: number, minimum: 0, maximum: 1 }
+            W: { type: number, minimum: 0, maximum: 1 }
+            T: { type: number, minimum: 0, maximum: 1 }
+            A: { type: number, minimum: 0, maximum: 1 }
+        minimumValidFeatures:
+          type: integer
+          minimum: 4
+          maximum: 5
+        minimumObservationDays:
+          type: integer
+          minimum: 1
+          maximum: 3650
+        riskThresholds:
+          type: object
+          required: [MEDIUM, HIGH, CRITICAL]
+          properties:
+            MEDIUM: { type: number, minimum: 0, maximum: 100 }
+            HIGH: { type: number, minimum: 0, maximum: 100 }
+            CRITICAL: { type: number, minimum: 0, maximum: 100 }
+        featureSettings:
+          type: object
+          required: [F, R, W, T, A]
+          properties:
+            F:
+              $ref: '#/components/schemas/FeatureBandSetting'
+            R:
+              $ref: '#/components/schemas/FeatureBandSetting'
+            W:
+              type: object
+              required: [windowDays, rejectionRatioWeight, reworkCountWeight, reworkScoreBands]
+              properties:
+                windowDays: { type: integer, minimum: 1, maximum: 3650 }
+                rejectionRatioWeight: { type: number, minimum: 0, maximum: 1 }
+                reworkCountWeight: { type: number, minimum: 0, maximum: 1 }
+                reworkScoreBands:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: '#/components/schemas/ScoreBand'
+            T:
+              type: object
+              required: [periodType, historyPeriods, zeroBaselineMinDelta, growthBands]
+              properties:
+                periodType:
+                  type: string
+                  enum: [WEEK, MONTH]
+                historyPeriods: { type: integer, minimum: 3, maximum: 24 }
+                zeroBaselineMinDelta: { type: integer, minimum: 1, maximum: 1000000 }
+                growthBands:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: '#/components/schemas/ScoreBand'
+            A:
+              type: object
+              required: [ageWeight, categoryRiskWeight, categoryProfiles]
+              properties:
+                ageWeight: { type: number, minimum: 0, maximum: 1 }
+                categoryRiskWeight: { type: number, minimum: 0, maximum: 1 }
+                categoryProfiles:
+                  type: object
+                  additionalProperties:
+                    $ref: '#/components/schemas/CategoryRiskProfile'
+        forecast:
+          type: object
+          required: [historyPeriods, trendStdDevMultiplier, minimumTrendEvents, zeroStdDevMinDelta, minimumRateDeltaPer100]
+          properties:
+            historyPeriods: { type: integer, minimum: 3, maximum: 24 }
+            trendStdDevMultiplier: { type: number, minimum: 0, maximum: 10 }
+            minimumTrendEvents: { type: integer, minimum: 1, maximum: 1000000 }
+            zeroStdDevMinDelta: { type: integer, minimum: 1, maximum: 1000000 }
+            minimumRateDeltaPer100: { type: number, minimum: 0, maximum: 100000 }
+    FeatureBandSetting:
+      type: object
+      required: [windowDays, scoreBands]
+      properties:
+        windowDays:
+          type: integer
+          minimum: 1
+          maximum: 3650
+        scoreBands:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ScoreBand'
+    ScoreBand:
+      type: object
+      required: [max, score]
+      properties:
+        max:
+          type: number
+          minimum: 0
+          maximum: 1000000000000
+        score:
+          type: number
+          minimum: 0
+          maximum: 100
+    CategoryRiskProfile:
+      type: object
+      required: [referenceLifeYears, categoryRiskScore]
+      properties:
+        referenceLifeYears:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 1000
+        categoryRiskScore:
+          type: number
+          minimum: 0
+          maximum: 100
+    CreatePredictionRunRequest:
+      type: object
+      required: [runType, scopeType]
+      properties:
+        runType:
+          type: string
+          enum: [FACILITY_RISK, REGION_FORECAST]
+        scopeType:
+          type: string
+          enum: [ALL, REGION, FACILITY_CATEGORY]
+        regionId:
+          type: [integer, 'null']
+          format: int64
+          minimum: 1
+          description: Required only when scopeType is REGION.
+        facilityCategoryId:
+          type: [integer, 'null']
+          format: int64
+          minimum: 1
+          description: Required only when scopeType is FACILITY_CATEGORY.
+        dataCutoffAt:
+          type: [string, 'null']
+          format: date-time
+          description: ISO-8601 instant; omitted or null uses the database clock.
+        simulation:
+          type: boolean
+          default: false
+    PredictionRun:
+      type: object
+      required: [id, runNo, runType, runSource, scopeType, scopeRegionIds, dataCutoffAt, periodType, ruleVersionId, isSimulation, status, totalSampleCount, processedCount, excludedCount, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        runNo: { type: string }
+        runType: { type: string, enum: [FACILITY_RISK, REGION_FORECAST] }
+        runSource: { type: string, enum: [MANUAL, SCHEDULED] }
+        scopeType: { type: string, enum: [ALL, REGION, FACILITY_CATEGORY] }
+        scopeRegionId:
+          type: [integer, 'null']
+          format: int64
+        scopeRegionIds:
+          type: array
+          items: { type: integer, format: int64 }
+        scopeFacilityCategoryId:
+          type: [integer, 'null']
+          format: int64
+        dataCutoffAt: { type: string, format: date-time }
+        periodType: { type: string, enum: [WEEK, MONTH] }
+        ruleVersionId: { type: integer, format: int64 }
+        isSimulation: { type: boolean }
+        status: { type: string, enum: [QUEUED, RUNNING, SUCCEEDED, FAILED] }
+        totalSampleCount: { type: integer, minimum: 0 }
+        processedCount: { type: integer, minimum: 0 }
+        excludedCount: { type: integer, minimum: 0 }
+        elapsedMs:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+        errorSummary:
+          type: [string, 'null']
+        createdAt: { type: string, format: date-time }
+        startedAt:
+          type: [string, 'null']
+          format: date-time
+        finishedAt:
+          type: [string, 'null']
+          format: date-time
+    PredictionRunDetail:
+      allOf:
+        - $ref: '#/components/schemas/PredictionRun'
+        - type: object
+          required: [snapshotCount, riskLevelCounts]
+          properties:
+            snapshotCount:
+              type: integer
+              format: int64
+              minimum: 0
+            riskLevelCounts:
+              type: object
+              additionalProperties:
+                type: integer
+                format: int64
+    PredictionRunDetailEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/PredictionRunDetail'
+    PredictionRunListEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PredictionRun'
+    PredictionSnapshot:
+      type: object
+      required: [id, snapshotType, periodType, periodStart, periodEnd, dataCutoffAt, sampleCount, observationDays, features, featureScores, weights, missingFeatures, dataQualityStatus, ruleVersionId, isSimulation, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        snapshotType: { type: string, enum: [FACILITY_RISK, REGION_FORECAST] }
+        facilityId:
+          type: [integer, 'null']
+          format: int64
+        regionId:
+          type: [integer, 'null']
+          format: int64
+        facilityCategoryId:
+          type: [integer, 'null']
+          format: int64
+        periodType: { type: string, enum: [WEEK, MONTH] }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        dataCutoffAt: { type: string, format: date-time }
+        sampleCount: { type: integer, minimum: 0 }
+        observationDays: { type: integer, minimum: 0 }
+        features:
+          type: object
+          additionalProperties: true
+        featureScores:
+          type: object
+          additionalProperties: true
+        weights:
+          type: object
+          additionalProperties: true
+        missingFeatures:
+          type: array
+          items: { type: string }
+        riskScore:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 100
+        riskLevel:
+          type: [string, 'null']
+          enum: [OBSERVING, LOW, MEDIUM, HIGH, CRITICAL, null]
+        dataQualityStatus:
+          type: string
+          description: Snapshot quality marker; see the prediction service's data sufficiency rules.
+        forecastValue:
+          type: [number, 'null']
+        previousPeriodValue:
+          type: [number, 'null']
+        mae:
+          type: [number, 'null']
+        baselineMae:
+          type: [number, 'null']
+        actualPeriods:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        forecastDetails:
+          type: object
+          additionalProperties: true
+        ruleVersionId: { type: integer, format: int64 }
+        isSimulation: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    PredictionSnapshotListEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PredictionSnapshot'
+    FacilityPrediction:
+      type: object
+      required: [facilityId, regionId, facilityNo, name, facilityCategoryId, status, riskHistory]
+      properties:
+        facilityId: { type: integer, format: int64 }
+        regionId: { type: integer, format: int64 }
+        facilityNo: { type: string }
+        name: { type: string }
+        facilityCategoryId: { type: integer, format: int64 }
+        status: { type: string }
+        riskHistory:
+          type: array
+          items:
+            $ref: '#/components/schemas/PredictionSnapshot'
+        latestRisk:
+          oneOf:
+            - $ref: '#/components/schemas/PredictionSnapshot'
+            - type: 'null'
+    FacilityPredictionEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/FacilityPrediction'
+    FaultAlertStatus:
+      type: string
+      enum: [PENDING_CONFIRMATION, CONFIRMED, PROCESSING, RESOLVED, IGNORED]
+    FaultAlertType:
+      type: string
+      enum: [FACILITY_HIGH_RISK, FACILITY_REPEAT_FAULT, REGION_TREND_ANOMALY, REGION_HIGH_RATE]
+    FaultAlert:
+      type: object
+      required: [id, alertNo, deduplicationKey, targetType, targetId, targetRegionId, targetRegionName, alertType, status, riskLevel, triggerDetails, ruleVersionId, lastPredictionRunId, firstTriggeredAt, lastTriggeredAt, occurrenceCount, consecutiveBelowThresholdRuns, createdAt, updatedAt]
+      properties:
+        id: { type: integer, format: int64 }
+        alertNo: { type: string }
+        deduplicationKey: { type: string }
+        targetType: { type: string, enum: [FACILITY, REGION] }
+        targetId: { type: integer, format: int64 }
+        targetRegionId: { type: integer, format: int64 }
+        targetRegionName: { type: string }
+        facilityCategoryId:
+          type: [integer, 'null']
+          format: int64
+        faultCategoryId:
+          type: [integer, 'null']
+          format: int64
+        alertType:
+          $ref: '#/components/schemas/FaultAlertType'
+        status:
+          $ref: '#/components/schemas/FaultAlertStatus'
+        riskScore:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 100
+        riskLevel:
+          type: string
+          enum: [LOW, MEDIUM, HIGH, CRITICAL]
+        triggerDetails:
+          type: object
+          additionalProperties: true
+        ruleVersionId: { type: integer, format: int64 }
+        latestSnapshotId:
+          type: [integer, 'null']
+          format: int64
+        lastPredictionRunId: { type: integer, format: int64 }
+        previousAlertId:
+          type: [integer, 'null']
+          format: int64
+        firstTriggeredAt: { type: string, format: date-time }
+        lastTriggeredAt: { type: string, format: date-time }
+        occurrenceCount: { type: integer, minimum: 1 }
+        consecutiveBelowThresholdRuns: { type: integer, minimum: 0 }
+        resolvedAt:
+          type: [string, 'null']
+          format: date-time
+        ignoredAt:
+          type: [string, 'null']
+          format: date-time
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    FaultAlertEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/FaultAlert'
+    FaultAlertPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FaultAlert'
+        total: { type: integer, format: int64, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        size: { type: integer, minimum: 1, maximum: 100 }
+    FaultAlertPageEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/FaultAlertPage'
+    FaultAlertAction:
+      type: object
+      required: [id, actionType, toStatus, reason, createdAt]
+      properties:
+        id: { type: integer, format: int64 }
+        actionType:
+          type: string
+          enum: [SYSTEM_TRIGGERED, SYSTEM_REFRESH, RESOLUTION_REVIEW_REQUIRED, CONFIRM, START_PROCESSING, RESOLVE, IGNORE, ESCALATE, COMMENT]
+        fromStatus:
+          oneOf:
+            - $ref: '#/components/schemas/FaultAlertStatus'
+            - type: 'null'
+        toStatus:
+          $ref: '#/components/schemas/FaultAlertStatus'
+        reason: { type: string }
+        actionNote:
+          type: [string, 'null']
+        actorId:
+          type: [integer, 'null']
+          format: int64
+        actorName:
+          type: [string, 'null']
+        createdAt: { type: string, format: date-time }
+    FaultAlertActionListEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FaultAlertAction'
+    FaultAlertSnapshot:
+      type: object
+      required: [id, runId, riskLevel, triggerDetails, snapshotAt]
+      properties:
+        id: { type: integer, format: int64 }
+        runId: { type: integer, format: int64 }
+        predictionSnapshotId:
+          type: [integer, 'null']
+          format: int64
+        riskScore:
+          type: [number, 'null']
+        riskLevel: { type: string }
+        triggerDetails:
+          type: object
+          additionalProperties: true
+        snapshotAt: { type: string, format: date-time }
+    FaultAlertSnapshotListEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FaultAlertSnapshot'
+    CreateFaultAlertActionRequest:
+      type: object
+      required: [actionType, reason]
+      properties:
+        actionType:
+          type: string
+          enum: [CONFIRM, START_PROCESSING, RESOLVE, IGNORE, ESCALATE, COMMENT]
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        note:
+          type: [string, 'null']
+          maxLength: 3000

@@ -41,7 +41,7 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 - D4 位于功能分支，PR #13 仍为 Draft；自动化 CI Run #432 的 Backend、Frontend、Database Integration 3/3 通过。真实业务人工验收与最终代码审查尚未完成。
 - D5 位于 `feature/d5-acceptance-rework`，PR #14 仍为 Draft，目标分支为 `develop`；最新记录的 CI Run #509 为 3/3 通过。D5 48 项 HTTP/真实浏览器验收返修测试及 V3→V19 存量升级链通过；真实业务人工验收与最终代码审查尚未完成。
 - D6 位于 `feature/d6-gis-spatial-analysis`，PR #15 仍为 Draft，目标分支为 `develop`。最新 Run #552 对应当前 PR head，Backend、Frontend、Database Integration 3/3 通过。D6 仍待真实校园边界导入、四类角色浏览器人工验收和最终代码审查。
-- D7 位于 `feature/d7-prediction-alerts`，PR #16 仍为 Draft，目标分支为 `develop`。Run #595 对应当前 PR head，Backend、Frontend、Database Integration 3/3 通过；V21→V22 存量升级、每日设施/区域计划、失败重试、心跳过期恢复和应用重启后 QUEUED 批次恢复均通过自动化集成测试。OpenAPI、P01–P25、脱敏真实业务数据抽样、业务管理员浏览器人工验收和最终代码审查仍待完成。
+- D7 位于 `feature/d7-prediction-alerts`，PR #16 仍为 Draft，目标分支为 `develop`。功能提交 `1ca6b065161e` 的 Run #595，Backend、Frontend、Database Integration 3/3 通过；V21→V22 存量升级、每日设施/区域计划、失败重试、心跳过期恢复和应用重启后 QUEUED 批次恢复均通过自动化集成测试。D7 OpenAPI 3.1 契约已新增；P01–P25、脱敏真实业务数据抽样、业务管理员浏览器人工验收和最终代码审查仍待完成。
 - D4、D5、D6、D7 均尚未合并至 `develop`，也未部署。合并顺序必须为 D4 → D5 → D6 → D7；每次合并后都需重新检查后续 PR 的差异基线和目标分支 CI。真实校园边界 GeoJSON 导入、四类角色浏览器人工验收、D7 业务验收和各阶段最终代码审查仍待完成。
 
 
