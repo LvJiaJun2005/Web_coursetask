@@ -646,7 +646,7 @@ onBeforeUnmount(() => {
               <td>
                 <strong>{{ region.regionName }}</strong>
                 <small>{{ region.boundaryVersion === null ? '未记录边界版本' : '边界 V' + region.boundaryVersion }}
-                  · {{ region.currentBoundaryVersion ? '当前版本' : '历史版本' }}</small>
+                  · {{ region.currentBoundaryVersion ? (region.boundaryVersionId === null ? '当前无边界' : '当前版本') : '历史版本' }}</small>
               </td>
               <td>{{ region.eventCount ?? '样本量较少' }}</td>
               <td>{{ region.eventRatePer100Facilities === null ? '—' : region.eventRatePer100Facilities.toFixed(2) }}</td>
