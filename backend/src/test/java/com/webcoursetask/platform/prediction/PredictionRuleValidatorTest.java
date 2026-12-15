@@ -47,7 +47,7 @@ class PredictionRuleValidatorTest {
     @Test void rejectsNonMonotonicScoreBands() throws Exception {
         var config = json.readTree(baseline());
         ((com.fasterxml.jackson.databind.node.ArrayNode) config.path("featureSettings").path("F").path("scoreBands"))
-            .set(1, json.readTree("{\"max\":1,\"score\":90}"));
+            .set(2, json.readTree("{\"max\":999999,\"score\":10}"));
         assertThrows(PredictionRuleValidator.InvalidRuleException.class, () -> validator.validate(config));
     }
 
