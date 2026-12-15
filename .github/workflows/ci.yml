@@ -457,6 +457,8 @@ jobs:
         run: D1_SECURITY_CI=1 bash scripts/tests/d5-v18-upgrade.sh
       - name: Verify populated V19 to V20 GIS upgrade in separate database
         run: D1_SECURITY_CI=1 bash scripts/tests/d6-v20-upgrade.sh
+      - name: Verify populated V20 to V21 prediction and alert upgrade
+        run: D1_SECURITY_CI=1 bash scripts/tests/d7-v21-upgrade.sh
       - name: Stop PostGIS
         if: always() && hashFiles('.env') != ''
         run: docker compose down -v
