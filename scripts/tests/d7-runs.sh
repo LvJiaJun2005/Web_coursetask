@@ -9,6 +9,10 @@ trap 'rm -rf "$work"' EXIT
 base="http://localhost:$BACKEND_PORT"
 if printenv BACKEND_BASE_URL >/dev/null; then base="$BACKEND_BASE_URL"; fi
 count=0
+sql() {
+  PGPASSWORD="$DB_PASSWORD" psql -X -qAt -v ON_ERROR_STOP=1 \
+    -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USERNAME" -d "$DB_NAME" -c "$1"
+}
 request() {
   local actor="$1" method="$2" path="$3" expected="$4" body=""
   if [[ "$#" -ge 5 ]]; then body="$5"; fi
@@ -101,6 +105,31 @@ for attempt in $(seq 1 90); do
   sleep 1
 done
 [[ "$run_status" == "SUCCEEDED" ]] || { echo "Prediction run failed or timed out: $run_status" >&2; cat "$work/response.json" >&2; exit 1; }
+
+# An active regional run must block a new campus/regional run of the same type
+# when their effective region sets overlap, even if their exact scope keys differ.
+overlap_region=$(sql "SELECT id FROM app.regions WHERE status='ACTIVE' AND parent_id IS NOT NULL ORDER BY id LIMIT 1")
+[[ -n "$overlap_region" ]]
+root_id=$(sql "SELECT id FROM app.users WHERE username='$BOOTSTRAP_ADMIN_USERNAME'")
+overlap_run_id=$(sql "INSERT INTO app.prediction_runs(
+  run_no,run_type,run_source,scope_type,scope_region_id,scope_region_ids,
+  scope_facility_category_id,data_cutoff_at,period_type,rule_version_id,requested_by,
+  idempotency_key,request_digest,deduplication_key,active_scope_key,is_simulation
+) VALUES(
+  'PR-D7-OVERLAP-SCOPE-CI','FACILITY_RISK','MANUAL','REGION',$overlap_region,
+  ARRAY(SELECT region_id FROM app.active_region_ancestry WHERE ancestor_id=$overlap_region ORDER BY region_id)::bigint[],
+  NULL,clock_timestamp(),'MONTH',$new_rule_id,$root_id,
+  'D7-OVERLAP-SCOPE-CI-0001',repeat('d',64),
+  'D7_OVERLAP_SCOPE_CI_DEDUP','D7_OVERLAP_SCOPE_CI',FALSE
+) RETURNING id")
+sql "UPDATE app.prediction_runs SET status='RUNNING',started_at=clock_timestamp() WHERE id=$overlap_run_id"
+overlap_body=$(jq -nc --argjson r "$overlap_region" \
+  '{runType:"FACILITY_RISK",scopeType:"REGION",regionId:$r,simulation:false}')
+request_key root /api/fault-predictions/runs 409 d7-overlap-region-0001 "$overlap_body"
+sql "UPDATE app.prediction_runs SET status='FAILED',finished_at=clock_timestamp(),
+  error_summary='D7 overlapping-scope regression fixture cleanup' WHERE id=$overlap_run_id AND status='RUNNING'"
+[[ "$(sql "SELECT status FROM app.prediction_runs WHERE id=$overlap_run_id")" == "FAILED" ]]
+
 check '.data.snapshotCount==.data.processedCount'
 request root GET "/api/fault-predictions/runs/$run_id/snapshots?limit=200" 200
 check --argjson new "$new_rule_id" 'all(.data[];.ruleVersionId==$new)'
