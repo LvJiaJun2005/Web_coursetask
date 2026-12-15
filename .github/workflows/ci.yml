@@ -442,6 +442,7 @@ jobs:
           D4_REPAIR_CI=1 bash scripts/tests/d4-repair.sh
           D5_ACCEPTANCE_CI=1 bash scripts/tests/d5-acceptance.sh
           D6_GIS_CI=1 bash scripts/tests/d6-gis.sh
+          D7_RULES_CI=1 bash scripts/tests/d7-rules.sh
 
       - name: Verify populated V3 to V4 upgrade in separate database
         run: D1_SECURITY_CI=1 bash scripts/tests/d1-v4-upgrade.sh
