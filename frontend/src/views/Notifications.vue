@@ -15,7 +15,10 @@ const codeNames:Record<string,string>={
   ASSIGNMENT_ACCEPTED:'维修人员已接收',
   ASSIGNMENT_DECLINED:'派单被拒绝',
   ASSIGNMENT_EXPIRED:'派单确认超时',
-  DISPATCH_FAILURE_THRESHOLD:'连续派单失败提醒'
+  DISPATCH_FAILURE_THRESHOLD:'连续派单失败提醒',
+  FAULT_ALERT_CREATED:'新增故障预警',
+  FAULT_ALERT_ESCALATED:'故障预警等级升级',
+  FAULT_ALERT_REVIEW_REQUIRED:'故障预警需要人工复核'
 }
 function date(value:string){return new Date(value).toLocaleString()}
 
@@ -65,7 +68,7 @@ onMounted(load)
     <article v-for="item in items" :key="item.id" class="notification-card" :class="{unread:!item.readAt}">
       <div class="section-head">
         <div>
-          <span class="eyebrow">{{codeNames[item.notificationCode]||'工单通知'}} · {{item.categoryCode==='WORK_ORDER_PROGRESS'?'工单进度':'系统消息'}}</span>
+          <span class="eyebrow">{{codeNames[item.notificationCode]||(item.resourceType==='FAULT_ALERT'?'故障预警':'工单通知')}} · {{item.categoryCode==='WORK_ORDER_PROGRESS'?'工单进度':'系统消息'}}</span>
           <h2>{{item.title}}</h2>
         </div>
         <span v-if="!item.readAt" class="unread-pill">未读</span>
@@ -74,7 +77,8 @@ onMounted(load)
       <p>{{item.message}}</p>
       <footer>
         <time>{{date(item.createdAt)}}</time>
-        <span>{{item.resourceType==='WORK_ORDER'?'工单':'派单记录'}} #{{item.resourceId}}</span>
+        <RouterLink v-if="item.resourceType==='FAULT_ALERT'" :to="{path:'/admin/alerts',query:{alertId:String(item.resourceId)}}">故障预警 #{{item.resourceId}}</RouterLink>
+        <span v-else>{{item.resourceType==='WORK_ORDER'?'工单':'派单记录'}} #{{item.resourceId}}</span>
         <button v-if="!item.readAt" class="secondary" :disabled="readingId!==null" @click="markRead(item)">
           {{readingId===item.id?'提交中…':'标记已读'}}
         </button>

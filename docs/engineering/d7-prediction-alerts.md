@@ -72,6 +72,7 @@ PENDING_CONFIRMATION → CONFIRMED → PROCESSING → RESOLVED
 - GET /api/fault-alerts/{id}/actions：追加式动作时间轴。
 - GET /api/fault-alerts/{id}/snapshots：历次预测依据快照。
 - POST /api/fault-alerts/{id}/actions：提交人工动作，必须携带 Idempotency-Key，且填写非空 reason。
+- 前端 `/admin/alerts`：提供预警筛选、详情、风险依据、快照历史、动作时间轴和人工处置；消息中心的 FAULT_ALERT 通知可直接跳转到对应预警。
 
 状态流转：PENDING_CONFIRMATION → CONFIRMED → PROCESSING → RESOLVED；PENDING_CONFIRMATION 也可转为 IGNORED。ESCALATE 和 COMMENT 只追加动作，不改变状态。所有人工动作写入 fault_alert_actions 和 audit_events；相同幂等键与相同请求返回原结果，键相同但请求内容不同返回 409。
 
@@ -126,18 +127,18 @@ V21 新增以下主要数据对象：
 ## 8. 尚待实现
 
 1. 每日自动预测调度、失败恢复、卡住批次超时回收和批次可观测性；
-2. 前端预测工作台、风险分布、设施详情、区域趋势、预警处置台和规则版本管理界面；
-3. OpenAPI 文档与 P01–P25 全量端到端验收；
-4. 当前预警端到端测试通过后，仍需进行真实业务数据抽样与角色浏览器人工验收。
+2. OpenAPI 文档与 P01–P25 全量端到端验收；
+3. 预警工作台仍需进行真实业务数据抽样与业务管理员浏览器人工验收。
 
 ## 9. CI 与验收状态
 
 - D6 Run #552：Backend、Frontend、Database Integration 3/3 通过。
 - D7 Run #558：V20→V21 数据库迁移、权限与通知兼容性验证 3/3 通过。
 - D7 Run #559：同步 D6 最新代码后的累计分支验证 3/3 通过。
+- 本轮预警闭环 Run #586：Backend Verify 通过；Database Integration 暴露预警 INSERT 的 JSONB 参数类型问题。修复已提交，并补充有效快照范围判断；前端预警工作台、消息跳转与专项集成测试随本轮代码一并进入后续 CI。
 - D7 Run #561：规则校验单元测试及完整回归 3/3 通过。
 - D7 Run #564：规则版本 API HTTP 集成、D4–D6 回归和 V20→V21 存量升级 3/3 通过。
 - D7 Run #581：设施风险批次 API、F/R/W/T/A 业务数据提取及风险快照验证 3/3 通过。
 - D7 Run #584：设施风险与区域 MA(3) 批次 API 验证 3/3 通过；22 项 D7 HTTP 检查通过，包含区域预测快照、幂等重放/冲突、运行列表和维修人员访问拒绝；V20→V21 存量升级通过。
 
-CI 通过只证明已覆盖的代码和测试通过，不代表 D7 全部业务功能完成。Run #586 的 Backend Verify 已通过；Database Integration 在首次预警主记录 INSERT 时发现 trigger_details 参数需要显式转换为 JSONB，导致预测批次事务回滚。已补上 JSONB 显式转换，并修正“只有获得有效快照的目标才累计低阈值次数”的判断，避免数据不足或目标未参与本次计算时误触发复核。修复提交后的完整 CI 仍待验证。每日调度、前端页面、OpenAPI 和 P01–P25 完整验收尚未完成。PR #16 仍为 Draft，不合并、不部署公网。
+CI 通过只证明已覆盖的代码和测试通过，不代表 D7 全部业务功能完成。Run #586 的 Backend Verify 已通过；Database Integration 在首次预警主记录 INSERT 时发现 trigger_details 参数需要显式转换为 JSONB，导致预测批次事务回滚。已补上 JSONB 显式转换，并修正“只有获得有效快照的目标才累计低阈值次数”的判断，避免数据不足或目标未参与本次计算时误触发复核。修复提交后的完整 CI 仍待验证。每日调度、OpenAPI 和 P01–P25 完整验收尚未完成；本轮新增的前端工作台及消息跳转仍待最新 CI 验证。PR #16 仍为 Draft，不合并、不部署公网。

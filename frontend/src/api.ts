@@ -368,9 +368,33 @@ export interface TerminationRequest {
 }
 export interface NotificationItem {
   id:number;categoryCode:'WORK_ORDER_PROGRESS'|'SYSTEM';notificationCode:string;title:string;message:string;
-  resourceType:'WORK_ORDER'|'WORK_ORDER_ASSIGNMENT';resourceId:number;createdAt:string;readAt:string|null;changed?:boolean
+  resourceType:'WORK_ORDER'|'WORK_ORDER_ASSIGNMENT'|'FAULT_ALERT';resourceId:number;createdAt:string;readAt:string|null;changed?:boolean
 }
 export interface NotificationPage {items:NotificationItem[];unreadCount:number;page:number;size:number}
+export type FaultAlertStatus='PENDING_CONFIRMATION'|'CONFIRMED'|'PROCESSING'|'RESOLVED'|'IGNORED'
+export type FaultAlertType='FACILITY_HIGH_RISK'|'FACILITY_REPEAT_FAULT'|'REGION_TREND_ANOMALY'|'REGION_HIGH_RATE'
+export interface FaultAlert {
+  id:number;alertNo:string;deduplicationKey:string;targetType:'FACILITY'|'REGION';targetId:number;
+  targetRegionId:number;targetRegionName:string;facilityCategoryId:number|null;faultCategoryId:number|null;
+  alertType:FaultAlertType;status:FaultAlertStatus;riskScore:number|null;riskLevel:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';
+  triggerDetails:Record<string,unknown>;ruleVersionId:number;latestSnapshotId:number|null;
+  lastPredictionRunId:number;previousAlertId:number|null;firstTriggeredAt:string;lastTriggeredAt:string;
+  occurrenceCount:number;consecutiveBelowThresholdRuns:number;resolvedAt:string|null;ignoredAt:string|null;
+  createdAt:string;updatedAt:string
+}
+export interface FaultAlertPage {items:FaultAlert[];total:number;page:number;size:number}
+export interface FaultAlertAction {
+  id:number;actionType:string;fromStatus:FaultAlertStatus|null;toStatus:FaultAlertStatus;
+  reason:string;actionNote:string|null;actorId:number|null;actorName:string|null;createdAt:string
+}
+export interface FaultAlertSnapshot {
+  id:number;runId:number;predictionSnapshotId:number|null;riskScore:number|null;riskLevel:string;
+  triggerDetails:Record<string,unknown>;snapshotAt:string
+}
+export interface FaultAlertActionRequest {
+  actionType:'CONFIRM'|'START_PROCESSING'|'RESOLVE'|'IGNORE'|'ESCALATE'|'COMMENT';
+  reason:string;note?:string|null
+}
 export const faultReports={
   regions:()=>request<DataEnvelope<ReportRegion[]>>('/report-options/regions'),
   options:(regionId?:number)=>request<DataEnvelope<FaultCategoryOption[]>>('/fault-categories'+(regionId===undefined?'':'?regionId='+regionId)),
@@ -407,6 +431,14 @@ export const notifications={
     request<DataEnvelope<NotificationPage>>('/notifications?unreadOnly='+unreadOnly+'&page='+page+'&size='+size),
   markRead:(id:number)=>
     request<DataEnvelope<NotificationItem>>('/notifications/'+id+'/read','POST',{}),
+}
+export const faultAlerts={
+  list:(params:URLSearchParams)=>request<DataEnvelope<FaultAlertPage>>('/fault-alerts?'+params.toString()),
+  detail:(id:number)=>request<DataEnvelope<FaultAlert>>('/fault-alerts/'+id),
+  actions:(id:number)=>request<DataEnvelope<FaultAlertAction[]>>('/fault-alerts/'+id+'/actions'),
+  snapshots:(id:number)=>request<DataEnvelope<FaultAlertSnapshot[]>>('/fault-alerts/'+id+'/snapshots'),
+  act:(id:number,body:FaultAlertActionRequest,key:string)=>
+    request<DataEnvelope<FaultAlert>>('/fault-alerts/'+id+'/actions','POST',body,undefined,false,key),
 }
 
 export const technicianQualifications={

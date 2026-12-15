@@ -169,7 +169,21 @@ second_alert_id=$(jq -er --argjson f "$facility_id" --argjson c "$fault_category
 
 # Exclude the second synthetic event from production prediction. Two consecutive below-threshold
 # runs create a review action and notification, but must not auto-close the open alert.
-sql_migrator "UPDATE app.work_orders SET is_demo=TRUE WHERE id=$repeat_work_order_id"
+priority_actor_id=$(sql "SELECT id FROM app.users WHERE username='$BOOTSTRAP_ADMIN_USERNAME'")
+sql_migrator "BEGIN;
+  INSERT INTO app.work_order_priority_changes(
+    work_order_id,old_priority,new_priority,reason,actor_id,idempotency_key,request_digest
+  )
+  SELECT id,priority,'HIGH','D7 CI fixture: mark the second repeat-fault event as demonstration data.',
+    $priority_actor_id,'d7-ci-priority-change-0001',repeat('a',64)
+  FROM app.work_orders WHERE id=$repeat_work_order_id;
+  INSERT INTO app.work_order_events(work_order_id,event_code,actor_id,details)
+  VALUES($repeat_work_order_id,'PRIORITY_CHANGED',$priority_actor_id,
+    '{\"from\":\"NORMAL\",\"to\":\"HIGH\",\"reason\":\"D7 CI demonstration fixture\"}'::jsonb);
+  UPDATE app.work_orders
+  SET priority='HIGH',is_demo=TRUE,row_version=row_version+1,updated_at=clock_timestamp()
+  WHERE id=$repeat_work_order_id;
+COMMIT;"
 third_run_id=$(run_prediction d7-alert-facility-risk-0003)
 request root GET "/api/fault-alerts/$second_alert_id" 200
 check '.data.status=="PENDING_CONFIRMATION" and .data.consecutiveBelowThresholdRuns==1'

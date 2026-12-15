@@ -17,6 +17,7 @@ import Notifications from './views/Notifications.vue'
 import AcceptanceDesk from './views/AcceptanceDesk.vue'
 import AdminAcceptance from './views/AdminAcceptance.vue'
 import GisDashboard from './views/GisDashboard.vue'
+import Alerts from './views/Alerts.vue'
 import type { Role } from './api'
 export const homes: Record<Role, string> = {
   CAMPUS_USER: '/campus', BUSINESS_ADMIN: '/admin', TECHNICIAN: '/technician', ACCEPTOR: '/acceptor',
@@ -35,6 +36,7 @@ export const router = createRouter({
     { path: '/admin/fault-categories', component: FaultCategories, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/admin/fault-reports', component: FaultReports, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/admin/work-orders', component: WorkOrders, meta: { role: 'BUSINESS_ADMIN' } },
+    { path: '/admin/alerts', component: Alerts, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/admin/acceptance', component: AdminAcceptance, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/admin/gis', component: GisDashboard, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/admin/gis/map', component: GisDashboard, meta: { role: 'BUSINESS_ADMIN' } },
