@@ -102,7 +102,7 @@ public class GisService {
 
         // Event geometry is selected by the boundary version effective during the event period.
         // Open-work-order counts remain a query-time snapshot and use the current boundary version.
-        List<Map<String,Object>> regionRows = queryHeatRegions(scope.boundaryRegions(), window, metric);
+        List<Map<String,Object>> regionRows = queryHeatRegions(scope.boundaryRegions(), scope.orderRegions(), window, metric);
         Map<RegionVersionKey,EventStats> events = queryEventStats(scope.orderRegions(), filter, window, scope.publicUser());
         Map<Long,Long> eventTotalsByRegion = new LinkedHashMap<>();
         events.forEach((key,value) -> eventTotalsByRegion.merge(key.regionId(),value.events(),Long::sum));
@@ -532,7 +532,8 @@ public class GisService {
         return jdbc.queryForList(sql+" ORDER BY q.detected_at DESC,q.id DESC LIMIT 200",args.toArray());
     }
 
-    private List<Map<String,Object>> queryHeatRegions(List<Long> regions,Window window,String metric) {
+    private List<Map<String,Object>> queryHeatRegions(List<Long> regions,List<Long> orderRegions,
+        Window window,String metric) {
         if (regions.isEmpty()) return List.of();
         String sql = """
             WITH versioned AS (
@@ -570,7 +571,34 @@ public class GisService {
         args.add(Timestamp.from(window.to()));
         args.add(Timestamp.from(window.from()));
         args.addAll(regions);
-        return jdbc.queryForList(sql,args.toArray());
+        List<Map<String,Object>> rows = jdbc.queryForList(sql,args.toArray());
+        if (orderRegions.isEmpty()) return rows;
+
+        String unversionedSql = """
+            SELECT DISTINCT r.id,r.region_code AS "regionCode",r.region_name AS "regionName",
+              NULL::bigint AS "boundaryVersionId",NULL::integer AS "boundaryVersion",
+              NULL::timestamptz AS "boundaryEffectiveFrom",NULL::text AS geometry,
+              FALSE AS "currentBoundaryVersion"
+            FROM app.regions r
+            JOIN app.work_orders w ON w.region_id_snapshot=r.id
+            WHERE r.id IN (%s) AND r.status='ACTIVE'
+              AND w.created_at>=? AND w.created_at<? AND w.status<>'CANCELLED'
+              AND w.region_boundary_version_id IS NULL
+            """.formatted(placeholders(orderRegions));
+        List<Object> unversionedArgs = new ArrayList<>(orderRegions);
+        unversionedArgs.add(Timestamp.from(window.from()));
+        unversionedArgs.add(Timestamp.from(window.to()));
+        Set<RegionVersionKey> existing = new LinkedHashSet<>();
+        for (Map<String,Object> row : rows) {
+            Object rawVersionId = row.get("boundaryVersionId");
+            Long versionId = rawVersionId == null ? null : ((Number)rawVersionId).longValue();
+            existing.add(new RegionVersionKey(number(row.get("id")),versionId));
+        }
+        for (Map<String,Object> row : jdbc.queryForList(unversionedSql,unversionedArgs.toArray())) {
+            RegionVersionKey key = new RegionVersionKey(number(row.get("id")),null);
+            if (existing.add(key)) rows.add(row);
+        }
+        return rows;
     }
 
     private Map<RegionVersionKey,EventStats> queryEventStats(List<Long> regions,HeatmapFilter filter,Window window,boolean publicView) {
