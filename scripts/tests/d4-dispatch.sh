@@ -166,7 +166,7 @@ request root GET "/api/work-orders/$order_id/assignments" 200
 check '.data.normalFailureCount==3 and .data.forceDispatchRecommended==true and (.data.items|length)==6'
 [[ "$(sql "SELECT string_agg(assignment_no::text,',' ORDER BY assignment_no) FROM app.work_order_assignments WHERE work_order_id=$order_id")" == "1,2,3,4,5,6" ]]
 
-# T36: replacing a technician's service area revokes access to historical response replays
+# T43: replacing a technician's service area revokes access to historical response replays
 # and expired assignments, even while the account remains an active technician.
 # Remove only the service-area membership; keep the account active and TECHNICIAN.
 # This isolates the region authorization check from role/session invalidation.
