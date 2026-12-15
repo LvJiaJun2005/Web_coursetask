@@ -232,6 +232,23 @@ public class ApiExceptionHandler {
         return response(HttpStatus.UNPROCESSABLE_ENTITY,"BUSINESS_RULE_VIOLATION",e.getMessage());
     }
 
+    @ExceptionHandler(com.webcoursetask.platform.prediction.PredictionRuleService.RuleNotFoundException.class)
+    public ResponseEntity<Map<String,Object>> predictionRuleNotFound() {
+        return response(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND","The requested prediction rule version is unavailable.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.prediction.PredictionRuleService.RuleConflictException.class)
+    public ResponseEntity<Map<String,Object>> predictionRuleConflict() {
+        return response(HttpStatus.CONFLICT,"VERSION_CONFLICT","The active prediction rule changed. Reload and retry.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.prediction.PredictionRuleService.RulePreconditionException.class)
+    public ResponseEntity<Map<String,Object>> predictionRulePrecondition() {
+        return response(HttpStatus.PRECONDITION_REQUIRED,"PRECONDITION_REQUIRED","Explicit second confirmation and the expected active rule version are required.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.prediction.PredictionRuleValidator.InvalidRuleException.class)
+    public ResponseEntity<Map<String,Object>> invalidPredictionRule(com.webcoursetask.platform.prediction.PredictionRuleValidator.InvalidRuleException e) {
+        return response(HttpStatus.UNPROCESSABLE_ENTITY,"INVALID_PREDICTION_RULE",e.getMessage());
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> invalidArgument() {
         return response(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "The request contains invalid values.");
