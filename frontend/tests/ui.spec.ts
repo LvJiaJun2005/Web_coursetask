@@ -292,6 +292,13 @@ test('business admin prediction center submits runs, reads facility history and 
     if (path === '/api/fault-predictions/runs/101/snapshots' && request.method() === 'GET') {
       return route.fulfill({ json: { data: [snapshot] } })
     }
+    if (path === '/api/fault-predictions/runs/101/alert-previews' && request.method() === 'GET') {
+      return route.fulfill({ json: { data: {
+        isSimulation: true, persisted: false, notificationsSent: false,
+        totalSnapshots: 1, truncated: false, items: [],
+        message: '模拟预警候选仅用于验证，不会写入正式预警记录或发送通知；风险分值不代表真实故障概率。',
+      } } })
+    }
     if (path === '/api/fault-predictions/facilities/42' && request.method() === 'GET') {
       return route.fulfill({ json: { data: {
         facilityId: 42, regionId: 101, facilityNo: 'FAC-00042', name: '中央图书馆',
@@ -537,7 +544,7 @@ test('simulation region forecast labels trend-alert previews without creating li
   await expect(page.getByText('模拟验证').first()).toBeVisible()
   await expect(page.getByRole('heading', { name: '模拟预警候选' })).toBeVisible()
   await expect(page.getByText('区域趋势异常')).toBeVisible()
-  await expect(page.getByText('区域 #101')).toBeVisible()
+  await expect(page.locator('.simulation-preview').getByRole('cell', { name: '区域 #101' })).toBeVisible()
   await expect(page.getByText('不代表真实故障概率')).toBeVisible()
   expect(liveAlertRequests).toEqual([])
 })

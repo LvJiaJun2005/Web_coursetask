@@ -97,13 +97,26 @@ async function loadRuns() {
   else if (selectedRun.value) await selectRun(selectedRun.value.id)
 }
 async function selectRun(id: number) {
+  selectedRun.value = null
+  snapshots.value = []
+  simulationPreviewResult.value = null
+  alertPreviews.value = []
+  error.value = ''
   const detail = await predictionRuns.detail(id)
-  const [rows, preview] = await Promise.all([
-    predictionRuns.snapshots(id, undefined, 100),
-    detail.data.isSimulation ? predictionRuns.alertPreviews(id) : Promise.resolve(null),
-  ])
   selectedRun.value = detail.data
-  snapshots.value = rows.data
+  const [rows, preview] = await Promise.all([
+    predictionRuns.snapshots(id, undefined, 100).catch(err => {
+      error.value = messageOf(err)
+      return null
+    }),
+    detail.data.isSimulation
+      ? predictionRuns.alertPreviews(id).catch(err => {
+          error.value = messageOf(err)
+          return null
+        })
+      : Promise.resolve(null),
+  ])
+  snapshots.value = rows?.data ?? []
   simulationPreviewResult.value = preview?.data ?? null
   alertPreviews.value = preview?.data.items ?? []
 }
