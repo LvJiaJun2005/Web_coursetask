@@ -212,3 +212,146 @@ test('business admin prediction center loads run history and active rule', async
   await expect(page.getByRole('heading', { name: '规则版本管理' })).toBeVisible()
   await expect(page.locator('.active-rule')).toContainText('默认预测规则')
 })
+
+test('business admin prediction center submits runs, reads facility history and activates a rule draft', async ({ page }) => {
+  await mock(page, true)
+
+  const ruleConfig = {
+    featureWeights: { F: 0.30, R: 0.25, W: 0.20, T: 0.15, A: 0.10 },
+    minimumValidFeatures: 4,
+    minimumObservationDays: 90,
+    riskThresholds: { MEDIUM: 40, HIGH: 60, CRITICAL: 80 },
+    featureSettings: {
+      F: { windowDays: 90, scoreBands: [{ max: 0, score: 0 }, { max: 1, score: 20 }, { max: 2, score: 40 }, { max: 3, score: 60 }, { max: 4, score: 80 }, { max: 999999, score: 100 }] },
+      R: { windowDays: 30, scoreBands: [{ max: 0, score: 0 }, { max: 1, score: 50 }, { max: 999999, score: 100 }] },
+      W: { windowDays: 90, rejectionRatioWeight: 0.70, reworkCountWeight: 0.30, reworkScoreBands: [{ max: 0, score: 0 }, { max: 1, score: 50 }, { max: 999999, score: 100 }] },
+      T: { periodType: 'MONTH', historyPeriods: 3, growthBands: [{ max: 0, score: 0 }, { max: 25, score: 25 }, { max: 50, score: 50 }, { max: 100, score: 75 }, { max: 999999, score: 100 }], zeroBaselineMinDelta: 2 },
+      A: { ageWeight: 0.70, categoryRiskWeight: 0.30, categoryProfiles: {} },
+    },
+    forecast: { historyPeriods: 3, trendStdDevMultiplier: 2, minimumTrendEvents: 3, zeroStdDevMinDelta: 2, minimumRateDeltaPer100: 2 },
+  }
+  const fixtureRule = {
+    id: 1, versionNo: 1, name: '课程版可解释基线 V1', description: '系统初始规则',
+    ruleConfig, createdBy: null, createdByName: null, reason: 'V21 system baseline',
+    createdAt: '2026-12-15T00:00:00Z', active: true, activatedAt: '2026-12-15T00:00:00Z',
+  }
+  const snapshot = {
+    id: 501, snapshotType: 'FACILITY_RISK', facilityId: 42, regionId: 101,
+    facilityCategoryId: 1, periodType: 'MONTH', periodStart: '2026-11-01',
+    periodEnd: '2026-12-01', dataCutoffAt: '2026-12-15T00:00:00Z',
+    sampleCount: 12, observationDays: 90, features: {}, featureScores: {}, weights: {},
+    missingFeatures: [], riskScore: 82.5, riskLevel: 'CRITICAL', dataQualityStatus: 'SUFFICIENT',
+    forecastValue: null, previousPeriodValue: null, mae: null, baselineMae: null,
+    actualPeriods: [], forecastDetails: {}, ruleVersionId: 1, isSimulation: true,
+    createdAt: '2026-12-15T00:00:00Z',
+  }
+  const run = {
+    id: 101, runNo: 'PR-20261215-00000001', runType: 'FACILITY_RISK', runSource: 'MANUAL',
+    scopeType: 'REGION', scopeRegionId: 101, scopeRegionIds: [101], scopeFacilityCategoryId: null,
+    dataCutoffAt: '2026-12-15T00:00:00Z', periodType: 'MONTH', ruleVersionId: 1,
+    isSimulation: true, status: 'SUCCEEDED', totalSampleCount: 1, processedCount: 1,
+    excludedCount: 0, elapsedMs: 120, errorSummary: null,
+    createdAt: '2026-12-15T00:00:00Z', startedAt: '2026-12-15T00:00:01Z',
+    finishedAt: '2026-12-15T00:00:02Z',
+  }
+  const runDetail = { ...run, snapshotCount: 1, riskLevelCounts: { CRITICAL: 1 } }
+  let runRows: typeof run[] = []
+  let rules = [fixtureRule]
+  let activeRule = fixtureRule
+  let draftRule: typeof fixtureRule | null = null
+
+  await page.route('**/api/fault-predictions/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path === '/api/fault-predictions/runs' && request.method() === 'GET') {
+      return route.fulfill({ json: { data: runRows } })
+    }
+    if (path === '/api/fault-predictions/runs' && request.method() === 'POST') {
+      const body = request.postDataJSON()
+      expect(request.headers()['idempotency-key']).toBeTruthy()
+      expect(body).toMatchObject({
+        runType: 'FACILITY_RISK', scopeType: 'REGION', regionId: 101,
+        facilityCategoryId: null, simulation: true,
+      })
+      runRows = [run]
+      return route.fulfill({ status: 202, json: { data: runDetail } })
+    }
+    if (path === '/api/fault-predictions/runs/101' && request.method() === 'GET') {
+      return route.fulfill({ json: { data: runDetail } })
+    }
+    if (path === '/api/fault-predictions/runs/101/snapshots' && request.method() === 'GET') {
+      return route.fulfill({ json: { data: [snapshot] } })
+    }
+    if (path === '/api/fault-predictions/facilities/42' && request.method() === 'GET') {
+      return route.fulfill({ json: { data: {
+        facilityId: 42, regionId: 101, facilityNo: 'FAC-00042', name: '中央图书馆',
+        facilityCategoryId: 1, status: 'ACTIVE', riskHistory: [snapshot], latestRisk: snapshot,
+      } } })
+    }
+    return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND' } } })
+  })
+
+  await page.route('**/api/prediction-rule-versions**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path === '/api/prediction-rule-versions' && request.method() === 'GET') {
+      return route.fulfill({ json: { data: { items: rules, total: rules.length, page: 1, size: 20 } } })
+    }
+    if (path === '/api/prediction-rule-versions/active' && request.method() === 'GET') {
+      return route.fulfill({ json: { data: activeRule } })
+    }
+    if (path === '/api/prediction-rule-versions' && request.method() === 'POST') {
+      const body = request.postDataJSON()
+      expect(body).toMatchObject({ name: '测试规则 V2', reason: '验证规则草稿创建' })
+      draftRule = {
+        ...fixtureRule, id: 2, versionNo: 2, name: body.name,
+        description: body.description, ruleConfig: body.ruleConfig,
+        reason: body.reason, active: false, activatedAt: null,
+      }
+      rules = [draftRule, fixtureRule]
+      return route.fulfill({ status: 201, json: { data: draftRule } })
+    }
+    if (path === '/api/prediction-rule-versions/2/activations' && request.method() === 'POST') {
+      const body = request.postDataJSON()
+      expect(body).toMatchObject({ expectedActiveVersionId: 1, reason: '验证规则二次确认激活', confirmed: true })
+      if (!draftRule) throw new Error('Rule draft must exist before activation.')
+      activeRule = { ...draftRule, active: true, activatedAt: '2026-12-15T00:10:00Z' }
+      rules = [activeRule, { ...fixtureRule, active: false }]
+      return route.fulfill({ json: { data: activeRule } })
+    }
+    return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND' } } })
+  })
+
+  await page.goto('/admin/predictions')
+  await expect(page.getByRole('heading', { name: '预测中心' })).toBeVisible()
+  await expect(page.getByText('暂无预测批次。')).toBeVisible()
+
+  await page.getByLabel('预测范围').selectOption('REGION')
+  await page.getByLabel('区域 ID').fill('101')
+  await page.getByLabel('模拟运行（不作为正式业务结果）').check()
+  await page.getByRole('button', { name: '提交预测任务' }).click()
+  await expect(page.getByRole('status')).toContainText('预测批次已提交：PR-20261215-00000001')
+  await expect(page.getByRole('heading', { name: '批次详情' })).toBeVisible()
+  await expect(page.getByRole('cell', { name: 'PR-20261215-00000001' })).toBeVisible()
+  await expect(page.getByText('设施 #42', { exact: true })).toBeVisible()
+  await expect(page.getByText('严重风险：1')).toBeVisible()
+
+  await page.getByLabel('设施 ID').fill('42')
+  await page.getByRole('button', { name: '查询风险历史' }).click()
+  await expect(page.getByRole('heading', { name: /中央图书馆/ })).toBeVisible()
+  await expect(page.locator('.latest-risk')).toContainText('82.50')
+  await expect(page.locator('.latest-risk')).toContainText('严重风险')
+
+  await page.getByLabel('规则名称').fill('测试规则 V2')
+  await page.getByLabel('说明').fill('预测中心 UI 端到端测试')
+  await page.getByLabel('创建原因').fill('验证规则草稿创建')
+  await page.getByRole('button', { name: '创建不可变草稿' }).click()
+  await expect(page.getByRole('status')).toContainText('规则草稿已创建，版本号：2')
+  await expect(page.getByLabel('规则版本')).toHaveValue('2')
+
+  await page.getByLabel('激活原因').fill('验证规则二次确认激活')
+  await page.getByLabel('我确认将所选版本设为当前生效规则').check()
+  await page.getByRole('button', { name: '二次确认并激活' }).click()
+  await expect(page.getByRole('status')).toContainText('规则版本 2 已激活。')
+  await expect(page.locator('.active-rule')).toContainText('V2 · 测试规则 V2')
+})
