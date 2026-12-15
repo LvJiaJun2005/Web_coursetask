@@ -124,7 +124,41 @@ if [[ "$snapshot_before" != "VERIFIED|120.6|30.6" ]]; then
   exit 1
 fi
 snapshot_location_id=$(sql "SELECT facility_location_history_id FROM app.work_orders WHERE id=$work_order_id")
-[[ -n "$snapshot_location_id" ]]
+snapshot_boundary_id=$(sql "SELECT region_boundary_version_id FROM app.work_orders WHERE id=$work_order_id")
+snapshot_boundary_version=$(sql "SELECT version FROM app.region_boundary_versions WHERE id=$snapshot_boundary_id")
+snapshot_created_epoch=$(sql "SELECT floor(extract(epoch FROM created_at))::bigint FROM app.work_orders WHERE id=$work_order_id")
+[[ -n "$snapshot_location_id" && -n "$snapshot_boundary_id" && -n "$snapshot_boundary_version" ]]
+
+# G12: publish a new region boundary after this work order was created.
+# Historical heatmap queries must keep the old polygon and old event assignment.
+sleep 2
+boundary_body=$(jq -nc '{
+  geometry:{type:"Polygon",coordinates:[[[120.55,30.55],[120.65,30.55],[120.65,30.65],[120.55,30.65],[120.55,30.55]]]},
+  source:"D6 synthetic CI boundary version",
+  reason:"G12 verifies historical heatmaps retain the boundary effective when the work order was created.",
+  confirmed:true
+}')
+request root POST "/api/regions/$region_a1/boundary-versions" 201 "$boundary_body" "" d6-boundary-version-002
+new_boundary_id=$(uid)
+[[ "$new_boundary_id" != "$snapshot_boundary_id" ]]
+new_boundary_version=$(sql "SELECT version FROM app.region_boundary_versions WHERE id=$new_boundary_id")
+boundary_effective_epoch=$(sql "SELECT floor(extract(epoch FROM effective_from))::bigint FROM app.region_boundary_versions WHERE id=$new_boundary_id")
+historical_from=$(date -u -d "@$((snapshot_created_epoch - 60))" +%Y-%m-%dT%H:%M:%SZ)
+historical_to=$(date -u -d "@$((boundary_effective_epoch - 1))" +%Y-%m-%dT%H:%M:%SZ)
+[[ "$snapshot_created_epoch" -lt "$boundary_effective_epoch" ]]
+request root GET "/api/gis/heatmap?from=$historical_from&to=$historical_to&metric=EVENT_COUNT" 200
+check --argjson r "$region_a1" --argjson b "$snapshot_boundary_id" --argjson v "$snapshot_boundary_version" \
+  'any(.data.regions[];.regionId==$r and .boundaryVersionId==$b and .boundaryVersion==$v and .eventCount>=1 and .geometry!=null)'
+check --argjson b "$new_boundary_id" 'all(.data.regions[];.boundaryVersionId!=$b)'
+[[ "$(sql "SELECT region_boundary_version_id FROM app.work_orders WHERE id=$work_order_id")" == "$snapshot_boundary_id" ]]
+
+current_from=$(date -u -d "@$boundary_effective_epoch" +%Y-%m-%dT%H:%M:%SZ)
+sleep 1
+current_to=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+request root GET "/api/gis/heatmap?from=$current_from&to=$current_to&metric=EVENT_COUNT" 200
+check --argjson r "$region_a1" --argjson b "$new_boundary_id" --argjson v "$new_boundary_version" \
+  'any(.data.regions[];.regionId==$r and .boundaryVersionId==$b and .boundaryVersion==$v and .currentBoundaryVersion==true)'
+[[ "$(sql "SELECT region_boundary_version_id FROM app.work_orders WHERE id=$work_order_id")" == "$snapshot_boundary_id" ]]
 
 facility_version=$(sql "SELECT row_version FROM app.facilities WHERE id=$facility_id")
 moved_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -140,6 +174,7 @@ snapshot_after=$(sql "SELECT coordinate_verification_snapshot||'|'||
   round(public.ST_Y(facility_point_snapshot)::numeric,1)::text||'|'||facility_location_history_id
   FROM app.work_orders WHERE id=$work_order_id")
 [[ "$snapshot_after" == "VERIFIED|120.6|30.6|$snapshot_location_id" ]]
+[[ "$(sql "SELECT region_boundary_version_id FROM app.work_orders WHERE id=$work_order_id")" == "$snapshot_boundary_id" ]]
 [[ "$(sql "SELECT quality_issue FROM app.facility_location_history WHERE facility_id=$facility_id ORDER BY id DESC LIMIT 1")" == "OUTSIDE_OR_ON_REGION_BOUNDARY" ]]
 [[ "$(sql "SELECT count(*) FROM app.gis_data_quality_issues WHERE facility_id=$facility_id AND status='OPEN' AND issue_code='OUTSIDE_OR_ON_REGION_BOUNDARY'")" -ge 1 ]]
 
