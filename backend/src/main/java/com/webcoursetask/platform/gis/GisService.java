@@ -576,7 +576,7 @@ public class GisService {
 
         String unversionedSql = """
             SELECT DISTINCT r.id,r.region_code AS "regionCode",r.region_name AS "regionName",
-              NULL::bigint AS "boundaryVersionId",NULL::integer AS "boundaryVersion",
+              NULL::bigint AS "boundaryVersionId",NULL::bigint AS "boundaryVersion",
               NULL::timestamptz AS "boundaryEffectiveFrom",NULL::text AS geometry,
               FALSE AS "currentBoundaryVersion"
             FROM app.regions r
