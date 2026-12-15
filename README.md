@@ -2,7 +2,7 @@
 
 本仓库用于建设单校区试点的公共设施报修、工单协同、维修验收、GIS 分析与预测预警平台。
 
-> 当前阶段（2026-12-15）：D0、D1、D2-1 至 D2-4、D3 已进入 develop。D4 派单与维修位于 Draft PR #13，CI Run #432 3/3 通过，人工业务验收待完成。D5 专业验收与返修位于 Draft PR #14，最新 CI Run #509 3/3 通过，D4/D5 真实业务人工验收和代码审查仍待完成。D6 GIS 位于 Draft PR #15，最新独立验证 Run #552 3/3 通过；真实校园边界导入和四角色浏览器人工验收待完成。D7 设施风险预测与故障预警位于 Draft PR #16，V21、规则管理、设施 F/R/W/T/A 风险评分、区域 MA(3) 预测，以及预警自动生成/去重、人工处置生命周期和 SYSTEM 通知联动已进入开发分支；此前 Run #581、#584 的 3/3 验证覆盖预测批次与 V20→V21 升级。Run #589 的 Backend Verify 已通过；Frontend Lint 发现预警页一个未使用的类型导入，已在最新提交中删除。Database Integration 因本地 Runner 下载 actions/setup-java 时 codeload 超时，未进入数据库测试；修复提交后的完整 CI 待验证。每日调度、失败恢复、OpenAPI 和 P01–P25 全量验收仍待完成。D4→D5→D6→D7 按顺序集成；当前不合并、不部署公网、不修改 main。
+> 当前阶段（2026-12-15）：D0、D1、D2-1 至 D2-4、D3 已进入 develop。D4 派单与维修位于 Draft PR #13，CI Run #432 3/3 通过；D5 专业验收与返修位于 Draft PR #14，CI Run #509 3/3 通过；D6 GIS 位于 Draft PR #15，CI Run #552 3/3 通过。D4→D5→D6→D7 仍按依赖顺序集成，PR #13–#16 均保持 Draft，真实业务人工验收和最终代码审查未完成。D7 Draft PR #16 已实现设施 F/R/W/T/A 风险评分、区域 MA(3) 预测、规则版本管理、预警去重与人工处置、SYSTEM 通知、每日调度和重启恢复，并加入 OpenAPI 3.1 契约。最新 Run #604（提交 `2c1b1182`）Backend、Frontend、Database Integration 3/3 通过；11 项 Playwright UI 测试通过，覆盖预测中心加载、批次提交/快照、设施风险历史、规则草稿创建与二次确认激活；Database Integration 34 步通过，包含 V21→V22 存量升级、最小权限、每日计划、心跳、重启恢复和失败重试。仍待取得 P01–P25 的逐项案例定义并完成全量验收、脱敏真实业务数据抽样、业务管理员浏览器人工验收及最终代码审查。当前不合并、不部署公网、不修改 main。
 
 ## 技术基线
 
@@ -227,6 +227,7 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - 前端已新增 `/admin/alerts` 故障预警中心，消息中心支持定位到具体预警。
 - D7 Run #590（提交 `5a57097d`）Backend、Frontend、Database Integration 3/3 通过；D7 专项 30 项 HTTP 检查通过，覆盖重复故障预警、去重、通知、人工处置幂等、终态历史和两轮人工复核；V20→V21 存量升级通过。
 - D7 Run #595（提交 `1ca6b065161e`）Backend、Frontend、Database Integration 3/3 通过；V21→V22 存量升级、运行账号最小权限、每日设施/区域调度、独立心跳、重启后 QUEUED 恢复、过期 RUNNING 失败判定、第二次尝试成功及失败历史保留均通过。
+- D7 Run #604（提交 `2c1b1182`）Backend、Frontend、Database Integration 3/3 通过；Frontend 的 11 项 Playwright UI 测试全部通过，新增预测中心端到端交互覆盖预测任务提交、批次与快照查看、设施风险历史、规则草稿创建和二次确认激活；Database Integration 34 步全部通过，重新验证 V21→V22 存量升级、运行账号最小权限、每日计划、心跳、应用重启恢复、过期任务失败判定和第二次尝试历史。
 - V22 正式计划：设施风险每日 02:00、区域预测每日 02:15（Asia/Shanghai）；每次计划最多 3 次尝试，失败后间隔 5 分钟；每次尝试保留独立预测批次和追加式关联。生产默认 15 分钟无心跳标记失败并进入重试；应用重启后恢复 QUEUED 批次。
 - D7 OpenAPI 3.1 契约已新增：[docs/api/d7-openapi.yaml](docs/api/d7-openapi.yaml)，覆盖规则、预测批次/快照、设施风险历史、预警和处置动作；规则列表分页、处置动作 AlertAction 返回体与 201/200 幂等状态已按原始 API 目录对齐。
 - 前端已新增 `/admin/predictions` 预测中心，与 `/admin/alerts` 故障预警中心形成 D7 业务入口。
