@@ -71,11 +71,16 @@ WITH checks(name,ok) AS (
     ('attempt_immutability',
       EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='app.prediction_schedule_attempts'::regclass
         AND tgname='prediction_schedule_attempt_update_guard' AND NOT tgisinternal)),
-    ('runtime_heartbeat_permissions',
-      has_table_privilege('app_runtime','app.prediction_run_heartbeats','SELECT')
-      AND has_column_privilege('app_runtime','app.prediction_run_heartbeats','run_id','INSERT')
-      AND has_column_privilege('app_runtime','app.prediction_run_heartbeats','heartbeat_at','UPDATE')
-      AND NOT has_table_privilege('app_runtime','app.prediction_run_heartbeats','DELETE')),
+    ('runtime_heartbeat_select',
+      has_table_privilege('app_runtime','app.prediction_run_heartbeats','SELECT')),
+    ('runtime_heartbeat_insert',
+      has_column_privilege('app_runtime','app.prediction_run_heartbeats','run_id','INSERT')
+      AND has_column_privilege('app_runtime','app.prediction_run_heartbeats','heartbeat_at','INSERT')),
+    ('runtime_heartbeat_update_only_timestamp',
+      has_column_privilege('app_runtime','app.prediction_run_heartbeats','heartbeat_at','UPDATE')
+      AND NOT has_column_privilege('app_runtime','app.prediction_run_heartbeats','run_id','UPDATE')),
+    ('runtime_heartbeat_no_delete',
+      NOT has_table_privilege('app_runtime','app.prediction_run_heartbeats','DELETE')),
     ('runtime_schedule_permissions',
       has_table_privilege('app_runtime','app.prediction_schedules','SELECT')
       AND NOT has_table_privilege('app_runtime','app.prediction_schedules','INSERT')

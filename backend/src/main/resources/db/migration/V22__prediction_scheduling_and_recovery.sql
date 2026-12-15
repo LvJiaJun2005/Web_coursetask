@@ -9,6 +9,7 @@ INSERT INTO app.prediction_run_heartbeats(run_id,heartbeat_at)
 SELECT id,COALESCE(started_at,created_at)
 FROM app.prediction_runs WHERE status='RUNNING'
 ON CONFLICT(run_id) DO NOTHING;
+REVOKE ALL PRIVILEGES ON TABLE app.prediction_run_heartbeats FROM PUBLIC,app_runtime;
 GRANT SELECT,INSERT(run_id,heartbeat_at),UPDATE(heartbeat_at)
   ON app.prediction_run_heartbeats TO app_runtime;
 CREATE INDEX ix_prediction_run_heartbeats_time
