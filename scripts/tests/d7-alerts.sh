@@ -307,7 +307,7 @@ request technician POST "/api/fault-alerts/$second_alert_id/actions" 403 \
 # P04/P10: create a historical 1/2/3/4 event trend in the disposable CI database.
 # Reports, work orders, initial links and audit events are created through the real APIs;
 # only created_at is backdated under a temporarily disabled immutable-update guard.
-root_id=$(sql "SELECT id FROM app.users WHERE username='$BOOTSTRAP_ADMIN_USERNAME' AND role_code='BUSINESS_ADMIN' AND status='ACTIVE' ORDER BY id LIMIT 1")
+root_id=$(sql "SELECT id FROM app.users WHERE username='$BOOTSTRAP_ADMIN_USERNAME'")
 target_start_sql="date_trunc('month',clock_timestamp() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai'"
 sql_migrator "UPDATE app.facilities
   SET created_at=($target_start_sql)-interval '8 months'
