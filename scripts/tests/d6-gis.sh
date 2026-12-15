@@ -280,9 +280,12 @@ request root POST /api/facilities 201 "$nearby_body" "" d6-nearby-facility-creat
 nearby_facility_id=$(uid)
 nearby_facility_no=$(sql "SELECT facility_no FROM app.facilities WHERE id=$nearby_facility_id")
 
+# The stale D2 point must not be returned even when searching at its old coordinate.
+request root GET '/api/gis/nearby?longitude=120.5&latitude=30.5&radiusMeters=300' 200
+check --arg no "$public_facility_no" 'all(.data[];.facilityNo!=$no)'
+
 request root GET '/api/gis/nearby?longitude=120.6&latitude=30.6&radiusMeters=300' 200
 check --arg no "$nearby_facility_no" 'any(.data[];.facilityNo==$no and .distanceMeters>=0 and .distanceMeters<=300)'
-check --arg no "$public_facility_no" 'all(.data[];.facilityNo!=$no)'
 request campus GET '/api/gis/nearby?longitude=120.6&latitude=30.6&radiusMeters=300' 403
 
 scoped_body=$(jq -nc --arg p "$fixture_password" --argjson r "$region_a1" \
