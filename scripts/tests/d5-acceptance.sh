@@ -180,6 +180,14 @@ request root POST "/api/work-orders/$order_id/acceptance-assignments" 409 \
 [[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_assignments WHERE work_order_id=$order_id AND supersedes_assignment_id=$original_assignment_id")" == "1" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_acceptance_current c JOIN app.work_order_acceptance_assignments a ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id WHERE c.work_order_id=$order_id AND c.status='ACTIVE' AND a.acceptor_user_id=$second_acceptor_id")" == "1" ]]
 [[ "$(sql "SELECT acceptance_version FROM app.work_orders WHERE id=$order_id")" == "1" ]]
+
+# Cross-stage D3/D5 integration: work-order list and detail must expose the current
+# acceptance pointer, not the immutable D3 original acceptance_user_id snapshot.
+request root GET "/api/work-orders/$order_id" 200
+check --argjson a "$second_acceptor_id" '.data.acceptanceUserId==$a and .data.acceptanceName=="D5 Acceptance Second"'
+request root GET "/api/work-orders?regionId=$region_id&page=1&size=100" 200
+check --argjson id "$order_id" --argjson a "$second_acceptor_id" 'any(.data.items[];.id==$id and .acceptanceUserId==$a)'
+
 if sql "UPDATE app.work_order_acceptance_assignments SET reason='tampered' WHERE id=$original_assignment_id" >/dev/null 2>&1; then
   echo "FAIL: app_runtime unexpectedly modified append-only acceptance assignment history." >&2; exit 1
 fi
