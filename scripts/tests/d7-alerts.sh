@@ -186,7 +186,7 @@ expected_repeat_event_count=$(sql "SELECT count(*) FROM app.work_orders WHERE fa
 first_run_id=$(run_prediction d7-alert-facility-risk-0001)
 request root GET "/api/fault-predictions/runs/$first_run_id/snapshots?limit=200" 200
 check --argjson f "$facility_id" --argjson c "$fault_category_id" --argjson expected "$expected_repeat_event_count" \
-  'any(.data[]; .targetFacilityId==$f and .features.R.faultCategoryEventCounts[($c|tostring)]==$expected)'
+  'any(.data[]; .facilityId==$f and .features.R.faultCategoryEventCounts[($c|tostring)]==$expected)'
 request root GET "/api/fault-alerts?status=PENDING_CONFIRMATION&targetType=FACILITY&alertType=FACILITY_REPEAT_FAULT&regionId=$region_id&page=1&size=100" 200
 alert_id=$(jq -er --argjson f "$facility_id" --argjson c "$fault_category_id" \
   '.data.items[] | select(.targetId==$f and .faultCategoryId==$c) | .id' "$work/response.json" | head -n1)
