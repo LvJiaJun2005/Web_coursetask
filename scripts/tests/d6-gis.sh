@@ -265,9 +265,25 @@ request root GET '/api/gis/heatmap?period=30d&metric=OPEN_WORK_ORDERS' 200
 check --argjson r "$region_a1" 'any(.data.regions[];.regionId==$r and .openWorkOrderCount>=1)'
 check '.data.summary.totalMetricValue>=1'
 
-request root GET '/api/gis/nearby?longitude=120.5&latitude=30.5&radiusMeters=300' 200
-check --arg no "$public_facility_no" 'any(.data[];.facilityNo==$no and .distanceMeters>=0 and .distanceMeters<=300)'
-request campus GET '/api/gis/nearby?longitude=120.5&latitude=30.5&radiusMeters=300' 403
+# The D2 replacement fixture was verified against the previous boundary version.
+# G12 intentionally publishes a new polygon that no longer contains that old point,
+# so nearby search must not return it. Create a fresh verified point inside the current
+# boundary to test the 300m PostGIS query without weakening boundary-version checks.
+nearby_observed=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+nearby_body=$(jq -nc --arg name "D6 nearby current-boundary facility" --argjson c "$category_id" \
+  --argjson r "$region_a1" --arg now "$nearby_observed" \
+  '{name:$name,categoryId:$c,regionId:$r,locationText:"D6 current-boundary nearby fixture",installedOn:"2026-01-01",
+    responsibleDepartment:"D6 CI",internalNote:"D6-NEARBY-PRIVATE-MARKER",publicVisible:true,reason:"D6 nearby search uses a current-boundary verified fixture",
+    location:{longitude:120.6,latitude:30.6,source:"D6 synthetic CI fixture",collectedAt:$now,
+      accuracyNote:"Synthetic integration coordinate; not a real campus location",verified:true}}')
+request root POST /api/facilities 201 "$nearby_body" "" d6-nearby-facility-create-001
+nearby_facility_id=$(uid)
+nearby_facility_no=$(sql "SELECT facility_no FROM app.facilities WHERE id=$nearby_facility_id")
+
+request root GET '/api/gis/nearby?longitude=120.6&latitude=30.6&radiusMeters=300' 200
+check --arg no "$nearby_facility_no" 'any(.data[];.facilityNo==$no and .distanceMeters>=0 and .distanceMeters<=300)'
+check --arg no "$public_facility_no" 'all(.data[];.facilityNo!=$no)'
+request campus GET '/api/gis/nearby?longitude=120.6&latitude=30.6&radiusMeters=300' 403
 
 scoped_body=$(jq -nc --arg p "$fixture_password" --argjson r "$region_a1" \
   '{username:"d6-regional-admin",displayName:"D6 Scoped GIS Administrator",password:$p,roleCode:"BUSINESS_ADMIN",
