@@ -172,6 +172,7 @@ check '.data.normalFailureCount==3 and .data.forceDispatchRecommended==true and 
 # This isolates the region authorization check from role/session invalidation.
 sql "DELETE FROM app.user_region_memberships WHERE user_id=$tech_two"
 [[ "$(sql "SELECT count(*) FROM app.user_region_memberships WHERE user_id=$tech_two")" == "0" ]]
+[[ "$(sql "SELECT role_code FROM app.users WHERE id=$tech_two AND status='ACTIVE'")" == "TECHNICIAN" ]]
 request tech-two POST "/api/work-orders/$order_id/assignments/$a4/response" 409 \
   '{"decision":"ACCEPT"}' "" d4-response-004
 check 'has("data")|not'
