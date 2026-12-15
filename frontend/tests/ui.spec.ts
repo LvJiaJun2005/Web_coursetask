@@ -213,8 +213,11 @@ test('business admin prediction center loads run history and active rule', async
   await expect(page.locator('.active-rule')).toContainText('默认预测规则')
 })
 
+
 test('business admin prediction center submits runs, reads facility history and activates a rule draft', async ({ page }) => {
-  await mock(page, true)
+  const anon = { authenticated: false, userId: null, displayName: null, roleCode: null, expiresAt: null }
+  const adminSession = { authenticated: true, userId: 1, displayName: '测试管理员', roleCode: 'BUSINESS_ADMIN', expiresAt: '2099-01-01T00:00:00Z' }
+  await page.context().addCookies([{ name: 'XSRF-TOKEN', value: 'csrf-fixture', domain: '127.0.0.1', path: '/' }])
 
   const ruleConfig = {
     featureWeights: { F: 0.30, R: 0.25, W: 0.20, T: 0.15, A: 0.10 },
@@ -259,10 +262,17 @@ test('business admin prediction center submits runs, reads facility history and 
   let rules = [fixtureRule]
   let activeRule = fixtureRule
   let draftRule: typeof fixtureRule | null = null
+  let authenticated = true
 
-  await page.route('**/api/fault-predictions/**', async route => {
+  await page.route('**/api/**', async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
+    if (path === '/api/auth/csrf') return route.fulfill({ json: { data: true } })
+    if (path === '/api/auth/session') return route.fulfill({ json: authenticated ? adminSession : anon })
+    if (path === '/api/auth/logout') {
+      authenticated = false
+      return route.fulfill({ status: 204 })
+    }
     if (path === '/api/fault-predictions/runs' && request.method() === 'GET') {
       return route.fulfill({ json: { data: runRows } })
     }
@@ -288,12 +298,6 @@ test('business admin prediction center submits runs, reads facility history and 
         facilityCategoryId: 1, status: 'ACTIVE', riskHistory: [snapshot], latestRisk: snapshot,
       } } })
     }
-    return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND' } } })
-  })
-
-  await page.route('**/api/prediction-rule-versions**', async route => {
-    const request = route.request()
-    const path = new URL(request.url()).pathname
     if (path === '/api/prediction-rule-versions' && request.method() === 'GET') {
       return route.fulfill({ json: { data: { items: rules, total: rules.length, page: 1, size: 20 } } })
     }
