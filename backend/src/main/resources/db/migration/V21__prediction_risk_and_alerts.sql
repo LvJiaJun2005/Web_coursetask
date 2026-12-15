@@ -402,10 +402,11 @@ END $$;
 ALTER TABLE app.user_notifications
   ADD CONSTRAINT ck_user_notifications_category_d7
     CHECK(category_code IN ('WORK_ORDER_PROGRESS','SYSTEM')),
-  ADD CONSTRAINT ck_user_notifications_code_d7
+  ADD CONSTRAINT ck_user_notifications_notification_code
     CHECK(notification_code IN (
       'ASSIGNMENT_CREATED','ASSIGNMENT_ACCEPTED','ASSIGNMENT_DECLINED',
       'ASSIGNMENT_EXPIRED','DISPATCH_FAILURE_THRESHOLD',
+      'REPAIR_SUBMITTED',
       'FAULT_ALERT_CREATED','FAULT_ALERT_ESCALATED','FAULT_ALERT_REVIEW_REQUIRED'
     )),
   ADD CONSTRAINT ck_user_notifications_resource_d7
