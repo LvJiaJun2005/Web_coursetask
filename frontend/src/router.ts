@@ -1,34 +1,46 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuth } from './auth'
-import Login from './views/Login.vue'
-import Home from './views/Home.vue'
-import Users from './views/Users.vue'
-import Grants from './views/Grants.vue'
-import Directory from './views/Directory.vue'
-import Facilities from './views/Facilities.vue'
-import FacilityImports from './views/FacilityImports.vue'
-import FaultCategories from './views/FaultCategories.vue'
-import FaultReports from './views/FaultReports.vue'
-import WorkOrders from './views/WorkOrders.vue'
-import TechnicianAssignments from './views/TechnicianAssignments.vue'
-import TechnicianRepairs from './views/TechnicianRepairs.vue'
-import TechnicianQualifications from './views/TechnicianQualifications.vue'
-import Notifications from './views/Notifications.vue'
-import AcceptanceDesk from './views/AcceptanceDesk.vue'
-import AdminAcceptance from './views/AdminAcceptance.vue'
-import GisDashboard from './views/GisDashboard.vue'
-import Alerts from './views/Alerts.vue'
-import Predictions from './views/Predictions.vue'
 import type { Role } from './api'
+
+// Keep route views out of the initial bundle. GIS, charts and the D7 workbenches
+// are downloaded only when an authorized user navigates to those pages.
+const Login = () => import('./views/Login.vue')
+const Home = () => import('./views/Home.vue')
+const Users = () => import('./views/Users.vue')
+const Grants = () => import('./views/Grants.vue')
+const Directory = () => import('./views/Directory.vue')
+const Facilities = () => import('./views/Facilities.vue')
+const FacilityImports = () => import('./views/FacilityImports.vue')
+const FaultCategories = () => import('./views/FaultCategories.vue')
+const FaultReports = () => import('./views/FaultReports.vue')
+const WorkOrders = () => import('./views/WorkOrders.vue')
+const TechnicianAssignments = () => import('./views/TechnicianAssignments.vue')
+const TechnicianRepairs = () => import('./views/TechnicianRepairs.vue')
+const TechnicianQualifications = () => import('./views/TechnicianQualifications.vue')
+const Notifications = () => import('./views/Notifications.vue')
+const AcceptanceDesk = () => import('./views/AcceptanceDesk.vue')
+const AdminAcceptance = () => import('./views/AdminAcceptance.vue')
+const GisDashboard = () => import('./views/GisDashboard.vue')
+const Alerts = () => import('./views/Alerts.vue')
+const Predictions = () => import('./views/Predictions.vue')
+
 export const homes: Record<Role, string> = {
-  CAMPUS_USER: '/campus', BUSINESS_ADMIN: '/admin', TECHNICIAN: '/technician', ACCEPTOR: '/acceptor',
+  CAMPUS_USER: '/campus',
+  BUSINESS_ADMIN: '/admin',
+  TECHNICIAN: '/technician',
+  ACCEPTOR: '/acceptor',
 }
+
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', redirect: '/login' },
     { path: '/login', component: Login, meta: { public: true } },
-    ...Object.entries(homes).map(([role, path]) => ({ path, component: Home, meta: { role } })),
+    ...Object.entries(homes).map(([role, path]) => ({
+      path,
+      component: Home,
+      meta: { role },
+    })),
     { path: '/admin/users', component: Users, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/admin/grants', component: Grants, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/admin/regions', component: Directory, meta: { role: 'BUSINESS_ADMIN' } },
@@ -56,10 +68,15 @@ export const router = createRouter({
     { path: '/acceptor/notifications', component: Notifications, meta: { role: 'ACCEPTOR' } },
     { path: '/admin/notifications', component: Notifications, meta: { role: 'BUSINESS_ADMIN' } },
     { path: '/user/reports', component: FaultReports, meta: { role: 'CAMPUS_USER' } },
-    ...Object.entries(homes).map(([role,path])=>({path: role==='CAMPUS_USER'?'/user/facilities':path+'/public-facilities',component:Facilities,meta:{role}})),
+    ...Object.entries(homes).map(([role, path]) => ({
+      path: role === 'CAMPUS_USER' ? '/user/facilities' : path + '/public-facilities',
+      component: Facilities,
+      meta: { role },
+    })),
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })
+
 router.beforeEach(async to => {
   const auth = useAuth()
   if (!auth.ready) await auth.restore()
