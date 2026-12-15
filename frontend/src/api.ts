@@ -550,6 +550,9 @@ export interface GisHeatmapRegion {
   coordinateVerifiedCount?: number | null
   coordinateFacilityCount?: number | null
   suppressed: boolean
+  eventCountSuppressed: boolean
+  affectedFacilityCountSuppressed: boolean
+  openWorkOrderCountSuppressed: boolean
   suppressionLabel: string | null
   value: number | null
   heatLevel: string
