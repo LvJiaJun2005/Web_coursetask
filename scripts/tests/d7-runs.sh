@@ -106,6 +106,7 @@ request root GET "/api/fault-predictions/runs/$run_id/snapshots?limit=200" 200
 check --argjson new "$new_rule_id" 'all(.data[];.ruleVersionId==$new)'
 request root GET "/api/fault-predictions/runs/$baseline_run_id/snapshots?limit=200" 200
 check --argjson old "$active_rule_id" 'all(.data[];.ruleVersionId==$old)'
+request root GET "/api/fault-predictions/runs/$run_id" 200
 check '.data.totalSampleCount==(.data.processedCount+.data.excludedCount)'
 check --argjson id "$run_id" '.data.id==$id and .data.status=="SUCCEEDED"'
 request root GET "/api/fault-predictions/runs/$run_id/snapshots?limit=10" 200

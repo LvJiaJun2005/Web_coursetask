@@ -100,6 +100,25 @@ class FacilityRiskScorerTest {
     }
 
     @Test
+    void countsIndependentSameFacilitySameFaultCategoryWorkOrdersInRepeatWindow() throws Exception {
+        // Each event represents one distinct work order; multiple reports on one order are not extra events.
+        List<FacilityRiskScorer.WorkOrderEvent> events = List.of(
+            event("2026-11-20T00:00:00Z", 1),
+            event("2026-11-25T00:00:00Z", 1),
+            event("2026-11-26T00:00:00Z", 2)
+        );
+        var result = scorer.score(matureFacility(), events,
+            new FacilityRiskScorer.RepairMetrics(0, 0, 0), rule(), cutoff);
+
+        Map<?,?> repeat = (Map<?,?>)result.features().get("R");
+        Map<?,?> counts = (Map<?,?>)repeat.get("faultCategoryEventCounts");
+        assertEquals(2L, counts.get(1L));
+        assertEquals(1L, counts.get(2L));
+        assertEquals(2L, repeat.get("sameFacilitySameFaultCategoryNewWorkOrderCount"));
+        assertEquals(100d, result.featureScores().get("R"));
+    }
+
+    @Test
     void renormalizesFourAvailableFeaturesInsteadOfTreatingMissingCategoryProfileAsZero() throws Exception {
         JsonNode config = rule();
         ((com.fasterxml.jackson.databind.node.ObjectNode)config.path("featureSettings").path("A"))

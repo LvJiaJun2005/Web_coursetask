@@ -145,14 +145,44 @@ V22 在 V21 基础上增量新增调度与恢复元数据，不修改 V1–V21 �
 - Run #595（提交 `1ca6b065161e`）已通过真实调度集成：两条计划均创建成功的 SCHEDULED 批次，验证系统触发身份、独立心跳；应用重启后 QUEUED 批次恢复，过期 RUNNING 批次失败并通过第二次尝试成功，第一次失败批次和追加式尝试历史保留。CI 为缩短耗时临时使用每分钟 UTC Cron 与 2 分钟心跳超时，测试退出后恢复正式每日计划；生产默认仍为 02:00/02:15 Asia/Shanghai、15 分钟心跳超时。
 - Run #604（提交 `2c1b1182`）在最新累计分支上再次通过同一真实调度集成，确认每日设施/区域计划、SCHEDULED 批次、独立心跳、QUEUED 重启恢复、过期 RUNNING 失败判定、第二次尝试成功及追加式尝试历史均未回归；V21→V22 存量升级和最小权限检查同步通过。
 
-## 验收编号说明
+## 逐项验收矩阵（P01–P25）
 
-工程设计矩阵 V2.1 将 D7 阶段验收写为 P01–P25 通过，但该文件没有列出 25 个案例的具体定义、步骤或预期结果。当前自动化测试按文件明确列出的 D7 功能范围和 API 接口目录执行；在取得详细 P01–P25 案例前，不把现有测试擅自编号或宣称 25 项全部通过。
+本矩阵依据《智慧校园公共设施报修与工单协同平台项目开发计划书 V1.5》第 15.4 节整理。状态只表示当前自动化证据覆盖程度，不代表已经完成业务管理员人工验收。
+
+| 编号 | 场景与通过标准 | 自动化证据 | 当前状态 |
+|---|---|---|---|
+| P01 | 低频故障设施保持相对低风险，并展示分项 | `FacilityRiskScorerTest.lowFrequencyHistoryRemainsLowRiskWhenObservationIsMature` | 自动化覆盖 |
+| P02 | 短期同设施同分类重复故障提高重复故障分项 | `FacilityRiskScorerTest.countsIndependentSameFacilitySameFaultCategoryWorkOrdersInRepeatWindow` | 自动化覆盖 |
+| P03 | 多次维修仍验收失败时，提高维修质量风险并说明原因 | `FacilityRiskScorerTest.repeatedRepairRejectionsRaiseRepairQualityRiskWithoutInflatingFaultFrequency` | 自动化覆盖 |
+| P04 | 区域故障持续增长时识别趋势并生成区域预警 | `RegionForecastCalculatorTest.calculatesMa3BacktestRatesAndTrendSignalsFromCompletePeriods` 验证趋势信号；尚缺区域预警落库的专项集成断言 | 部分覆盖 |
+| P05 | 同一设施同类型预警未关闭时不重复创建 | `scripts/tests/d7-alerts.sh`：重复批次刷新同一开放预警 | 自动化覆盖 |
+| P06 | 管理员确认并处理预警，状态和动作历史正确 | `scripts/tests/d7-alerts.sh`：CONFIRM → START_PROCESSING → RESOLVE | 自动化覆盖 |
+| P07 | 模拟数据按时间顺序回测，不使用未来特征 | `RegionForecastCalculatorTest.rollingBacktestUsesOnlyEarlierCompletePeriodsAndExcludesTheTargetPeriod`；模拟预览隔离由 D7 预警测试验证 | 自动化覆盖 |
+| P08 | 历史样本不足时显示数据不足/观察中，不误判低风险 | `FacilityRiskScorerTest.insufficientValidFeaturesProduceObservingNotZeroRisk`；区域无有效历史测试 | 自动化覆盖 |
+| P09 | 使用移动平均预测下一周期，展示周期、样本量和误差 | `RegionForecastCalculatorTest.calculatesMa3BacktestRatesAndTrendSignalsFromCompletePeriods`；D7 区域批次 API 集成 | 自动化覆盖 |
+| P10 | 当前周期超过趋势异常阈值时生成候选区域预警并展示依据 | 区域计算阈值由 `RegionForecastCalculatorTest` 验证；尚缺区域预警落库的专项集成断言 | 部分覆盖 |
+| P11 | 五项风险特征齐全时按固定权重计算并保存解释信息 | `FacilityRiskScorerTest.createsExplainableRiskFromAllFiveValidFeatures` | 自动化覆盖 |
+| P12 | 仅四项特征有效时按有效项重新归一化权重 | `FacilityRiskScorerTest.renormalizesFourAvailableFeaturesInsteadOfTreatingMissingCategoryProfileAsZero` | 自动化覆盖 |
+| P13 | 无历史工单或观察期不足时显示数据不足/观察中 | `FacilityRiskScorerTest.noHistoricalWorkOrdersAndShortObservationPeriodRemainObserving`；`observationPeriodBelowNinetyDaysAlwaysRemainsObserving` | 自动化覆盖 |
+| P14 | 同一工单多份报告、多轮返修只计一次故障；维修质量仍可使用返修记录 | 风险评分测试覆盖单工单多轮维修；尚缺同一工单多报告的数据库级专项夹具 | 部分覆盖 |
+| P15 | 同设施同分类在观察窗口内出现两张独立工单，按两起事件计算 | `FacilityRiskScorerTest.countsIndependentSameFacilitySameFaultCategoryWorkOrdersInRepeatWindow`；`scripts/tests/d7-alerts.sh` 创建独立工单并触发重复故障预警 | 自动化覆盖 |
+| P16 | 区域具备三个完整统计周期时输出 MA(3) 预测 | `RegionForecastCalculatorTest` MA(3) 计算及 D7 区域批次 API 集成 | 自动化覆盖 |
+| P17 | 缺少完整周期或历史区域归属不可还原时不输出正式预测 | `RegionForecastCalculatorTest.doesNotForecastWhenAnEarlierPeriodHasNoReconstructableRegionHistory` | 自动化覆盖 |
+| P18 | 历史回测拒绝使用预测时点之后的数据 | `FacilityRiskScorerTest.eventsAtOrAfterHistoricalCutoffNeverEnterPredictionFeatures`；`RegionForecastCalculatorTest.rejectsHistoricalPeriodsThatReachIntoTheForecastTarget` | 自动化覆盖 |
+| P19 | 连续预测批次满足同一预警条件时只保留一条开放预警并追加变化记录 | `scripts/tests/d7-alerts.sh`：SYSTEM_REFRESH、occurrenceCount 和快照历史 | 自动化覆盖 |
+| P20 | 重复提交或任务重试不产生重复批次、快照或开放预警 | `scripts/tests/d7-runs.sh` 幂等重放/冲突；`scripts/tests/d7-scheduling.sh` 追加式重试历史 | 自动化覆盖 |
+| P21 | 忽略或解除预警必须填写原因，保存操作者、时间和不可覆盖的终态历史 | `scripts/tests/d7-alerts.sh`：解除、空原因拒绝、终态重放拒绝及动作历史核对 | 自动化覆盖 |
+| P22 | 风险分值下降不自动关闭已确认预警；达到连续解除条件时仅提示复核 | `scripts/tests/d7-alerts.sh`：两次低于阈值后保持 CONFIRMED 并追加复核动作 | 自动化覆盖 |
+| P23 | 新规则版本只影响新批次，历史快照保留原规则版本 | `scripts/tests/d7-runs.sh`：激活新版本前后批次及快照版本核对 | 自动化覆盖 |
+| P24 | MAE 与简单历史基线误差同时输出，模型不优于基线时如实记录 | `RegionForecastCalculatorTest.rollingBacktestUsesOnlyEarlierCompletePeriodsAndExcludesTheTargetPeriod` | 自动化覆盖 |
+| P25 | 模拟数据触发风险/趋势预警候选，但不创建正式预警或通知 | `scripts/tests/d7-alerts.sh` 模拟风险预览；`frontend/tests/ui.spec.ts` 模拟区域趋势预览及无正式预警请求 | 自动化覆盖 |
+
+仍需补齐 P04/P10 的区域预警持久化集成断言、P14 的多报告数据库级夹具；完成后再执行完整 P01–P25 回归。自动化覆盖不替代脱敏真实数据抽样和业务管理员浏览器人工验收。
 
 ## 9. 尚待实现
 
 1. D7 OpenAPI 3.1 契约已建立并按原始 API 目录对齐：规则版本列表采用分页，预警动作返回 AlertAction（新动作 201、幂等重放 200）；仍需在验收中逐接口核对契约与实际响应。
-2. 完成 P01–P25 全量端到端验收，补齐并发、权限边界、重复触发、失败重试、恢复和异常数据场景。
+2. 补齐 P04/P10 区域预警落库集成断言、P14 同工单多报告数据库级夹具；随后执行完整 P01–P25 回归，并单独完成并发、权限边界、失败重试和异常数据验收。
 3. 使用经脱敏的真实校园业务数据抽样，检查预测输入、风险解释、MA(3) 预测和预警阈值是否符合业务预期。
 4. 由业务管理员进行浏览器人工验收，重点检查规则激活、预警工作台、处置时间轴、消息跳转及调度运行历史。
 5. 完成 D7 最终代码审查，并在 D4 → D5 → D6 → D7 依赖顺序集成前重新核对 PR 基线。

@@ -53,6 +53,25 @@ class RegionForecastCalculatorTest {
     }
 
     @Test
+    void doesNotForecastWhenAnEarlierPeriodHasNoReconstructableRegionHistory() throws Exception {
+        var history = List.of(
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-01-01"),LocalDate.parse("2026-02-01"),10,100,90),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-02-01"),LocalDate.parse("2026-03-01"),12,100,92),
+            // A zero-facility period represents missing historical region attribution, not zero risk.
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-03-01"),LocalDate.parse("2026-04-01"),0,0,0),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-04-01"),LocalDate.parse("2026-05-01"),20,100,95)
+        );
+        var result = calculator.calculate(history, "MONTH", LocalDate.parse("2026-05-01"),
+            LocalDate.parse("2026-06-01"), json.readTree("{\"historyPeriods\":3}"));
+
+        assertNull(result.forecastValue());
+        assertEquals("INSUFFICIENT", result.dataQualityStatus());
+        assertTrue(result.missingFeatures().contains("THREE_COMPLETE_PERIODS_REQUIRED"));
+        assertEquals(1, result.actualPeriods().size());
+        assertEquals("2026-04-01", result.actualPeriods().getFirst().get("periodStart"));
+    }
+
+    @Test
     void rejectsNonContiguousOrMisalignedPeriods() throws Exception {
         var history = List.of(
             new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-01-01"),LocalDate.parse("2026-02-01"),1,10,9),
