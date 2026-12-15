@@ -438,7 +438,7 @@ export const faultAlerts={
   actions:(id:number)=>request<DataEnvelope<FaultAlertAction[]>>('/fault-alerts/'+id+'/actions'),
   snapshots:(id:number)=>request<DataEnvelope<FaultAlertSnapshot[]>>('/fault-alerts/'+id+'/snapshots'),
   act:(id:number,body:FaultAlertActionRequest,key:string)=>
-    request<DataEnvelope<FaultAlert>>('/fault-alerts/'+id+'/actions','POST',body,undefined,false,key),
+    request<DataEnvelope<FaultAlertAction>>('/fault-alerts/'+id+'/actions','POST',body,undefined,false,key),
 }
 
 export const technicianQualifications={

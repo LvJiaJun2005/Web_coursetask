@@ -20,8 +20,10 @@ public class PredictionRuleController {
 
     @GetMapping
     @PreAuthorize("hasRole('BUSINESS_ADMIN')")
-    public Object list(@AuthenticationPrincipal AppUserPrincipal actor) {
-        return Map.of("data", rules.list(actor));
+    public Object list(@AuthenticationPrincipal AppUserPrincipal actor,
+        @RequestParam(defaultValue = "1") int page,
+        @RequestParam(defaultValue = "20") int size) {
+        return Map.of("data", rules.list(actor, page, size));
     }
 
     @GetMapping("/active")

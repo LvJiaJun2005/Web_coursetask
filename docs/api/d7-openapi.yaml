@@ -32,14 +32,31 @@ paths:
       tags: [Prediction Rules]
       operationId: listPredictionRuleVersions
       summary: List immutable prediction rule versions
-      description: Requires BUSINESS_ADMIN and PREDICTION_READ.
+      description: Requires BUSINESS_ADMIN and PREDICTION_READ. Results use Page<RuleVersion> pagination.
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000000
+            default: 1
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
       responses:
         '200':
           description: Rule versions ordered by descending version number.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RuleVersionListEnvelope'
+                $ref: '#/components/schemas/RuleVersionPageEnvelope'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -465,12 +482,18 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateFaultAlertActionRequest'
       responses:
-        '200':
-          description: Updated alert after the action has been appended.
+        '201':
+          description: New action appended; returns the created AlertAction.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FaultAlertEnvelope'
+                $ref: '#/components/schemas/FaultAlertActionEnvelope'
+        '200':
+          description: Existing AlertAction returned for an identical idempotent replay.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FaultAlertActionEnvelope'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -593,14 +616,23 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/RuleVersion'
-    RuleVersionListEnvelope:
+    RuleVersionPage:
+      type: object
+      required: [items, total, page, size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RuleVersion'
+        total: { type: integer, format: int64, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        size: { type: integer, minimum: 1, maximum: 100 }
+    RuleVersionPageEnvelope:
       type: object
       required: [data]
       properties:
         data:
-          type: array
-          items:
-            $ref: '#/components/schemas/RuleVersion'
+          $ref: '#/components/schemas/RuleVersionPage'
     RuleVersion:
       type: object
       required: [id, versionNo, name, ruleConfig, reason, createdAt, active]
@@ -1089,6 +1121,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FaultAlertAction'
+    FaultAlertActionEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/FaultAlertAction'
     FaultAlertSnapshot:
       type: object
       required: [id, runId, riskLevel, triggerDetails, snapshotAt]

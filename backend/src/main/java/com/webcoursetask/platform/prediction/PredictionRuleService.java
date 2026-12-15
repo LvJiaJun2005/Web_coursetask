@@ -29,9 +29,13 @@ public class PredictionRuleService {
     }
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> list(AppUserPrincipal actor) {
+    public Map<String,Object> list(AppUserPrincipal actor, int page, int size) {
         requireReader(actor);
-        return jdbc.query("""
+        if (page < 1 || page > 1_000_000 || size < 1 || size > 100)
+            throw new IllegalArgumentException("Prediction rule page and size are invalid.");
+        long offset = ((long) page - 1L) * size;
+        Long total = jdbc.queryForObject("SELECT count(*) FROM app.prediction_rule_versions", Long.class);
+        List<Map<String,Object>> items = jdbc.query("""
             SELECT v.id,v.version_no AS "versionNo",v.name,v.description,v.rule_config::text AS "ruleConfig",
               v.created_by AS "createdBy",creator.display_name AS "createdByName",v.reason,
               v.created_at AS "createdAt",
@@ -42,7 +46,10 @@ public class PredictionRuleService {
             FROM app.prediction_rule_versions v
             LEFT JOIN app.users creator ON creator.id=v.created_by
             ORDER BY v.version_no DESC
-            """, this::mapRule);
+            LIMIT ? OFFSET ?
+            """, this::mapRule, size, offset);
+        return Map.of("items", items, "total", total == null ? 0L : total,
+            "page", page, "size", size);
     }
 
     @Transactional

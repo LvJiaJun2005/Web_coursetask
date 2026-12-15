@@ -144,18 +144,19 @@ check --argjson id "$alert_id" 'any(.data.items[];.categoryCode=="SYSTEM" and .n
 
 # Confirm -> processing -> resolve. Replays are idempotent; a reused key with a changed body conflicts.
 confirm_body='{"actionType":"CONFIRM","reason":"CI reviewed the prediction evidence and confirmed the repeat-fault alert.","note":"First human confirmation."}'
+request root POST "/api/fault-alerts/$alert_id/actions" 201 "$confirm_body" "" d7-alert-confirm-0001
+check '.data.actionType=="CONFIRM" and .data.fromStatus=="PENDING_CONFIRMATION" and .data.toStatus=="CONFIRMED"'
+confirm_action_id=$(jq -er '.data.id' "$work/response.json")
 request root POST "/api/fault-alerts/$alert_id/actions" 200 "$confirm_body" "" d7-alert-confirm-0001
-check '.data.status=="CONFIRMED"'
-request root POST "/api/fault-alerts/$alert_id/actions" 200 "$confirm_body" "" d7-alert-confirm-0001
-check '.data.status=="CONFIRMED"'
+check --argjson id "$confirm_action_id" '.data.id==$id and .data.actionType=="CONFIRM" and .data.toStatus=="CONFIRMED"'
 request root POST "/api/fault-alerts/$alert_id/actions" 409 \
   '{"actionType":"CONFIRM","reason":"A different body must not reuse the original idempotency key."}' "" d7-alert-confirm-0001
-request root POST "/api/fault-alerts/$alert_id/actions" 200 \
+request root POST "/api/fault-alerts/$alert_id/actions" 201 \
   '{"actionType":"START_PROCESSING","reason":"The confirmed alert is assigned for investigation."}' "" d7-alert-process-0001
-check '.data.status=="PROCESSING"'
-request root POST "/api/fault-alerts/$alert_id/actions" 200 \
+check '.data.actionType=="START_PROCESSING" and .data.fromStatus=="CONFIRMED" and .data.toStatus=="PROCESSING"'
+request root POST "/api/fault-alerts/$alert_id/actions" 201 \
   '{"actionType":"RESOLVE","reason":"The underlying repeat-fault condition was inspected and addressed."}' "" d7-alert-resolve-0001
-check '.data.status=="RESOLVED"'
+check '.data.actionType=="RESOLVE" and .data.fromStatus=="PROCESSING" and .data.toStatus=="RESOLVED"'
 request root GET "/api/fault-alerts/$alert_id/actions" 200
 check 'any(.data[];.actionType=="CONFIRM") and any(.data[];.actionType=="START_PROCESSING") and any(.data[];.actionType=="RESOLVE")'
 [[ "$(sql "SELECT count(*) FROM app.fault_alert_actions WHERE alert_id=$alert_id AND actor_id=(SELECT id FROM app.users WHERE username='$BOOTSTRAP_ADMIN_USERNAME') AND idempotency_key='d7-alert-confirm-0001'")" == "1" ]]
@@ -194,9 +195,9 @@ request root GET "/api/fault-alerts/$second_alert_id/actions" 200
 check 'any(.data[];.actionType=="RESOLUTION_REVIEW_REQUIRED" and .toStatus=="PENDING_CONFIRMATION")'
 request root GET /api/notifications?unreadOnly=false\&page=1\&size=100 200
 check --argjson id "$second_alert_id" 'any(.data.items[];.notificationCode=="FAULT_ALERT_REVIEW_REQUIRED" and .resourceType=="FAULT_ALERT" and .resourceId==$id)'
-request root POST "/api/fault-alerts/$second_alert_id/actions" 200 \
+request root POST "/api/fault-alerts/$second_alert_id/actions" 201 \
   '{"actionType":"IGNORE","reason":"CI confirms the repeated event is no longer present; retain the alert as ignored history."}' "" d7-alert-ignore-0001
-check '.data.status=="IGNORED"'
+check '.data.actionType=="IGNORE" and .data.fromStatus=="PENDING_CONFIRMATION" and .data.toStatus=="IGNORED"'
 request root GET "/api/fault-alerts/$second_alert_id" 200
 check '.data.status=="IGNORED" and .data.ignoredAt!=null'
 

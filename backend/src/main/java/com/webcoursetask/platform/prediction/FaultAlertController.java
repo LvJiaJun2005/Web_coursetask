@@ -1,6 +1,7 @@
 package com.webcoursetask.platform.prediction;
 
 import com.webcoursetask.platform.auth.AppUserPrincipal;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -53,6 +54,8 @@ public class FaultAlertController {
         @PathVariable long alertId,
         @RequestHeader("Idempotency-Key") String idempotencyKey,
         @RequestBody FaultAlertService.ActionRequest body) {
-        return ResponseEntity.ok(Map.of("data", alerts.act(actor, alertId, idempotencyKey, body)));
+        FaultAlertService.ActionResult result = alerts.act(actor, alertId, idempotencyKey, body);
+        return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
+            .body(Map.of("data", result.action()));
     }
 }

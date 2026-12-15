@@ -37,8 +37,10 @@ login() {
 uid() { jq -er '.data.id' "$work/response.json"; }
 
 login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
-request root GET /api/prediction-rule-versions 200
-check '.data|length>=1'
+request root GET "/api/prediction-rule-versions?page=1&size=20" 200
+check '.data.items|length>=1'
+check '.data.total>=1 and .data.page==1 and .data.size==20'
+request root GET "/api/prediction-rule-versions?page=1&size=101" 400
 request root GET /api/prediction-rule-versions/active 200
 active_id=$(uid)
 config=$(jq -c '.data.ruleConfig' "$work/response.json")
@@ -65,5 +67,5 @@ request root POST "/api/prediction-rule-versions/$second_draft_id/activations" 4
 request root GET /api/prediction-rule-versions/active 200
 check --argjson id "$draft_id" '.data.id==$id'
 login technician ci-technician 'BootstrapAdmin-2026-Strong!'
-request technician GET /api/prediction-rule-versions 403
+request technician GET "/api/prediction-rule-versions?page=1&size=20" 403
 echo "D7 rule-version API integration passed: $count HTTP checks; campus activation, second confirmation, stale-version conflict and technician denial verified."

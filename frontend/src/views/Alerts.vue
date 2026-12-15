@@ -110,15 +110,15 @@ async function submitAction() {
   error.value = ''
   notice.value = ''
   try {
-    const result = await faultAlerts.act(selected.value.id,{
+    const alertId = selected.value.id
+    await faultAlerts.act(alertId,{
       actionType:actionType.value as 'CONFIRM'|'START_PROCESSING'|'RESOLVE'|'IGNORE'|'ESCALATE'|'COMMENT',
       reason:reason.value.trim(),note:note.value.trim()||null,
     },crypto.randomUUID())
-    selected.value = result.data
     reason.value = ''
     note.value = ''
     notice.value = '处置动作已记录，历史记录不会被覆盖。'
-    await loadDetail(result.data.id)
+    await loadDetail(alertId)
     await loadList()
   } catch (e) { error.value = errorMessage(e) }
   finally { actionBusy.value = false }

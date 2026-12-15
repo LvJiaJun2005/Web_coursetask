@@ -451,7 +451,7 @@ public class FaultAlertService {
     }
 
     @Transactional
-    public Map<String,Object> act(AppUserPrincipal actor, long alertId, String rawKey, ActionRequest body) {
+    public ActionResult act(AppUserPrincipal actor, long alertId, String rawKey, ActionRequest body) {
         requireManager(actor);
         String key = clientKey(rawKey);
         if (body == null) throw new IllegalArgumentException("A fault-alert action body is required.");
@@ -469,16 +469,14 @@ public class FaultAlertService {
         authorization.assertCurrentActor(actor);
         lock("FAULT_ALERT_ACTION:" + actor.id() + ":" + key);
         ExistingAction previous = jdbc.query("""
-            SELECT alert_id,request_digest FROM app.fault_alert_actions
+            SELECT id,alert_id,request_digest FROM app.fault_alert_actions
             WHERE actor_id=? AND idempotency_key=?
             """, rs -> rs.next()
-                ? new ExistingAction(rs.getLong("alert_id"), rs.getString("request_digest").trim())
+                ? new ExistingAction(rs.getLong("id"), rs.getLong("alert_id"),
+                    rs.getString("request_digest").trim())
                 : null, actor.id(), key);
-        if (previous != null) {
-            if (previous.alertId() != alertId || !digest.equals(previous.digest()))
-                throw new AlertConflictException();
-            return findVisibleAlert(actor, alertId, "ALERT_READ");
-        }
+        if (previous != null && (previous.alertId() != alertId || !digest.equals(previous.digest())))
+            throw new AlertConflictException();
 
         AlertState current = jdbc.query("""
             SELECT id,target_region_id,status,risk_level
@@ -488,6 +486,7 @@ public class FaultAlertService {
         if (current == null) throw new AlertNotFoundException();
         if (!authorization.canAccessRegion(actor.id(), current.regionId(), "ALERT_MANAGE"))
             throw new RegionAuthorizationService.RegionScopeDeniedException();
+        if (previous != null) return new ActionResult(findAction(alertId, previous.id()), false);
 
         String nextStatus = switch (actionType) {
             case "CONFIRM" -> requireState(current.status(), "PENDING_CONFIRMATION", "CONFIRMED");
@@ -536,7 +535,31 @@ public class FaultAlertService {
                 "管理员已升级预警 #" + alertId + "。处置原因：" + reason,
                 alertId, "fault-alert:" + alertId + ":manual-escalation:" + actionId);
         }
-        return findVisibleAlert(actor, alertId, "ALERT_READ");
+        return new ActionResult(findAction(alertId, actionId), true);
+    }
+
+    private Map<String,Object> findAction(long alertId, long actionId) {
+        return jdbc.query("""
+            SELECT a.id,a.action_type AS "actionType",a.from_status AS "fromStatus",
+              a.to_status AS "toStatus",a.reason,a.action_note AS "actionNote",
+              a.actor_id AS "actorId",u.display_name AS "actorName",a.created_at AS "createdAt"
+            FROM app.fault_alert_actions a
+            LEFT JOIN app.users u ON u.id=a.actor_id
+            WHERE a.alert_id=? AND a.id=?
+            """, rs -> {
+                if (!rs.next()) throw new IllegalStateException("Created fault-alert action could not be reloaded.");
+                Map<String,Object> item = new LinkedHashMap<>();
+                item.put("id", rs.getLong("id"));
+                item.put("actionType", rs.getString("actionType"));
+                item.put("fromStatus", rs.getString("fromStatus"));
+                item.put("toStatus", rs.getString("toStatus"));
+                item.put("reason", rs.getString("reason"));
+                item.put("actionNote", rs.getString("actionNote"));
+                item.put("actorId", rs.getObject("actorId"));
+                item.put("actorName", rs.getString("actorName"));
+                item.put("createdAt", instant(rs.getTimestamp("createdAt")));
+                return item;
+            }, alertId, actionId);
     }
 
     private Map<String,Object> findVisibleAlert(AppUserPrincipal actor, long alertId, String permission) {
@@ -730,7 +753,8 @@ public class FaultAlertService {
     private record ExistingAlert(long id, String status, String riskLevel) {}
     private record OpenAlert(long id, String deduplicationKey, String status, int belowThresholdRuns,
         long regionId, long targetId, String alertType) {}
-    private record ExistingAction(long alertId, String digest) {}
+    public record ActionResult(Map<String,Object> action, boolean created) {}
+    private record ExistingAction(long id, long alertId, String digest) {}
     private record AlertState(long id, long regionId, String status, String riskLevel) {}
 
     public static class AlertNotFoundException extends RuntimeException {}
