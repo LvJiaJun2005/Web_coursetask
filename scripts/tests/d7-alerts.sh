@@ -80,6 +80,27 @@ run_prediction() {
   printf '%s\n' "$run_id"
 }
 
+
+run_simulation_prediction() {
+  local key="$1" run_id run_status body
+  body=$(jq -nc --argjson region "$region_id" \
+    '{runType:"FACILITY_RISK",scopeType:"REGION",regionId:$region,simulation:true}')
+  request root POST /api/fault-predictions/runs 202 "$body" "" "$key"
+  run_id=$(jq -er '.data.id' "$work/response.json")
+  for attempt in $(seq 1 90); do
+    request root GET "/api/fault-predictions/runs/$run_id" 200
+    run_status=$(jq -r '.data.status' "$work/response.json")
+    [[ "$run_status" == "SUCCEEDED" || "$run_status" == "FAILED" ]] && break
+    sleep 1
+  done
+  [[ "$run_status" == "SUCCEEDED" ]] || {
+    echo "D7 simulation prediction run failed or timed out: $run_status" >&2
+    cat "$work/response.json" >&2
+    exit 1
+  }
+  printf '%s\\n' "$run_id"
+}
+
 login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
 facility_id=$(sql "SELECT id FROM app.facilities WHERE name='D6 GIS snapshot facility' AND status='ACTIVE' ORDER BY id DESC LIMIT 1")
 acceptor_id=$(sql "SELECT id FROM app.users WHERE username='d6-gis-acceptor' AND role_code='ACCEPTOR' AND status='ACTIVE'")
@@ -138,9 +159,28 @@ check 'any(.data[];.actionType=="SYSTEM_TRIGGERED" and .fromStatus==null and .to
 request root GET "/api/fault-alerts/$alert_id/snapshots" 200
 check '.data|length>=1'
 check --argjson id "$first_run_id" '.data[-1].runId==$id'
+
+# P25: simulation evaluates the same repeated-fault feature but produces only preview candidates.
+# It must not persist a live alert or send a real notification.
+simulation_run_id=$(run_simulation_prediction d7-alert-facility-risk-simulation-0001)
+request root GET "/api/fault-predictions/runs/$simulation_run_id/alert-previews" 200
+check '.data.isSimulation==true and .data.persisted==false and .data.notificationsSent==false and .data.truncated==false'
+check --argjson f "$facility_id" --argjson c "$fault_category_id" \
+  'any(.data.items[];.alertType=="FACILITY_REPEAT_FAULT" and .targetId==$f and .faultCategoryId==$c and .riskLevel=="CRITICAL" and .isSimulation==true and .persisted==false and .notificationsSent==false)'
+[[ "$(sql "SELECT count(*) FROM app.fault_alerts WHERE last_prediction_run_id=$simulation_run_id")" == "0" ]]
 request root GET /api/notifications?unreadOnly=false\&page=1\&size=100 200
 check --argjson id "$alert_id" 'any(.data.items[];.categoryCode=="SYSTEM" and .notificationCode=="FAULT_ALERT_CREATED" and .resourceType=="FAULT_ALERT" and .resourceId==$id)'
 [[ "$(sql "SELECT count(*) FROM app.user_notifications WHERE recipient_user_id=(SELECT id FROM app.users WHERE username='$BOOTSTRAP_ADMIN_USERNAME') AND resource_type='FAULT_ALERT' AND resource_id=$alert_id AND notification_code='FAULT_ALERT_CREATED'")" -ge 1 ]]
+
+# P05/P19: a second qualifying batch refreshes the same open alert instead of creating a duplicate.
+dedup_run_id=$(run_prediction d7-alert-facility-risk-dedup-0001)
+request root GET "/api/fault-alerts/$alert_id" 200
+check --argjson id "$dedup_run_id" '.data.status=="PENDING_CONFIRMATION" and .data.occurrenceCount==2 and .data.lastPredictionRunId==$id'
+request root GET "/api/fault-alerts/$alert_id/actions" 200
+check 'any(.data[];.actionType=="SYSTEM_REFRESH" and .toStatus=="PENDING_CONFIRMATION")'
+request root GET "/api/fault-alerts/$alert_id/snapshots" 200
+check '.data|length>=2'
+check --argjson id "$dedup_run_id" '.data[-1].runId==$id'
 
 # Confirm -> processing -> resolve. Replays are idempotent; a reused key with a changed body conflicts.
 confirm_body='{"actionType":"CONFIRM","reason":"CI reviewed the prediction evidence and confirmed the repeat-fault alert.","note":"First human confirmation."}'
@@ -161,12 +201,29 @@ request root GET "/api/fault-alerts/$alert_id/actions" 200
 check 'any(.data[];.actionType=="CONFIRM") and any(.data[];.actionType=="START_PROCESSING") and any(.data[];.actionType=="RESOLVE")'
 [[ "$(sql "SELECT count(*) FROM app.fault_alert_actions WHERE alert_id=$alert_id AND actor_id=(SELECT id FROM app.users WHERE username='$BOOTSTRAP_ADMIN_USERNAME') AND idempotency_key='d7-alert-confirm-0001'")" == "1" ]]
 
+# P21: terminal history is immutable; failed actions do not append records or erase actor/time evidence.
+terminal_action_count=$(sql "SELECT count(*) FROM app.fault_alert_actions WHERE alert_id=$alert_id")
+request root POST "/api/fault-alerts/$alert_id/actions" 400 \
+  '{"actionType":"COMMENT","reason":" "}' "" d7-alert-empty-reason-0001
+request root POST "/api/fault-alerts/$alert_id/actions" 409 \
+  '{"actionType":"RESOLVE","reason":"Attempt to overwrite a resolved terminal alert."}' "" d7-alert-terminal-replay-0001
+request root GET "/api/fault-alerts/$alert_id/actions" 200
+check 'any(.data[];.actionType=="RESOLVE" and .actorId!=null and .actorName!=null and .createdAt!=null)'
+[[ "$(sql "SELECT count(*) FROM app.fault_alert_actions WHERE alert_id=$alert_id")" == "$terminal_action_count" ]]
+request root GET "/api/fault-alerts/$alert_id" 200
+check '.data.status=="RESOLVED" and .data.resolvedAt!=null'
+
 # A later qualifying run creates a new alert linked to the resolved alert; it never reopens old history.
 second_run_id=$(run_prediction d7-alert-facility-risk-0002)
 request root GET "/api/fault-alerts?status=PENDING_CONFIRMATION&targetType=FACILITY&alertType=FACILITY_REPEAT_FAULT&regionId=$region_id&page=1&size=100" 200
 second_alert_id=$(jq -er --argjson f "$facility_id" --argjson c "$fault_category_id" --argjson old "$alert_id" \
   '.data.items[] | select(.targetId==$f and .faultCategoryId==$c and .previousAlertId==$old) | .id' "$work/response.json" | head -n1)
 [[ -n "$second_alert_id" && "$second_alert_id" != "$alert_id" ]]
+
+# P22: confirm the new alert before its evidence falls below threshold.
+request root POST "/api/fault-alerts/$second_alert_id/actions" 201 \
+  '{"actionType":"CONFIRM","reason":"CI confirms the new alert and keeps it under active administrator review."}' "" d7-alert-confirm-second-0001
+check '.data.actionType=="CONFIRM" and .data.fromStatus=="PENDING_CONFIRMATION" and .data.toStatus=="CONFIRMED"'
 
 # Exclude the second synthetic event from production prediction. Two consecutive below-threshold
 # runs create a review action and notification, but must not auto-close the open alert.
@@ -187,19 +244,17 @@ sql_migrator "BEGIN;
 COMMIT;"
 third_run_id=$(run_prediction d7-alert-facility-risk-0003)
 request root GET "/api/fault-alerts/$second_alert_id" 200
-check '.data.status=="PENDING_CONFIRMATION" and .data.consecutiveBelowThresholdRuns==1'
+check '.data.status=="CONFIRMED" and .data.consecutiveBelowThresholdRuns==1'
 fourth_run_id=$(run_prediction d7-alert-facility-risk-0004)
 request root GET "/api/fault-alerts/$second_alert_id" 200
-check '.data.status=="PENDING_CONFIRMATION" and .data.consecutiveBelowThresholdRuns==2'
+check '.data.status=="CONFIRMED" and .data.consecutiveBelowThresholdRuns==2'
 request root GET "/api/fault-alerts/$second_alert_id/actions" 200
-check 'any(.data[];.actionType=="RESOLUTION_REVIEW_REQUIRED" and .toStatus=="PENDING_CONFIRMATION")'
+check 'any(.data[];.actionType=="RESOLUTION_REVIEW_REQUIRED" and .toStatus=="CONFIRMED")'
 request root GET /api/notifications?unreadOnly=false\&page=1\&size=100 200
 check --argjson id "$second_alert_id" 'any(.data.items[];.notificationCode=="FAULT_ALERT_REVIEW_REQUIRED" and .resourceType=="FAULT_ALERT" and .resourceId==$id)'
-request root POST "/api/fault-alerts/$second_alert_id/actions" 201 \
-  '{"actionType":"IGNORE","reason":"CI confirms the repeated event is no longer present; retain the alert as ignored history."}' "" d7-alert-ignore-0001
-check '.data.actionType=="IGNORE" and .data.fromStatus=="PENDING_CONFIRMATION" and .data.toStatus=="IGNORED"'
+# The confirmed alert remains open for explicit administrator review; it is not auto-closed.
 request root GET "/api/fault-alerts/$second_alert_id" 200
-check '.data.status=="IGNORED" and .data.ignoredAt!=null'
+check '.data.status=="CONFIRMED" and .data.consecutiveBelowThresholdRuns==2'
 
 # Non-administrator roles cannot read the alert workbench or mutate alert state.
 login technician ci-technician "$BOOTSTRAP_ADMIN_PASSWORD"
@@ -207,4 +262,4 @@ request technician GET /api/fault-alerts 403
 request technician POST "/api/fault-alerts/$second_alert_id/actions" 403 \
   '{"actionType":"COMMENT","reason":"A technician must not manage alerts."}' "" d7-alert-technician-0001
 
-echo "D7 fault-alert integration passed: $count HTTP checks; repeat-fault generation, deduplication, SYSTEM notifications, append-only actions, idempotency, terminal history and two-run manual review verified (runs $first_run_id, $second_run_id, $third_run_id, $fourth_run_id)."
+echo "D7 fault-alert integration passed: $count HTTP checks; simulation preview isolation, open-alert deduplication, append-only lifecycle, terminal history and confirmed-alert manual review verified (runs $first_run_id, $simulation_run_id, $dedup_run_id, $second_run_id, $third_run_id, $fourth_run_id)."

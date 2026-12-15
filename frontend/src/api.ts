@@ -396,6 +396,18 @@ export interface PredictionSnapshot {
   actualPeriods:Record<string,unknown>[];forecastDetails:Record<string,unknown>;
   ruleVersionId:number;isSimulation:boolean;createdAt:string
 }
+export interface SimulationAlertPreview {
+  previewId:string;runId:number;snapshotId:number;
+  alertType:'FACILITY_HIGH_RISK'|'FACILITY_REPEAT_FAULT'|'REGION_TREND_ANOMALY'|'REGION_HIGH_RATE';
+  targetType:'FACILITY'|'REGION';targetId:number;targetRegionId:number;
+  facilityCategoryId:number|null;faultCategoryId:number|null;
+  riskLevel:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';riskScore:number|null;ruleVersionId:number;
+  explanation:string;details:Record<string,unknown>;isSimulation:true;persisted:false;notificationsSent:false
+}
+export interface SimulationAlertPreviewResult {
+  isSimulation:true;persisted:false;notificationsSent:false;totalSnapshots:number;
+  truncated:boolean;items:SimulationAlertPreview[];message:string
+}
 export interface FacilityPrediction {
   facilityId:number;regionId:number;facilityNo:string;name:string;facilityCategoryId:number;
   status:string;riskHistory:PredictionSnapshot[];latestRisk:PredictionSnapshot|null
@@ -490,6 +502,8 @@ export const predictionRuns={
   create:(body:CreatePredictionRunRequest,key:string)=>
     request<DataEnvelope<PredictionRunDetail>>('/fault-predictions/runs','POST',body,undefined,false,key),
   detail:(id:number)=>request<DataEnvelope<PredictionRunDetail>>('/fault-predictions/runs/'+id),
+  alertPreviews:(id:number)=>request<DataEnvelope<SimulationAlertPreviewResult>>(
+    '/fault-predictions/runs/'+id+'/alert-previews'),
   snapshots:(id:number,riskLevel?:string,limit=100)=>{
     const params=new URLSearchParams({limit:String(limit)})
     if(riskLevel)params.set('riskLevel',riskLevel)

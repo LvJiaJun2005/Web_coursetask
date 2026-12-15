@@ -35,6 +35,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -231,6 +232,132 @@ public class PredictionRunService {
         if (selected != null) args.add(selected);
         args.add(limit);
         return jdbc.query(sql, (rs,rowNum) -> mapSnapshot(rs), args.toArray());
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Map<String,Object> alertPreviews(AppUserPrincipal actor, long runId) {
+        requireReader(actor);
+        Map<String,Object> run = detail(actor, runId);
+        if (!Boolean.TRUE.equals(run.get("isSimulation")))
+            throw new IllegalArgumentException("Alert previews are available only for simulation runs.");
+
+        List<Map<String,Object>> rows = snapshots(actor, runId, null, 200);
+        long totalSnapshots = ((Number)run.get("snapshotCount")).longValue();
+        long ruleVersionId = ((Number)run.get("ruleVersionId")).longValue();
+        String configJson = jdbc.queryForObject(
+            "SELECT rule_config::text FROM app.prediction_rule_versions WHERE id=?",
+            String.class, ruleVersionId);
+        JsonNode ruleConfig;
+        try {
+            ruleConfig = json.readTree(configJson);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Simulation alert preview rule configuration could not be read.", ex);
+        }
+
+        List<Map<String,Object>> items = new ArrayList<>();
+        for (Map<String,Object> snapshot : rows) {
+            if (!"SUFFICIENT".equals(snapshot.get("dataQualityStatus"))) continue;
+            String snapshotType = String.valueOf(snapshot.get("snapshotType"));
+            if ("FACILITY_RISK".equals(snapshotType)) {
+                String overallLevel = String.valueOf(snapshot.get("riskLevel"));
+                Object overallScore = snapshot.get("riskScore");
+                if (overallScore != null && ("HIGH".equals(overallLevel) || "CRITICAL".equals(overallLevel))) {
+                    Map<String,Object> details = new LinkedHashMap<>();
+                    details.put("source", "FACILITY_RISK");
+                    details.put("features", snapshot.get("features"));
+                    details.put("featureScores", snapshot.get("featureScores"));
+                    details.put("weights", snapshot.get("weights"));
+                    details.put("missingFeatures", snapshot.get("missingFeatures"));
+                    details.put("scoreIsProbability", false);
+                    addSimulationPreview(items, runId, snapshot, "FACILITY_HIGH_RISK",
+                        "FACILITY", overallLevel, overallScore,
+                        "设施综合风险评分达到高风险阈值。", details);
+                }
+
+                JsonNode features = json.valueToTree(snapshot.get("features"));
+                JsonNode featureScores = json.valueToTree(snapshot.get("featureScores"));
+                JsonNode counts = features.path("R").path("faultCategoryEventCounts");
+                JsonNode repeatScore = featureScores.path("R");
+                if (counts.isObject() && repeatScore.isNumber()) {
+                    Iterator<Map.Entry<String,JsonNode>> fields = counts.fields();
+                    while (fields.hasNext()) {
+                        Map.Entry<String,JsonNode> entry = fields.next();
+                        long eventCount = entry.getValue().asLong(0);
+                        if (eventCount < 2) continue;
+                        long faultCategoryId;
+                        try {
+                            faultCategoryId = Long.parseLong(entry.getKey());
+                        } catch (NumberFormatException ignored) {
+                            continue;
+                        }
+                        double score = repeatScore.asDouble();
+                        String level = PredictionMath.riskLevel(score, ruleConfig.path("riskThresholds"));
+                        Map<String,Object> details = new LinkedHashMap<>();
+                        details.put("faultCategoryId", faultCategoryId);
+                        details.put("sameFacilitySameFaultCategoryNewWorkOrderCount", eventCount);
+                        details.put("windowDays", features.path("R").path("windowDays").asInt());
+                        details.put("featureScore", score);
+                        details.put("feature", features.path("R"));
+                        details.put("scoreIsProbability", false);
+                        addSimulationPreview(items, runId, snapshot, "FACILITY_REPEAT_FAULT",
+                            "FACILITY", level, score,
+                            "同一设施同一故障类别在观察窗口内存在至少两起独立工单。", details);
+                    }
+                }
+            } else if ("REGION_FORECAST".equals(snapshotType)) {
+                JsonNode forecast = json.valueToTree(snapshot.get("forecastDetails"));
+                if (forecast.path("trendAnomaly").asBoolean(false)) {
+                    Map<String,Object> details = new LinkedHashMap<>();
+                    details.put("forecastDetails", snapshot.get("forecastDetails"));
+                    details.put("scoreIsProbability", false);
+                    addSimulationPreview(items, runId, snapshot, "REGION_TREND_ANOMALY",
+                        "REGION", "HIGH", null,
+                        "区域故障量超过历史趋势异常阈值。", details);
+                }
+                if (forecast.path("regionHighRate").asBoolean(false)) {
+                    Map<String,Object> details = new LinkedHashMap<>();
+                    details.put("forecastDetails", snapshot.get("forecastDetails"));
+                    details.put("scoreIsProbability", false);
+                    addSimulationPreview(items, runId, snapshot, "REGION_HIGH_RATE",
+                        "REGION", "MEDIUM", null,
+                        "区域单位设施故障率高于历史基线阈值。", details);
+                }
+            }
+        }
+
+        Map<String,Object> result = new LinkedHashMap<>();
+        result.put("isSimulation", true);
+        result.put("persisted", false);
+        result.put("notificationsSent", false);
+        result.put("totalSnapshots", totalSnapshots);
+        result.put("truncated", totalSnapshots > rows.size());
+        result.put("items", items);
+        result.put("message", "模拟预警候选仅用于验证，不会写入正式预警记录或发送通知；风险分值不代表真实故障概率。");
+        return result;
+    }
+
+    private void addSimulationPreview(List<Map<String,Object>> items, long runId,
+        Map<String,Object> snapshot, String alertType, String targetType, String riskLevel,
+        Object riskScore, String explanation, Map<String,Object> details) {
+        Map<String,Object> item = new LinkedHashMap<>();
+        item.put("previewId", "SIM-" + runId + "-" + snapshot.get("id") + "-" + alertType);
+        item.put("runId", runId);
+        item.put("snapshotId", snapshot.get("id"));
+        item.put("alertType", alertType);
+        item.put("targetType", targetType);
+        item.put("targetId", "FACILITY".equals(targetType) ? snapshot.get("facilityId") : snapshot.get("regionId"));
+        item.put("targetRegionId", snapshot.get("regionId"));
+        item.put("facilityCategoryId", snapshot.get("facilityCategoryId"));
+        item.put("faultCategoryId", details.get("faultCategoryId"));
+        item.put("riskLevel", riskLevel);
+        item.put("riskScore", riskScore);
+        item.put("ruleVersionId", snapshot.get("ruleVersionId"));
+        item.put("explanation", explanation);
+        item.put("details", details);
+        item.put("isSimulation", true);
+        item.put("persisted", false);
+        item.put("notificationsSent", false);
+        items.add(item);
     }
 
     private Reservation reserve(AppUserPrincipal actor, String rawKey, CreateRunRequest body) {
@@ -519,12 +646,20 @@ public class PredictionRunService {
 
     private void heartbeat(long runId) {
         try {
-            heartbeatTransactions.execute(status -> jdbc.update("""
-                UPDATE app.prediction_run_heartbeats h
-                SET heartbeat_at=clock_timestamp()
-                FROM app.prediction_runs r
-                WHERE h.run_id=? AND r.id=h.run_id AND r.status='RUNNING'
-                """, runId));
+            heartbeatTransactions.execute(status -> {
+                List<Long> running = jdbc.query("""
+                    SELECT id FROM app.prediction_runs
+                    WHERE id=? AND status='RUNNING'
+                    FOR UPDATE
+                    """, (rs,row) -> rs.getLong(1), runId);
+                if (running.isEmpty()) return null;
+                jdbc.update("""
+                    UPDATE app.prediction_run_heartbeats
+                    SET heartbeat_at=clock_timestamp()
+                    WHERE run_id=?
+                    """, runId);
+                return null;
+            });
         } catch (RuntimeException ex) {
             log.warn("Could not refresh prediction run heartbeat for {}", runId, ex);
         }
@@ -532,21 +667,31 @@ public class PredictionRunService {
 
     public void failStaleRunningRuns(Duration timeout) {
         if (timeout == null || timeout.isNegative() || timeout.isZero()) return;
-        List<Long> stale = jdbc.query("""
-            SELECT r.id FROM app.prediction_runs r
-            JOIN app.prediction_run_heartbeats h ON h.run_id=r.id
-            WHERE r.status='RUNNING'
-              AND h.heartbeat_at < clock_timestamp() - (? * INTERVAL '1 second')
-            ORDER BY h.heartbeat_at,r.id
-            """, (rs,row) -> rs.getLong(1), Math.max(1L,timeout.toSeconds()));
-        for (Long runId : stale) {
-            try {
-                markFailed(runId,new IllegalStateException(
-                    "Prediction worker heartbeat expired after " + timeout + "; the run was marked failed for recovery."));
-            } catch (RuntimeException ex) {
-                log.error("Could not mark stale prediction run {} as failed.",runId,ex);
+        transactions.execute(status -> {
+            // Lock the run row first, matching heartbeat() lock order. Re-read the
+            // heartbeat under lock so a concurrent fresh heartbeat is never discarded.
+            List<Long> candidates = jdbc.query("""
+                SELECT r.id FROM app.prediction_runs r
+                JOIN app.prediction_run_heartbeats h ON h.run_id=r.id
+                WHERE r.status='RUNNING'
+                  AND h.heartbeat_at < clock_timestamp() - (? * INTERVAL '1 second')
+                ORDER BY h.heartbeat_at,r.id
+                FOR UPDATE OF r SKIP LOCKED
+                """, (rs,row) -> rs.getLong(1), Math.max(1L,timeout.toSeconds()));
+            for (Long runId : candidates) {
+                Boolean stillStale = jdbc.queryForObject("""
+                    SELECT heartbeat_at < clock_timestamp() - (? * INTERVAL '1 second')
+                    FROM app.prediction_run_heartbeats
+                    WHERE run_id=?
+                    FOR UPDATE
+                    """, Boolean.class, Math.max(1L,timeout.toSeconds()), runId);
+                if (Boolean.TRUE.equals(stillStale)) {
+                    markFailed(runId,new IllegalStateException(
+                        "Prediction worker heartbeat expired after " + timeout + "; the run was marked failed for recovery."));
+                }
             }
-        }
+            return null;
+        });
     }
 
     private void executeFacilityRisk(RunContext context) {

@@ -41,6 +41,7 @@ const controllerGroups = [
       ['post', '/fault-predictions/runs', '@PostMapping("/runs")'],
       ['get', '/fault-predictions/runs', '@GetMapping("/runs")'],
       ['get', '/fault-predictions/runs/{runId}', '@GetMapping("/runs/{runId}")'],
+      ['get', '/fault-predictions/runs/{runId}/alert-previews', '@GetMapping("/runs/{runId}/alert-previews")'],
       ['get', '/fault-predictions/runs/{runId}/snapshots', '@GetMapping("/runs/{runId}/snapshots")'],
       ['get', '/fault-predictions/facilities/{facilityId}', '@GetMapping("/facilities/{facilityId}")'],
     ],

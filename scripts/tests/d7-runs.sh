@@ -58,6 +58,26 @@ login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
 request root GET /api/prediction-rule-versions/active 200
 active_rule_id=$(jq -er '.data.id' "$work/response.json")
 rule_config=$(jq -c '.data.ruleConfig' "$work/response.json")
+
+# P23: create a baseline batch before activating the new rule version.
+baseline_body='{"runType":"FACILITY_RISK","scopeType":"ALL","simulation":false}'
+request_key root /api/fault-predictions/runs 202 d7-facility-risk-old-rule-0001 "$baseline_body"
+baseline_run_id=$(jq -er '.data.id' "$work/response.json")
+baseline_status=$(jq -r '.data.status' "$work/response.json")
+for attempt in $(seq 1 90); do
+  request root GET "/api/fault-predictions/runs/$baseline_run_id" 200
+  baseline_status=$(jq -r '.data.status' "$work/response.json")
+  [[ "$baseline_status" == "SUCCEEDED" || "$baseline_status" == "FAILED" ]] && break
+  sleep 1
+done
+[[ "$baseline_status" == "SUCCEEDED" ]] || {
+  echo "Baseline prediction run failed or timed out: $baseline_status" >&2
+  cat "$work/response.json" >&2
+  exit 1
+}
+request root GET "/api/fault-predictions/runs/$baseline_run_id/snapshots?limit=200" 200
+check '.data|length>0'
+check --argjson old "$active_rule_id" 'all(.data[];.ruleVersionId==$old)'
 export PGPASSWORD="$DB_PASSWORD"
 category_profiles=$(psql -X -qAt -v ON_ERROR_STOP=1 -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" -c "SELECT COALESCE(jsonb_object_agg(code,jsonb_build_object('referenceLifeYears',20,'categoryRiskScore',40)),'{}'::jsonb)::text FROM app.facility_categories WHERE status='ACTIVE'")
 rule_config=$(jq -c --argjson p "$category_profiles" '.featureSettings.A.categoryProfiles=$p' <<<"$rule_config")
@@ -82,6 +102,10 @@ for attempt in $(seq 1 90); do
 done
 [[ "$run_status" == "SUCCEEDED" ]] || { echo "Prediction run failed or timed out: $run_status" >&2; cat "$work/response.json" >&2; exit 1; }
 check '.data.snapshotCount==.data.processedCount'
+request root GET "/api/fault-predictions/runs/$run_id/snapshots?limit=200" 200
+check --argjson new "$new_rule_id" 'all(.data[];.ruleVersionId==$new)'
+request root GET "/api/fault-predictions/runs/$baseline_run_id/snapshots?limit=200" 200
+check --argjson old "$active_rule_id" 'all(.data[];.ruleVersionId==$old)'
 check '.data.totalSampleCount==(.data.processedCount+.data.excludedCount)'
 check --argjson id "$run_id" '.data.id==$id and .data.status=="SUCCEEDED"'
 request root GET "/api/fault-predictions/runs/$run_id/snapshots?limit=10" 200
@@ -119,4 +143,4 @@ request root GET /api/fault-predictions/runs?limit=10 200
 check --argjson id "$region_run_id" 'any(.data[];.id==$id)'
 
 request technician GET /api/fault-predictions/runs 403
-echo "D7 facility-risk and region-forecast run API integration passed: $count HTTP checks; rule binding, MA(3), snapshot history, idempotency and technician denial verified."
+echo "D7 facility-risk and region-forecast run API integration passed: $count HTTP checks; P23 immutable historical rule binding, MA(3), snapshot history, idempotency and technician denial verified (baseline $baseline_run_id, active $run_id, region $region_run_id)."

@@ -150,4 +150,77 @@ class FacilityRiskScorerTest {
         assertEquals(Instant.parse("2026-09-16T04:00:00Z"),
             cutoff.minus(90, java.time.temporal.ChronoUnit.DAYS));
     }
+
+    @Test
+    void lowFrequencyHistoryRemainsLowRiskWhenObservationIsMature() throws Exception {
+        var result = scorer.score(matureFacility(),
+            List.of(event("2026-11-20T00:00:00Z", 1)),
+            new FacilityRiskScorer.RepairMetrics(0, 0, 0), rule(), cutoff);
+
+        Map<?,?> frequency = (Map<?,?>)result.features().get("F");
+        Map<?,?> repeat = (Map<?,?>)result.features().get("R");
+        assertEquals(1L, frequency.get("faultWorkOrderCount"));
+        assertEquals(1L, repeat.get("sameFacilitySameFaultCategoryNewWorkOrderCount"));
+        assertNotNull(result.riskScore());
+        assertTrue(result.riskScore() < 40d);
+        assertEquals("LOW", result.riskLevel());
+        assertEquals("SUFFICIENT", result.dataQualityStatus());
+    }
+
+    @Test
+    void repeatedRepairRejectionsRaiseRepairQualityRiskWithoutInflatingFaultFrequency() throws Exception {
+        List<FacilityRiskScorer.WorkOrderEvent> oneWorkOrder = List.of(
+            event("2026-11-20T00:00:00Z", 1));
+        var healthy = scorer.score(matureFacility(), oneWorkOrder,
+            new FacilityRiskScorer.RepairMetrics(3, 0, 0), rule(), cutoff);
+        var repeatedFailures = scorer.score(matureFacility(), oneWorkOrder,
+            new FacilityRiskScorer.RepairMetrics(3, 2, 2), rule(), cutoff);
+
+        Map<?,?> frequency = (Map<?,?>)repeatedFailures.features().get("F");
+        Map<?,?> repeat = (Map<?,?>)repeatedFailures.features().get("R");
+        Map<?,?> repair = (Map<?,?>)repeatedFailures.features().get("W");
+        assertEquals(1L, frequency.get("faultWorkOrderCount"));
+        assertEquals(1L, repeat.get("sameFacilitySameFaultCategoryNewWorkOrderCount"));
+        assertEquals(3L, repair.get("totalReviewedRepairRounds"));
+        assertEquals(2L, repair.get("rejectedRepairRounds"));
+        assertEquals(2L, repair.get("reworkRequiredRounds"));
+        assertTrue(repeatedFailures.featureScores().get("W") > healthy.featureScores().get("W"));
+        assertTrue(repeatedFailures.riskScore() > healthy.riskScore());
+    }
+
+    @Test
+    void noHistoricalWorkOrdersAndShortObservationPeriodRemainObserving() throws Exception {
+        var newFacility = new FacilityRiskScorer.FacilityProfile(13, 2, 3, "LIGHTING",
+            LocalDate.parse("2024-01-01"), cutoff.minus(14, java.time.temporal.ChronoUnit.DAYS));
+        var result = scorer.score(newFacility, List.of(),
+            new FacilityRiskScorer.RepairMetrics(0, 0, 0), rule(), cutoff);
+
+        Map<?,?> frequency = (Map<?,?>)result.features().get("F");
+        Map<?,?> repeat = (Map<?,?>)result.features().get("R");
+        assertEquals(0L, frequency.get("faultWorkOrderCount"));
+        assertEquals(0L, repeat.get("sameFacilitySameFaultCategoryNewWorkOrderCount"));
+        assertNull(result.riskScore());
+        assertEquals("OBSERVING", result.riskLevel());
+        assertEquals("INSUFFICIENT", result.dataQualityStatus());
+        assertTrue(result.missingFeatures().containsAll(List.of("F", "R", "W", "T")));
+    }
+
+    @Test
+    void eventsAtOrAfterHistoricalCutoffNeverEnterPredictionFeatures() throws Exception {
+        List<FacilityRiskScorer.WorkOrderEvent> eventsAtBoundary = List.of(
+            event("2026-12-10T00:00:00Z", 1),
+            event("2026-12-15T04:00:00Z", 1),
+            event("2026-12-16T00:00:00Z", 1)
+        );
+        var result = scorer.score(matureFacility(), eventsAtBoundary,
+            new FacilityRiskScorer.RepairMetrics(0, 0, 0), rule(), cutoff);
+
+        Map<?,?> frequency = (Map<?,?>)result.features().get("F");
+        Map<?,?> repeat = (Map<?,?>)result.features().get("R");
+        Map<?,?> counts = (Map<?,?>)repeat.get("faultCategoryEventCounts");
+        assertEquals(1L, frequency.get("faultWorkOrderCount"));
+        assertEquals(1L, repeat.get("sameFacilitySameFaultCategoryNewWorkOrderCount"));
+        assertEquals(1L, counts.get(1L));
+    }
+
 }

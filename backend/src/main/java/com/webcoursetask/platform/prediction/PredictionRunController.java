@@ -41,6 +41,13 @@ public class PredictionRunController {
         return Map.of("data", runs.detail(actor, runId));
     }
 
+    @GetMapping("/runs/{runId}/alert-previews")
+    @PreAuthorize("hasRole('BUSINESS_ADMIN')")
+    public Object alertPreviews(@AuthenticationPrincipal AppUserPrincipal actor,
+        @PathVariable long runId) {
+        return Map.of("data", runs.alertPreviews(actor, runId));
+    }
+
     @GetMapping("/runs/{runId}/snapshots")
     @PreAuthorize("hasRole('BUSINESS_ADMIN')")
     public Object snapshots(@AuthenticationPrincipal AppUserPrincipal actor,

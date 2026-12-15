@@ -5,6 +5,7 @@ import {
   type PredictionRun, type PredictionRunDetail, type PredictionSnapshot,
   type FacilityPrediction, type PredictionRuleVersion,
   type PredictionRunType, type PredictionScopeType,
+  type SimulationAlertPreview, type SimulationAlertPreviewResult,
 } from '../api'
 
 const loading = ref(false)
@@ -16,6 +17,8 @@ const notice = ref('')
 const runs = ref<PredictionRun[]>([])
 const selectedRun = ref<PredictionRunDetail | null>(null)
 const snapshots = ref<PredictionSnapshot[]>([])
+const alertPreviews = ref<SimulationAlertPreview[]>([])
+const simulationPreviewResult = ref<SimulationAlertPreviewResult | null>(null)
 const runType = ref<PredictionRunType>('FACILITY_RISK')
 const scopeType = ref<PredictionScopeType>('ALL')
 const regionId = ref('')
@@ -71,6 +74,18 @@ function formatScope(run: PredictionRun) {
   if (run.scopeType === 'FACILITY_CATEGORY') return '设施分类 #' + (run.scopeFacilityCategoryId ?? '—')
   return '全校'
 }
+function previewAlertTypeText(value: SimulationAlertPreview['alertType']) {
+  const labels: Record<string,string> = {
+    FACILITY_HIGH_RISK: '设施高风险',
+    FACILITY_REPEAT_FAULT: '重复故障',
+    REGION_TREND_ANOMALY: '区域趋势异常',
+    REGION_HIGH_RATE: '区域高故障率',
+  }
+  return labels[value] ?? value
+}
+function previewTargetLabel(item: SimulationAlertPreview) {
+  return (item.targetType === 'FACILITY' ? '设施 #' : '区域 #') + item.targetId
+}
 async function loadRuns() {
   const result = await predictionRuns.list(50)
   runs.value = result.data
@@ -82,12 +97,15 @@ async function loadRuns() {
   else if (selectedRun.value) await selectRun(selectedRun.value.id)
 }
 async function selectRun(id: number) {
-  const [detail, rows] = await Promise.all([
-    predictionRuns.detail(id),
+  const detail = await predictionRuns.detail(id)
+  const [rows, preview] = await Promise.all([
     predictionRuns.snapshots(id, undefined, 100),
+    detail.data.isSimulation ? predictionRuns.alertPreviews(id) : Promise.resolve(null),
   ])
   selectedRun.value = detail.data
   snapshots.value = rows.data
+  simulationPreviewResult.value = preview?.data ?? null
+  alertPreviews.value = preview?.data.items ?? []
 }
 async function loadRules(page = 1) {
   const [pageResult, activeResult] = await Promise.all([
@@ -274,10 +292,11 @@ onMounted(loadAll)
       <div class="section-heading"><div><h2>预测批次</h2><p>最近 50 个可见批次；定时计划批次会标记为“定时触发”。</p></div><span class="count">{{ runs.length }} 个批次</span></div>
       <div v-if="!runs.length" class="empty">暂无预测批次。</div>
       <div v-else class="table-wrap">
-        <table><thead><tr><th>批次编号</th><th>类型</th><th>来源</th><th>范围</th><th>状态</th><th>处理数</th><th>创建时间</th><th></th></tr></thead>
+        <table><thead><tr><th>批次编号</th><th>类型</th><th>来源</th><th>范围</th><th>运行模式</th><th>状态</th><th>处理数</th><th>创建时间</th><th></th></tr></thead>
           <tbody><tr v-for="run in runs" :key="run.id" :class="{ selected: selectedRun?.id === run.id }">
             <td>{{ run.runNo }}</td><td>{{ run.runType === 'FACILITY_RISK' ? '设施风险' : '区域预测' }}</td>
             <td>{{ statusText(run.runSource) }}</td><td>{{ formatScope(run) }}</td>
+            <td><span v-if="run.isSimulation" class="simulation-badge">模拟验证</span><span v-else>正式</span></td>
             <td><span class="status" :class="'status-' + run.status.toLowerCase()">{{ statusText(run.status) }}</span></td>
             <td>{{ run.processedCount }} / {{ run.totalSampleCount }}</td><td>{{ formatDate(run.createdAt) }}</td>
             <td><button class="secondary small" type="button" @click="selectRun(run.id)">查看</button></td>
@@ -287,7 +306,8 @@ onMounted(loadAll)
     </section>
 
     <section v-if="selectedRun" class="card">
-      <div class="section-heading"><div><h2>批次详情</h2><p>{{ selectedRun.runNo }} · 规则版本 V{{ selectedRun.ruleVersionId }}</p></div><span class="status" :class="'status-' + selectedRun.status.toLowerCase()">{{ statusText(selectedRun.status) }}</span></div>
+      <div class="section-heading"><div><h2>批次详情</h2><p>{{ selectedRun.runNo }} · 规则版本 V{{ selectedRun.ruleVersionId }}</p></div>
+        <span v-if="selectedRun.isSimulation" class="simulation-badge">模拟验证 · 不写入正式预警</span><span class="status" :class="'status-' + selectedRun.status.toLowerCase()">{{ statusText(selectedRun.status) }}</span></div>
       <div class="metric-grid">
         <div><span>样本总数</span><strong>{{ selectedRun.totalSampleCount }}</strong></div>
         <div><span>已处理</span><strong>{{ selectedRun.processedCount }}</strong></div>
@@ -307,6 +327,26 @@ onMounted(loadAll)
             <td>{{ snapshot.riskScore === null ? '—' : snapshot.riskScore.toFixed(2) }}</td>
             <td><span class="risk-pill" :class="riskClass(snapshot.riskLevel)">{{ snapshot.riskLevel ? statusText(snapshot.riskLevel) : '—' }}</span></td>
             <td>{{ statusText(snapshot.dataQualityStatus) }}</td><td>{{ snapshot.sampleCount }}</td><td>{{ snapshot.observationDays }}</td><td>{{ snapshot.periodStart }} 至 {{ snapshot.periodEnd }}</td>
+          </tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section v-if="selectedRun && selectedRun.isSimulation" class="card simulation-preview">
+      <div class="section-heading">
+        <div><h2>模拟预警候选</h2><p>仅展示预测批次可能命中的预警规则，不创建正式预警，也不会发送通知。</p></div>
+        <span class="simulation-badge">模拟验证</span>
+      </div>
+      <p v-if="simulationPreviewResult" class="simulation-note">{{ simulationPreviewResult.message }}</p>
+      <p v-if="simulationPreviewResult?.truncated" class="error">当前仅展示前 200 条快照对应的候选预警，请缩小模拟范围后复核剩余数据。</p>
+      <div v-if="!alertPreviews.length" class="empty">当前模拟批次未触发预警候选，或预测快照尚未生成。</div>
+      <div v-else class="table-wrap">
+        <table><thead><tr><th>候选预警</th><th>对象</th><th>风险等级</th><th>风险分</th><th>触发依据</th><th>规则版本</th></tr></thead>
+          <tbody><tr v-for="item in alertPreviews" :key="item.previewId">
+            <td>{{ previewAlertTypeText(item.alertType) }}</td><td>{{ previewTargetLabel(item) }}</td>
+            <td><span class="risk-pill" :class="riskClass(item.riskLevel)">{{ statusText(item.riskLevel) }}</span></td>
+            <td>{{ item.riskScore === null ? '—' : item.riskScore.toFixed(2) }}</td>
+            <td>{{ item.explanation }}</td><td>V{{ item.ruleVersionId }}</td>
           </tr></tbody>
         </table>
       </div>
@@ -353,4 +393,23 @@ onMounted(loadAll)
 
 <style scoped>
 .predictions-page{display:grid;gap:18px;color:#1e293b}.page-heading,.section-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.page-heading h1{margin:5px 0 8px;font-size:28px}.page-heading p,.section-heading p{margin:0;color:#64748b}.eyebrow{font-size:12px;letter-spacing:.08em;color:#64748b}.card{background:#fff;border:1px solid #dbe3ec;border-radius:12px;padding:18px;box-shadow:0 2px 8px #0f172a08}.card h2{margin:0 0 6px;font-size:19px}.card h3{margin:18px 0 10px;font-size:15px}.section-heading{margin-bottom:16px}.count,.active-rule{font-size:13px;color:#475569;background:#f1f5f9;border-radius:8px;padding:7px 10px}.run-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:end}label{display:grid;gap:6px;font-size:13px;color:#475569}input,select,textarea{width:100%;min-width:0;border:1px solid #cbd5e1;border-radius:7px;padding:9px 10px;background:#fff;color:#0f172a;font:inherit}textarea{resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}.check-field{display:flex;align-items:center;gap:8px}.check-field input{width:auto}.form-actions{display:flex;align-items:center}button{border:1px solid #1d4ed8;background:#1d4ed8;color:white;border-radius:7px;padding:9px 13px;font:inherit;cursor:pointer}button.secondary{background:#fff;color:#334155;border-color:#cbd5e1}button.small{padding:6px 9px;font-size:12px}button:disabled{opacity:.45;cursor:not-allowed}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}th,td{text-align:left;padding:10px 9px;border-bottom:1px solid #e2e8f0}th{font-weight:600;color:#64748b;background:#f8fafc}tr.selected{background:#eff6ff}.status,.risk-pill{display:inline-flex;align-items:center;border-radius:999px;padding:4px 8px;font-size:12px;background:#f1f5f9;color:#475569}.status-succeeded{background:#dcfce7;color:#166534}.status-failed{background:#fee2e2;color:#991b1b}.status-running{background:#dbeafe;color:#1d4ed8}.risk-high,.risk-critical{background:#fee2e2;color:#991b1b}.risk-medium{background:#fef3c7;color:#92400e}.risk-low{background:#dcfce7;color:#166534}.risk-observing,.risk-muted{background:#f1f5f9;color:#64748b}.metric-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:14px 0}.metric-grid>div{padding:12px;background:#f8fafc;border-radius:8px;display:grid;gap:6px}.metric-grid span{font-size:12px;color:#64748b}.metric-grid strong{font-size:16px;overflow-wrap:anywhere}.risk-counts{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.inline-form{display:flex;align-items:end;gap:12px;max-width:520px}.inline-form label{flex:1}.facility-result{margin-top:16px;padding:14px;background:#f8fafc;border-radius:8px}.facility-result h3{margin:0 0 6px}.facility-result h3 small{font-size:12px;color:#64748b;font-weight:400}.latest-risk{display:flex;align-items:center;gap:10px;margin:10px 0}.rule-layout{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(280px,.8fr);gap:20px}.rule-layout>div{min-width:0}.pagination{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0;font-size:12px;color:#64748b}.rule-forms{display:grid;gap:16px;align-content:start}.rule-forms h3{margin:0 0 10px}.rule-forms form,.activation-form{display:grid;gap:10px;padding:14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:9px}.activation-form{margin-top:4px}.empty{padding:18px;color:#64748b;background:#f8fafc;border-radius:8px}.notice{padding:10px 12px;background:#ecfdf5;color:#166534;border-radius:8px}.error{padding:10px 12px;background:#fef2f2;color:#991b1b;border-radius:8px}@media(max-width:900px){.run-form{grid-template-columns:repeat(2,minmax(0,1fr))}.metric-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.rule-layout{grid-template-columns:1fr}}@media(max-width:560px){.page-heading,.section-heading{flex-direction:column}.run-form{grid-template-columns:1fr}.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.inline-form{flex-direction:column;align-items:stretch}}
+</style>
+
+<style scoped>
+.simulation-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border: 1px solid #c58b36;
+  border-radius: 999px;
+  color: #8a5b16;
+  background: #fff7e8;
+  font-size: 12px;
+  font-weight: 650;
+}
+.simulation-note {
+  margin: 0 0 12px;
+  color: var(--muted, #64748b);
+  font-size: 13px;
+}
 </style>

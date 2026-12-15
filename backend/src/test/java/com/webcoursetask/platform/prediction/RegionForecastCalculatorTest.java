@@ -65,4 +65,45 @@ class RegionForecastCalculatorTest {
         assertThrows(IllegalArgumentException.class,() -> calculator.calculate(invalidWeek,"WEEK",
             LocalDate.parse("2026-01-19"),LocalDate.parse("2026-01-26"),json.createObjectNode().put("historyPeriods",3)));
     }
+
+    @Test
+    void rollingBacktestUsesOnlyEarlierCompletePeriodsAndExcludesTheTargetPeriod() throws Exception {
+        var history = List.of(
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-01-01"),LocalDate.parse("2026-02-01"),10,100,90),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-02-01"),LocalDate.parse("2026-03-01"),12,100,92),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-03-01"),LocalDate.parse("2026-04-01"),14,100,94),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-04-01"),LocalDate.parse("2026-05-01"),20,100,95),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-05-01"),LocalDate.parse("2026-06-01"),30,100,96)
+        );
+        var result = calculator.calculate(history, "MONTH", LocalDate.parse("2026-06-01"),
+            LocalDate.parse("2026-07-01"), json.readTree("""
+                {"historyPeriods":3,"trendStdDevMultiplier":2,"minimumTrendEvents":3,
+                 "zeroStdDevMinDelta":2,"minimumRateDeltaPer100":2}
+                """));
+
+        assertEquals(21.33, result.forecastValue(), 0.01);
+        assertEquals(11.33, result.mae(), 0.01);
+        assertEquals(8d, result.baselineMae(), 0.01);
+        assertEquals(2, result.backtestSamples());
+        assertEquals(5, result.actualPeriods().size());
+        assertEquals("2026-05-01", result.actualPeriods().getLast().get("periodStart"));
+        assertTrue(result.actualPeriods().stream().allMatch(p ->
+            LocalDate.parse((String)p.get("periodStart")).isBefore(LocalDate.parse("2026-06-01"))));
+    }
+
+    @Test
+    void rejectsHistoricalPeriodsThatReachIntoTheForecastTarget() throws Exception {
+        var history = List.of(
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-01-01"),LocalDate.parse("2026-02-01"),10,100,90),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-02-01"),LocalDate.parse("2026-03-01"),12,100,92),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-03-01"),LocalDate.parse("2026-04-01"),14,100,94),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-04-01"),LocalDate.parse("2026-05-01"),20,100,95),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-05-01"),LocalDate.parse("2026-06-01"),30,100,96),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-06-01"),LocalDate.parse("2026-07-01"),99,100,99)
+        );
+        assertThrows(IllegalArgumentException.class, () -> calculator.calculate(history, "MONTH",
+            LocalDate.parse("2026-06-01"), LocalDate.parse("2026-07-01"),
+            json.readTree("{\"historyPeriods\":3}")));
+    }
+
 }

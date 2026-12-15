@@ -255,6 +255,29 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /fault-predictions/runs/{runId}/alert-previews:
+    get:
+      tags: [Prediction]
+      operationId: getSimulationAlertPreviews
+      summary: 查看模拟批次的预警候选
+      description: 仅接受模拟预测批次；候选仅用于验证，不写入正式预警记录，也不会发送通知。风险分值不代表真实故障概率。
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Simulation-only alert candidates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationAlertPreviewEnvelope'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /fault-predictions/runs/{runId}/snapshots:
     get:
       tags: [Prediction Runs]
@@ -918,6 +941,45 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PredictionRun'
+    SimulationAlertPreview:
+      type: object
+      required: [previewId, runId, snapshotId, alertType, targetType, targetId, targetRegionId, riskLevel, riskScore, ruleVersionId, explanation, details, isSimulation, persisted, notificationsSent]
+      properties:
+        previewId: { type: string }
+        runId: { type: integer, format: int64 }
+        snapshotId: { type: integer, format: int64 }
+        alertType: { type: string, enum: [FACILITY_HIGH_RISK, FACILITY_REPEAT_FAULT, REGION_TREND_ANOMALY, REGION_HIGH_RATE] }
+        targetType: { type: string, enum: [FACILITY, REGION] }
+        targetId: { type: integer, format: int64 }
+        targetRegionId: { type: integer, format: int64 }
+        facilityCategoryId: { type: [integer, 'null'], format: int64 }
+        faultCategoryId: { type: [integer, 'null'], format: int64 }
+        riskLevel: { type: string, enum: [LOW, MEDIUM, HIGH, CRITICAL] }
+        riskScore: { type: [number, 'null'] }
+        ruleVersionId: { type: integer, format: int64 }
+        explanation: { type: string }
+        details: { type: object, additionalProperties: true }
+        isSimulation: { type: boolean, const: true }
+        persisted: { type: boolean, const: false }
+        notificationsSent: { type: boolean, const: false }
+    SimulationAlertPreviewResult:
+      type: object
+      required: [isSimulation, persisted, notificationsSent, totalSnapshots, truncated, items, message]
+      properties:
+        isSimulation: { type: boolean, const: true }
+        persisted: { type: boolean, const: false }
+        notificationsSent: { type: boolean, const: false }
+        totalSnapshots: { type: integer, minimum: 0 }
+        truncated: { type: boolean }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SimulationAlertPreview' }
+        message: { type: string }
+    SimulationAlertPreviewEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data: { $ref: '#/components/schemas/SimulationAlertPreviewResult' }
     PredictionSnapshot:
       type: object
       required: [id, snapshotType, periodType, periodStart, periodEnd, dataCutoffAt, sampleCount, observationDays, features, featureScores, weights, missingFeatures, dataQualityStatus, ruleVersionId, isSimulation, createdAt]

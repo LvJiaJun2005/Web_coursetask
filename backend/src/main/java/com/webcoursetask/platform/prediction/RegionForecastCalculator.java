@@ -39,6 +39,9 @@ public final class RegionForecastCalculator {
         List<PeriodData> ordered = history == null ? List.of() : history.stream()
             .sorted(java.util.Comparator.comparing(PeriodData::periodStart)).toList();
         validatePeriods(ordered, type);
+        if (ordered.stream().anyMatch(period -> period.periodEnd().isAfter(targetPeriodStart)))
+            throw new IllegalArgumentException(
+                "Historical region forecast periods must end no later than the target period start.");
 
         List<PeriodData> suffix = trailingCompletePeriods(ordered);
         List<String> missing = new ArrayList<>();

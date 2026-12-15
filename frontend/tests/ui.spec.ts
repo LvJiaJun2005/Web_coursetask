@@ -459,3 +459,85 @@ test('business admin alert desk deep-links to evidence and appends an idempotent
   expect(listRequests.at(-1)?.searchParams.get('alertType')).toBe('FACILITY_REPEAT_FAULT')
   expect(listRequests.at(-1)?.searchParams.get('regionId')).toBe('101')
 })
+
+
+test('simulation region forecast labels trend-alert previews without creating live alerts', async ({ page }) => {
+  const adminSession = {
+    authenticated: true, userId: 1, displayName: '测试管理员',
+    roleCode: 'BUSINESS_ADMIN', expiresAt: '2099-01-01T00:00:00Z',
+  }
+  const rule = {
+    id: 3, versionNo: 3, name: 'D7 模拟规则', description: null, ruleConfig: {},
+    createdBy: 1, createdByName: '测试管理员', reason: '模拟验证', createdAt: '2026-12-15T00:00:00Z',
+    active: true, activatedAt: '2026-12-15T00:00:00Z',
+  }
+  const run = {
+    id: 601, runNo: 'PR-D7-SIM-0001', runType: 'REGION_FORECAST', runSource: 'MANUAL',
+    scopeType: 'REGION', scopeRegionId: 101, scopeRegionIds: [101], scopeFacilityCategoryId: null,
+    dataCutoffAt: '2026-12-15T00:00:00Z', periodType: 'MONTH', ruleVersionId: 3,
+    isSimulation: true, status: 'SUCCEEDED', totalSampleCount: 1, processedCount: 1,
+    excludedCount: 0, elapsedMs: 35, errorSummary: null, createdAt: '2026-12-15T00:01:00Z',
+    startedAt: '2026-12-15T00:01:00Z', finishedAt: '2026-12-15T00:01:01Z',
+  }
+  const detail = { ...run, snapshotCount: 1, riskLevelCounts: { HIGH: 1 } }
+  const regionSnapshot = {
+    id: 702, snapshotType: 'REGION_FORECAST', facilityId: null, regionId: 101, facilityCategoryId: null,
+    periodType: 'MONTH', periodStart: '2026-12-01', periodEnd: '2027-01-01',
+    dataCutoffAt: '2026-12-15T00:00:00Z', sampleCount: 10, observationDays: 120,
+    features: {}, featureScores: {}, weights: {}, missingFeatures: [],
+    riskScore: null, riskLevel: 'HIGH', dataQualityStatus: 'SUFFICIENT',
+    forecastValue: 12, previousPeriodValue: 9, mae: 2, baselineMae: 3,
+    actualPeriods: [], forecastDetails: { trendAnomaly: true, regionHighRate: false },
+    ruleVersionId: 3, isSimulation: true, createdAt: '2026-12-15T00:01:01Z',
+  }
+  const preview = {
+    isSimulation: true, persisted: false, notificationsSent: false,
+    totalSnapshots: 1, truncated: false,
+    items: [{
+      previewId: 'SIM-601-702-REGION_TREND_ANOMALY', runId: 601, snapshotId: 702,
+      alertType: 'REGION_TREND_ANOMALY', targetType: 'REGION', targetId: 101, targetRegionId: 101,
+      facilityCategoryId: null, faultCategoryId: null, riskLevel: 'HIGH', riskScore: null,
+      ruleVersionId: 3, explanation: '区域故障量超过历史趋势异常阈值。',
+      details: { trendAnomaly: true, scoreIsProbability: false },
+      isSimulation: true, persisted: false, notificationsSent: false,
+    }],
+    message: '模拟预警候选仅用于验证，不会写入正式预警记录或发送通知；风险分值不代表真实故障概率。',
+  }
+  const liveAlertRequests: string[] = []
+  await page.context().addCookies([{ name: 'XSRF-TOKEN', value: 'csrf-fixture', domain: '127.0.0.1', path: '/' }])
+  await page.route('**/api/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path === '/api/auth/csrf') return route.fulfill({ json: { data: true } })
+    if (path === '/api/auth/session') return route.fulfill({ json: adminSession })
+    if (path === '/api/fault-predictions/runs' && request.method() === 'GET') {
+      return route.fulfill({ json: { data: [run] } })
+    }
+    if (path === '/api/fault-predictions/runs/601' && request.method() === 'GET') {
+      return route.fulfill({ json: { data: detail } })
+    }
+    if (path === '/api/fault-predictions/runs/601/snapshots' && request.method() === 'GET') {
+      return route.fulfill({ json: { data: [regionSnapshot] } })
+    }
+    if (path === '/api/fault-predictions/runs/601/alert-previews' && request.method() === 'GET') {
+      return route.fulfill({ json: { data: preview } })
+    }
+    if (path === '/api/prediction-rule-versions' && request.method() === 'GET') {
+      return route.fulfill({ json: { data: { items: [rule], total: 1, page: 1, size: 20 } } })
+    }
+    if (path === '/api/prediction-rule-versions/active' && request.method() === 'GET') {
+      return route.fulfill({ json: { data: rule } })
+    }
+    if (path.startsWith('/api/fault-alerts')) liveAlertRequests.push(path)
+    return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND' } } })
+  })
+
+  await page.goto('/admin/predictions')
+  await expect(page.getByRole('heading', { name: '预测中心' })).toBeVisible()
+  await expect(page.getByText('模拟验证').first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: '模拟预警候选' })).toBeVisible()
+  await expect(page.getByText('区域趋势异常')).toBeVisible()
+  await expect(page.getByText('区域 #101')).toBeVisible()
+  await expect(page.getByText('不代表真实故障概率')).toBeVisible()
+  expect(liveAlertRequests).toEqual([])
+})
