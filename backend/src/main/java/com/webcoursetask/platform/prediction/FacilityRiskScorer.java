@@ -94,13 +94,13 @@ public final class FacilityRiskScorer {
         Map<Long,Long> categoryCounts = new LinkedHashMap<>();
         events.stream().filter(e -> inWindow(e.createdAt(), rStart, cutoff))
             .forEach(e -> categoryCounts.merge(e.faultCategoryId(), 1L, Long::sum));
-        long repeatCount = categoryCounts.values().stream().mapToLong(count -> Math.max(0L, count - 1L)).sum();
+        long sameCategoryNewWorkOrderCount = categoryCounts.values().stream().mapToLong(Long::longValue).max().orElse(0L);
         Map<String,Object> rDetails = new LinkedHashMap<>();
         rDetails.put("windowDays", rWindow);
-        rDetails.put("sameFacilitySameFaultCategoryRepeatCount", repeatCount);
+        rDetails.put("sameFacilitySameFaultCategoryNewWorkOrderCount", sameCategoryNewWorkOrderCount);
         rDetails.put("faultCategoryEventCounts", categoryCounts);
         if (observationDays >= rWindow) {
-            scores.put("R", PredictionMath.bandScore(repeatCount, r.path("scoreBands")));
+            scores.put("R", PredictionMath.bandScore(sameCategoryNewWorkOrderCount, r.path("scoreBands")));
         } else {
             missing.add("R");
         }
@@ -109,7 +109,7 @@ public final class FacilityRiskScorer {
         int wWindow = w.path("windowDays").asInt(90);
         Map<String,Object> wDetails = new LinkedHashMap<>();
         wDetails.put("windowDays", wWindow);
-        wDetails.put("totalRepairRounds", repairs.totalRounds());
+        wDetails.put("totalReviewedRepairRounds", repairs.totalRounds());
         wDetails.put("rejectedRepairRounds", repairs.rejectedRounds());
         wDetails.put("reworkRequiredRounds", repairs.reworkRounds());
         wDetails.put("rejectionRatio", repairs.totalRounds() == 0 ? null :

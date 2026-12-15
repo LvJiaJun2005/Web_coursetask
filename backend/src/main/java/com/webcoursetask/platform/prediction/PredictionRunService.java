@@ -220,7 +220,8 @@ public class PredictionRunService {
         ActiveRule activeRule = activeRule();
         ruleValidator.validate(activeRule.config());
         String periodType = activeRule.config().path("featureSettings").path("T").path("periodType").asText("MONTH");
-        String scopeFingerprint = scopeType + "|" + regions + "|" + categoryId;
+        if (regions.size() > 1000) throw new IllegalArgumentException("Prediction scope exceeds the 1000-region limit.");
+        String scopeFingerprint = scopeType + "|" + scopeRegionId + "|" + regions + "|" + categoryId;
         String activeScopeKey = "FACILITY_RISK:" + fingerprint(scopeFingerprint);
         Long sequence = jdbc.queryForObject("SELECT nextval('app.prediction_run_number_seq')", Long.class);
         String runNo = "PR-" + DateTimeFormatter.ofPattern("yyyyMMdd").format(cutoff.atZone(zone))
@@ -370,7 +371,7 @@ public class PredictionRunService {
                 SELECT w.facility_id,
                   count(DISTINCT rr.id) FILTER(WHERE d.decision IN ('ACCEPT','REJECT')) AS "totalRounds",
                   count(DISTINCT rr.id) FILTER(WHERE d.decision='REJECT') AS "rejectedRounds",
-                  count(DISTINCT rr.id) FILTER(WHERE rr.status='REWORK_REQUIRED') AS "reworkRounds"
+                  count(DISTINCT rr.id) FILTER(WHERE d.decision='REJECT' AND rr.status='REWORK_REQUIRED') AS "reworkRounds"
                 FROM app.work_orders w
                 JOIN app.work_order_repair_rounds rr ON rr.work_order_id=w.id
                 LEFT JOIN app.work_order_acceptance_decisions d

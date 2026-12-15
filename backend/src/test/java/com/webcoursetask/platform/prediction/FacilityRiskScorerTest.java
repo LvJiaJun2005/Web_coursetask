@@ -69,11 +69,11 @@ class FacilityRiskScorerTest {
 
         assertEquals(4, result.sampleCount());
         assertEquals(80d, result.featureScores().get("F"));
-        assertEquals(50d, result.featureScores().get("R"));
+        assertEquals(100d, result.featureScores().get("R"));
         assertEquals(50d, result.featureScores().get("W"));
         assertEquals(100d, result.featureScores().get("T"));
         assertEquals(26.68d, result.featureScores().get("A"), 0.05d);
-        assertEquals(64.17d, result.riskScore(), 0.02d);
+        assertEquals(76.67d, result.riskScore(), 0.02d);
         assertEquals("HIGH", result.riskLevel());
         assertEquals("SUFFICIENT", result.dataQualityStatus());
         assertTrue(result.missingFeatures().isEmpty());
@@ -83,6 +83,19 @@ class FacilityRiskScorerTest {
         Map<?,?> trendDetails = (Map<?,?>)result.features().get("T");
         assertEquals(4, ((List<?>)trendDetails.get("completePeriods")).size());
         assertEquals(Boolean.FALSE, result.features().get("scoreIsProbability"));
+    }
+
+    @Test
+    void differentFaultCategoriesDoNotAccumulateIntoOneRepeatedCategoryCount() throws Exception {
+        List<FacilityRiskScorer.WorkOrderEvent> distinctCategories = List.of(
+            event("2026-11-20T00:00:00Z", 1),
+            event("2026-11-25T00:00:00Z", 2)
+        );
+        var result = scorer.score(matureFacility(), distinctCategories,
+            new FacilityRiskScorer.RepairMetrics(2, 1, 1), rule(), cutoff);
+        assertEquals(50d, result.featureScores().get("R"));
+        Map<?,?> repeatDetails = (Map<?,?>)result.features().get("R");
+        assertEquals(1L, repeatDetails.get("sameFacilitySameFaultCategoryNewWorkOrderCount"));
     }
 
     @Test
