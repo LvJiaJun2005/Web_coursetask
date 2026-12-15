@@ -536,7 +536,7 @@ public class PredictionRunService {
               actual_periods,forecast_details,rule_version_id,is_simulation
             )
             VALUES(?, 'REGION_FORECAST', ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, '{}'::jsonb, '{}'::jsonb,
-              %s, NULL, 'OBSERVING', ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?)
+              %s, NULL, 'OBSERVING', ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?)
             """.formatted(missingArray);
         List<Object> args = new ArrayList<>();
         args.add(context.id());
