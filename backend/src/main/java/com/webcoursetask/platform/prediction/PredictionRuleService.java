@@ -62,7 +62,7 @@ public class PredictionRuleService {
         Long versionNo = jdbc.queryForObject("SELECT nextval('app.prediction_rule_version_seq')", Long.class);
         Long id = jdbc.queryForObject("""
             INSERT INTO app.prediction_rule_versions(version_no,name,description,rule_config,created_by,reason)
-            VALUES(?,?,?,?,?,?) RETURNING id
+            VALUES(?,?,?,?,?,?::jsonb) RETURNING id
             """, Long.class, versionNo, name, description, config, actor.id(), reason);
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("versionNo", versionNo);
