@@ -18,6 +18,15 @@ ALTER TABLE app.facilities
   ADD COLUMN is_demo BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE app.work_orders
   ADD COLUMN is_demo BOOLEAN NOT NULL DEFAULT FALSE;
+-- V5 default privileges left table-wide INSERT/UPDATE on facilities. Narrow runtime writes
+-- to the fields owned by FacilityService so clients cannot alter the demonstration marker.
+REVOKE INSERT,UPDATE ON app.facilities FROM app_runtime;
+GRANT INSERT (name,category_id,category_version_id,region_id,location_text,installed_on,
+  responsible_department,internal_note,public_visible,created_by)
+  ON app.facilities TO app_runtime;
+GRANT UPDATE (name,category_id,category_version_id,location_text,installed_on,
+  responsible_department,internal_note,public_visible,region_id,status,row_version,updated_at)
+  ON app.facilities TO app_runtime;
 
 CREATE SEQUENCE app.prediction_rule_version_seq AS BIGINT START WITH 1 INCREMENT BY 1 NO CYCLE;
 CREATE TABLE app.prediction_rule_versions (

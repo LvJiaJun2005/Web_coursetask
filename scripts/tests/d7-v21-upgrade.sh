@@ -122,7 +122,11 @@ WITH checks(name, ok) AS (
     ('demo_flags_runtime_read_only', NOT has_column_privilege('app_runtime','app.facilities','is_demo','INSERT')
       AND NOT has_column_privilege('app_runtime','app.facilities','is_demo','UPDATE')
       AND NOT has_column_privilege('app_runtime','app.work_orders','is_demo','INSERT')
-      AND NOT has_column_privilege('app_runtime','app.work_orders','is_demo','UPDATE')),
+      AND NOT has_column_privilege('app_runtime','app.work_orders','is_demo','UPDATE')
+      AND has_column_privilege('app_runtime','app.facilities','name','INSERT')
+      AND has_column_privilege('app_runtime','app.facilities','created_by','INSERT')
+      AND has_column_privilege('app_runtime','app.facilities','region_id','UPDATE')
+      AND has_column_privilege('app_runtime','app.facilities','status','UPDATE')),
     ('rule_version_permissions', has_table_privilege('app_runtime','app.prediction_rule_versions','SELECT')
       AND NOT has_table_privilege('app_runtime','app.prediction_rule_versions','UPDATE')
       AND NOT has_table_privilege('app_runtime','app.prediction_rule_versions','DELETE')
