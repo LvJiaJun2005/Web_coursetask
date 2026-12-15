@@ -50,9 +50,10 @@ version_of() { sql "SELECT row_version FROM app.work_orders WHERE id=$1"; }
 
 login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
 region_a1=$(sql "SELECT id FROM app.regions WHERE region_code='D2_A1'")
+region_b1=$(sql "SELECT id FROM app.regions WHERE region_code='D2_B1'")
 order_id=$(sql "SELECT id FROM app.work_orders WHERE event_description='D3 independent fault on a different component of the same facility' AND status='PENDING_DISPATCH' ORDER BY id DESC LIMIT 1")
 another_order_id=$(sql "SELECT id FROM app.work_orders WHERE id<>$order_id AND status='PENDING_DISPATCH' ORDER BY id DESC LIMIT 1")
-[[ -n "$region_a1" && -n "$order_id" && -n "$another_order_id" ]]
+[[ -n "$region_a1" && -n "$region_b1" && -n "$order_id" && -n "$another_order_id" ]]
 
 # Create two real service-area technicians through the existing single-role user-management flow.
 for suffix in one two; do
@@ -61,6 +62,20 @@ for suffix in one two; do
   request root POST /api/users 201 "$body"
   if [[ "$suffix" == one ]]; then tech_one=$(uid); else tech_two=$(uid); fi
 done
+
+# T44: candidate validation remains a 422 business-rule failure; only stale existing
+# assignments whose service-area access was revoked use 409 conflict semantics.
+outside_body=$(jq -nc --arg p "$fixture_password" --argjson r "$region_b1" \
+  '{username:"d4-technician-outside",displayName:"D4 Technician Outside Scope",password:$p,roleCode:"TECHNICIAN",regionIds:[$r],permissionCodes:[],email:"d4-technician-outside@example.invalid"}')
+request root POST /api/users 201 "$outside_body"
+outside_technician_id=$(uid)
+outside_assignment_count=$(sql "SELECT count(*) FROM app.work_order_assignments WHERE work_order_id=$order_id")
+outside_version=$(version_of "$order_id")
+outside_assignment_body=$(jq -nc --argjson t "$outside_technician_id" \
+  '{technicianUserId:$t,assignmentMode:"NORMAL",note:"D4 invalid cross-region candidate",reason:null,responseDeadline:null}')
+request root POST "/api/work-orders/$order_id/assignments" 422 "$outside_assignment_body" "$outside_version" d4-outside-region-candidate-001
+check '.error.code=="BUSINESS_RULE_VIOLATION"'
+[[ "$(sql "SELECT count(*) FROM app.work_order_assignments WHERE work_order_id=$order_id")" == "$outside_assignment_count" ]]
 
 request root GET "/api/work-orders/$order_id/dispatch-candidates" 200
 check --argjson id "$tech_one" 'any(.data.candidates[];.id==$id and .qualificationAssessment=="NOT_CONFIGURED")'
