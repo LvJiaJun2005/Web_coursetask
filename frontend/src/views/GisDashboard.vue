@@ -648,9 +648,9 @@ onBeforeUnmount(() => {
                 <small>{{ region.boundaryVersion === null ? '未记录边界版本' : '边界 V' + region.boundaryVersion }}
                   · {{ region.currentBoundaryVersion ? (region.boundaryVersionId === null ? '当前无边界' : '当前版本') : '历史版本' }}</small>
               </td>
-              <td>{{ region.eventCount ?? '样本量较少' }}</td>
+              <td>{{ region.eventCount === null ? (region.eventCountSuppressed ? '样本量较少' : '—') : region.eventCount }}</td>
               <td>{{ region.eventRatePer100Facilities === null ? '—' : region.eventRatePer100Facilities.toFixed(2) }}</td>
-              <td>{{ region.openWorkOrderCount ?? '—' }}</td>
+              <td>{{ region.openWorkOrderCount === null ? (region.openWorkOrderCountSuppressed ? '样本量较少' : '—') : region.openWorkOrderCount }}</td>
               <td v-if="isAdmin">{{ region.coordinateCoveragePercent == null ? '—' : region.coordinateCoveragePercent + '%' }}</td>
               <td>{{ region.heatLevel }}</td>
             </tr>
