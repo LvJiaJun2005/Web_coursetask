@@ -136,7 +136,7 @@ public class GisService {
             long regionEventTotal = eventTotalsByRegion.getOrDefault(id,0L);
             // Do not disclose a zero for one boundary version when the same region has events
             // under another version; the version row is retained as NO_DATA instead.
-            boolean emptyVersionWithinActiveRegion = event.events()==0 && regionEventTotal>0;
+            boolean emptyVersionWithinActiveRegion = scope.publicUser() && event.events()==0 && regionEventTotal>0;
             long denominator = denominators.getOrDefault(id,0L);
             long open = currentBoundaryVersion ? openCounts.getOrDefault(id,0L) : 0L;
             CountPair pair = currentBoundaryVersion
