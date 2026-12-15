@@ -264,3 +264,12 @@ D5 人工验收至少逐项确认：
 - 新增 requireAssignedTechnicianInRegion，仅供既有指派响应路径使用；原 requireTechnicianInRegion 保留给候选人校验，避免把新派单的业务错误改成状态冲突。
 - T43 验证授权撤销后的历史/超时响应均返回 409 且不包含派单详情；T44 验证跨区域候选人仍返回 422，并断言数据库不新增派单记录。
 - 新增回归已同步到 D4、D5、D6、D7 累计分支。所有阶段仍待最新 CI 执行，未将静态检查视为测试通过。
+
+
+## 16. 2026-12-16 Runner 恢复后的完整 CI 复核
+
+- D4 PR #13 的代码提交 `2488936cdeca` 对应 [Run #719](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49588478994)，Backend、Frontend、Database Integration 3/3 全部成功。
+- D4-1 普通/强制派单、拒绝、幂等、重新指派、超时、数据库归属约束及真实浏览器流程通过；D4-2 40 项 HTTP 检查通过；D4-3 49 项 HTTP 检查及真实浏览器维修流程通过。
+- V3→V17 存量升级链通过。历史记录中“D4-3 尚无最新执行证据/CI 等待 Runner”的状态已由 Run #719 更新。
+- PR #13 后续新增 docs-only 提交 `be1e5e56fea6`；该新 head 需要重新取得完整 CI，不能沿用 Run #719 作为新 head 的 CI 结果。
+- 真实业务人工验收和 PR 代码审查仍待完成；不合并、不部署。

@@ -229,7 +229,7 @@ Run #620 的构建产物（未压缩大小 / gzip）：
 - D7 Run #618（提交 `c5d61080`）：README 与 D7 工程状态文档同步提交后的 Backend、Frontend、Database Integration 3/3 复核全部通过。
 - D7 Run #620（提交 `593805f8`）：前端按需加载与 vendor 分块优化后的 Backend、Frontend、Database Integration 3/3 全部通过；Backend 57 项测试、Frontend 13 项 Playwright 测试、Database Integration 34 步全部成功；V3→V22 存量升级、D7 调度/重试/重启恢复全部通过。构建最大 JS 分块 482.98 KB，不再有超过 500 KB 的分块警告；ESLint 仍有 3,534 条警告、0 错误。
 
-Run #620 是当前最新完整 3/3 CI 结果，已复验 V22 数据迁移、运行账号最小权限、每日调度、失败重试、心跳和应用重启恢复；13 项 Playwright UI 测试全部通过，前端按需加载和分块优化已验证。P01–P25 自动化证据已逐项映射并覆盖，但这不等于业务验收完成；仍需脱敏真实校园数据抽样、业务管理员浏览器人工验收、并发与权限边界专项复核及最终代码审查。ESLint 3,534 条警告仍作为非阻断整理项。PR #16 仍为 Draft，不合并、不部署公网，不修改 `main`。
+Run #620 为历史完整 CI 记录；当前 D7 代码 head 的最新完整 3/3 CI 为 Run #717（详见第 13 节），已复验 V22 数据迁移、运行账号最小权限、每日调度、失败重试、心跳和应用重启恢复；Backend 57 项测试、13 项 Playwright UI 测试及 Database Integration 34 步全部通过。P01–P25 自动化证据已逐项映射并覆盖，但这不等于业务验收完成；仍需脱敏真实校园数据抽样、业务管理员浏览器人工验收、并发与权限边界专项复核及最终代码审查。ESLint 3,534 条警告仍作为非阻断整理项。PR #16 仍为 Draft，不合并、不部署公网，不修改 `main`。
 
 
 ## 12. 2026-12-15 预测批次重叠范围保护
@@ -269,4 +269,16 @@ Run #620 是当前最新完整 3/3 CI 结果，已复验 V22 数据迁移、运�
 - 最新 D7 Workflow Run #49574036206 的 Backend Job 通过；Database Integration 与 Frontend Job 失败。Frontend 的 vue-tsc 报告 D7 页面引用的 `predictionRuns`、`predictionRules`、`faultAlerts` 及相关类型未在 `frontend/src/api.ts` 导出，且消息资源类型未包含 `FAULT_ALERT`。
 - 已在 `frontend/src/api.ts` 补齐预测批次、预测规则、模拟预警预览、故障预警列表/详情/动作/快照的响应类型和请求方法；将 `NotificationItem.resourceType` 扩展为包含 `FAULT_ALERT`。接口路径、请求字段和响应结构按 D7 Controller/Service 实际契约定义。
 - Database Integration 的 D7 runs 集成测试预期区域重叠请求返回 HTTP 409，但测试 JSON 使用了 `scopeRegionId`；后端 `CreateRunRequest` 实际绑定字段为 `regionId`，导致请求先触发 400 参数校验。已修正 `scripts/tests/d7-runs.sh` 的测试请求字段为 `regionId`，并补充注释，保持后端验证逻辑不变。
-- 上述修复已提交到 D7 分支；本次代码修复尚待新的完整 CI（Frontend type-check/build、Backend、Database Integration）验证。D5 PR #14 与 D6 PR #15 的当前最新 CI 均为 3/3 成功；D4 PR #13 当前仍排队。
+- 上述修复已提交到 D7 分支，并由当前 head 对应 Run #717 完成完整验证；此前 Frontend 类型缺失和 runs 集成请求字段错误均已修复。D4 代码提交 Run #719、D5 Run #691、D6 Run #712、D7 Run #717 均为 3/3 成功。D4 分支随后增加 docs-only 提交，需单独检查其新 CI。
+
+
+## 13. 2026-12-16 Runner 恢复后的 D7 累计 CI 复核
+
+- D7 PR #16 的代码 head `288810bb67f6d604e155b7ab42a606e1c1a7c191fb44c3d1afdb25d0a84f6ef5` 对应 [Run #717](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49587884324)，Backend、Frontend、Database Integration 3/3 全部成功。
+- Backend 57 项测试通过；Frontend Lint、TypeScript、Build 和 13 项 Playwright 测试通过；Database Integration 34 个步骤全部成功。
+- 累计回归通过：D4-1 派单、D4-2 40 项资质 HTTP、D4-3 49 项维修 HTTP、D5 50 项验收返修 HTTP、D6 56 项 GIS HTTP。
+- D7 专项通过：规则版本 API 16 项 HTTP、预测批次 API 30 项 HTTP、故障预警 87 项 HTTP；模拟隔离、预警去重与生命周期、区域趋势/高故障率预警持久化均已验证。
+- V3→V22 存量升级链、V20→V21/V21→V22 迁移、运行账号最小权限、每日调度、心跳、QUEUED 重启恢复、过期 RUNNING 失败判定、失败重试及追加式尝试历史全部通过。
+- 此结果解决了此前 Run #49574036206 的 Frontend 类型错误和 D7 runs 测试请求字段错误；历史失败仍保留为问题记录，不再代表当前状态。
+- PR #16 仍为 Draft，尚未合并；真实校园数据抽样、业务管理员浏览器人工验收、并发/权限边界复核和最终代码审查仍待完成。
+- 本次为文档同步提交；新 head 的完整 CI 仍需由 GitHub Actions 重新执行，不能将 Run #717 直接视为该文档提交的 CI 结果。

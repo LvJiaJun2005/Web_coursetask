@@ -33,15 +33,16 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 - D4：普通/强制派单、接收/拒绝/超时、维修资质、维修轮次、追加式维修记录、证据与维修结果提交。
 - D5：验收指派历史、验收决定、返修新轮次、事务化结单和双管理员特殊终止审批。
 - D6：GIS 空间地图、角色范围 GeoJSON、区域热力分析、PostGIS 附近设施查询、坐标质量台账和工单空间快照。
+- D7：预测规则版本、设施风险与区域趋势预测、故障预警生命周期、每日调度/重试/恢复。
 
-## 当前交付状态（2026-12-15）
+## 当前交付状态（2026-12-16）
 
 - D0–D3 已进入 `develop`。
-- D4 位于功能分支，PR #13 仍为 Draft；自动化 CI Run #432 的 Backend、Frontend、Database Integration 3/3 通过。真实业务人工验收与最终代码审查尚未完成。
-- D5 位于 `feature/d5-acceptance-rework`，PR #14 仍为 Draft，目标分支为 `develop`；最新记录的 CI Run #509 为 3/3 通过。D5 48 项 HTTP/真实浏览器验收返修测试及 V3→V19 存量升级链通过；真实业务人工验收与最终代码审查尚未完成。
-- D6 位于 `feature/d6-gis-spatial-analysis`，PR #15 仍为 Draft，目标分支为 `develop`。Run #542 与文档复核 Run #544 的 Backend、Frontend、Database Integration 均 3/3 通过，但均早于 Leaflet/ECharts 前端重构；Run #545 因真实后端浏览器登录停留在 `/login` 被取消。Leaflet 1.9.4、ECharts 5.6.0 已接入，本轮增加区域 ID 在地图与热力图之间的共享筛选及回归测试，当前提交必须取得新的完整 3/3 CI 结果。D6 仍待真实校园边界导入、四类角色浏览器人工验收和最终代码审查。
-- D4、D5、D6 均尚未合并至 `develop`，也未部署。合并顺序必须为 D4 → D5 → D6；每次合并后都需重新检查后续 PR 的差异基线和目标分支 CI。真实校园边界 GeoJSON 导入、四类角色浏览器人工验收和最终代码审查仍待完成。
-
+- D4：PR #13 为 Draft，目标 `develop`。代码提交 `2488936cdeca` 对应 Run #719，Backend、Frontend、Database Integration 3/3 成功；D4-2 40 项、D4-3 49 项 HTTP 检查、真实浏览器维修流程及 V3→V17 存量升级通过。D4 分支随后新增 docs-only 提交 `be1e5e56`，其新 CI 需单独核验。人工验收和 PR 代码审查仍待完成。
+- D5：PR #14 为 Draft，目标 `develop`，head `18d7d75104fc` 对应 Run #691，3/3 成功；D5 50 项 HTTP/真实浏览器验收返修和 V17→V19 存量升级通过。人工验收和 PR 代码审查仍待完成。
+- D6：PR #15 为 Draft，目标 `develop`，head `e65062449228` 对应 Run #712，3/3 成功；D6 GIS 56 项 HTTP 检查、D4/D5 回归及 V3→V20 存量升级通过。真实校园边界导入、四角色浏览器人工验收和坐标质量业务复核仍待完成。
+- D7：PR #16 为 Draft，目标 `develop`，head `288810bb67f6` 对应 Run #717，3/3 成功；Backend 57 项、Frontend 13 项 Playwright、Database Integration 34 步全部通过，D7 规则 16 项、预测 30 项、预警 87 项 HTTP 检查及 V3→V22、每日调度/重启恢复均通过。脱敏真实数据抽样、业务管理员浏览器人工验收和最终代码审查仍待完成。
+- PR #13–#16 均未合并，当前不部署。合并顺序必须为 D4 → D5 → D6 → D7；每次上游合并后重新检查下游 PR 差异基线和完整 CI。当前不修改 `main`。
 
 ## D6 GIS 历史边界版本补强
 

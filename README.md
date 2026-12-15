@@ -2,7 +2,7 @@
 
 本仓库用于建设单校区试点的公共设施报修、工单协同、维修验收、GIS 分析与预测预警平台。
 
-> 当前阶段（2026-12-15）：D0、D1、D2-1 至 D2-4、D3 已进入 `develop`。D4 派单与维修位于 PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13)，仍为 Draft，CI Run [#432](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49108251007) 的 Backend、Frontend、Database Integration 3/3 通过，人工业务验收待完成。D5 专业验收与返修位于 PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14)，仍为 Draft，目标分支已是 `develop`，开发基线包含 D4。D5 最新 CI Run [#509](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49236569349) 3/3 通过；Run #507、#508 的功能与回归提交也均为 3/3。验证覆盖 Backend 24 项测试、Frontend Lint/TypeScript/Build/Playwright、D1–D4 回归、D5 48 项 HTTP 与真实浏览器验收/返修/第二轮维修/最终验收/双管理员特殊终止，以及 V3→V17、V17→V19 存量升级和历史数据一致性。D5 自动化验收通过，但 D4/D5 真实业务人工验收和 PR 代码审查尚未完成；必须先处理 D4 PR #13，再处理 D5 PR #14。当前不合并、不部署公网。
+> 当前阶段（2026-12-16）：D0–D3 已合入 `develop`。D4 PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13)、D5 PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14)、D6 PR [#15](https://github.com/LvJiaJun2005/Web_coursetask/pull/15)、D7 PR [#16](https://github.com/LvJiaJun2005/Web_coursetask/pull/16) 均保持 Draft、目标分支为 `develop`、尚未合并。最新已完成的代码 CI 分别为 D4 Run #719、D5 Run #691、D6 Run #712、D7 Run #717，均为 Backend、Frontend、Database Integration 3/3 成功。累计验证覆盖 D4-2 40 项、D4-3 49 项、D5 50 项、D6 56 项、D7 规则 16 项/预测 30 项/预警 87 项 HTTP 检查，Backend 57 项测试、Frontend 13 项 Playwright、V3→V22 存量升级及每日调度/重启恢复。D4–D7 真实业务人工验收、真实校园边界导入、脱敏真实数据抽样及 PR 代码审查仍待完成；依赖顺序 D4 → D5 → D6 → D7。当前不合并、不部署公网、不修改 `main`。
 
 ## 技术基线
 
@@ -175,7 +175,7 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 见 [D4 派单与维修工程说明](docs/engineering/d4-dispatch-repair.md)。功能分支已实现普通/强制派单、维修人员接收/拒绝、超时记录、维修资质校验、维修轮次、追加式维修时间轴、安全到场确认、维修证据和维修结果提交；提交后工单进入待验收，不允许 D4 绕过 D5 直接结单。D4 使用 V10–V17 增量迁移。
 
 - PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13) 仍为 Draft，目标为 `develop`，尚未合并。
-- CI [Run #432](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49108251007) 的 Backend、Frontend、Database Integration 均通过（3/3）。
+- 历史 Run #432 已通过；当前 D4 代码提交 `2488936cdeca` 对应 [Run #719](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49588478994)，Backend、Frontend、Database Integration 3/3 成功。D4-2 40 项、D4-3 49 项 HTTP 检查和真实浏览器流程通过，V3→V17 存量升级通过；PR #13 后续 docs-only 提交 `be1e5e56` 的新 CI 需单独核验。
 - 真实业务人工验收仍待完成；CI 通过不等于 D4 已完成发布。
 
 ## D5 专业验收、返修与特殊终止
@@ -183,8 +183,8 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 见 [D5 专业验收、返修闭环与特殊终止说明](docs/engineering/d5-acceptance-rework.md)。D5 使用 V18–V19 增量迁移，提供追加式验收指派历史、验收结论与检查项、拒绝验收后的返修闭环，以及双业务管理员审批的特殊终止。返修沿用原工单编号并调用 D4 维修流程创建下一维修轮次。
 
 - PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14) 仍为 Draft，当前目标分支为 `develop`，开发基线包含 D4，尚未合并。
-- 历史问题 Run #457–#506 已逐项修复；完整验证以当前 head 对应的 Run #508 为准。
-- CI [Run #507](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49223143354)、[Run #508](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49224709799) 与最新 [Run #509](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49236569349) 均完成 3/3：Backend 24 项测试通过；Frontend Lint、TypeScript、Build、Playwright 通过；Database Integration 通过 D1–D4 回归、D5 48 项 HTTP/真实浏览器验收返修测试，以及 V3→V17、V17→V19 存量升级链。V17→V19 迁移前后工单、指派、维修轮次、验收决定、事件和通知历史保持一致。
+- 历史问题 Run #457–#506 已逐项修复；当前 D5 head `18d7d75104fc` 对应 Run #691，完整验证以该运行的 3/3 结果为准。
+- 当前 D5 head 的 [Run #691](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49564871542) 完成 3/3：Database Integration 通过 D4-1、D4-2（40 项 HTTP）、D4-3（49 项 HTTP）回归，D5 50 项 HTTP/真实浏览器验收返修测试，以及 V3→V17、V17→V19 存量升级链；迁移前后工单、指派、维修轮次、验收决定、事件和通知历史保持一致。Backend、Frontend、Database Integration 均成功。
 - D5 自动化验收已通过；仍待 D4/D5 真实业务人工验收和 PR 代码审查。PR #13 必须先于 PR #14 合并；PR #14 当前已经以 `develop` 为目标，D4 合并后需确认差异仅剩 D5 增量并再次核验完整 CI。当前不合并、不部署、不修改 `main`。
 - 特殊终止审批保留申请时工单快照，并记录决策时的当前状态与版本；过期申请仍可由另一名管理员拒绝，审批通过则必须重新验证当前工单状态。CI 按 PR 分组并发，同一 PR 新提交会取消过时运行。
 
@@ -196,7 +196,7 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - PR [#15](https://github.com/LvJiaJun2005/Web_coursetask/pull/15) 为 D6 Draft PR，基于 D5 最新提交，依赖 D4 PR #13 与 D5 PR #14 的既有业务基线；当前仍未合并。
 - D6 初始 CI [Run #510](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49284694009) 暴露 GIS Service Java 文本块语法错误，后续已修复。
 - [Run #541](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49358860828)：Backend、Frontend 通过；D3/D4/D5 回归和 V3→V20 存量升级链继续执行。D6 测试在调用区域统计后未重新请求地图数据，误将上一响应用于 GeoJSON 断言；该运行在 D6 阶段提前失败，未执行 V19→V20 升级。已在同一测试脚本中恢复地图响应，并补充维修人员工单空间元数据脱敏断言。
-- [Run #542](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49359860869)：Backend、Frontend、Database Integration 3/3 全部通过。Frontend Lint、TypeScript、Build、Playwright 全部通过；D3/D4/D5 回归通过；D6 GIS 40 项 HTTP 检查通过；V3→V20 完整存量升级链通过，特别验证 V19→V20 的工单空间快照回填、既有工单/设施/维修/验收/事件/通知/位置历史不变、不可变触发器和 GIS 质量台账运行账号只读权限。
+- 历史 [Run #542](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49359860869) 通过；当前 D6 head `e65062449228` 对应 [Run #712](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49573916044)，Backend、Frontend、Database Integration 3/3 成功，D6 GIS 56 项 HTTP 检查通过；D3/D4/D5 回归、V3→V20 存量升级、V19→V20 空间快照回填、历史数据保持、不可变触发器和 GIS 质量台账只读权限均通过。
 - Run #544 文档复核同样 3/3 通过，但发生在 Leaflet/ECharts 前端重构之前。Run #545 因真实后端浏览器登录停留在 `/login` 被取消，不计为成功验收。Run #546 针对 Leaflet/ECharts 重构排队中；本次区域 ID 筛选及回归测试提交必须重新取得完整 CI 结果，不能沿用此前通过记录。
 - [Run #514](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49301783984) 的 Backend Verify 通过；Database Integration 发现 V20 快照保护触发器对 geometry 使用等值比较，导致既有 D4 优先级更新返回 500。已改为比较 EWKB。该运行的 Frontend Job 在下载 setup-node action 时因本机 runner 代理访问 codeload 超时，未进入前端构建。
 - [Run #516](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49307110364) 的 Backend 和 Frontend 均通过；D4-1、D4-2、D4-3 与 D5 集成测试通过。D6 集成测试发现它引用了 D2 已被重命名并替换的旧设施名称，导致 fixture 查询为空。现已改为引用有效替换设施，并进一步独立抑制公开热力图的事件数、受影响设施数和未完成工单数，避免次级指标泄露小样本数据；下一轮 CI 待验证。
@@ -213,7 +213,7 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - [Run #533](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49340753125)：Backend、Frontend、Database Integration 3/3 全部通过；D6 28 项 HTTP 检查通过，D3/D4/D5 回归通过，V3→V20 存量升级链全部通过，特别验证 V19→V20 空间快照回填、历史记录保留、不可变触发器及 GIS 质量台账运行账户只读权限。当前代码审查又发现公开地图返回了 `verification` 状态及未核验数量汇总，与“公众不接触内部质量元数据”的权限边界不一致；已修正为公开 DTO 不返回该字段和内部汇总，并补充自动化断言，等待下一轮 CI。
 - [Run #536](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49348495012) 第 2 次尝试最终 3/3 通过：Backend Maven Verify、Frontend Lint/TypeScript/Build/Playwright、Database Integration 均成功。数据库集成通过 D3/D4/D5 回归、D6 GIS 28 项 HTTP 检查及 V3→V20 完整存量升级链；V19→V20 验证工单空间快照回填、历史数据不变、触发器恢复和 GIS 质量台账运行账号只读权限。首次尝试仅因自托管 runner 下载 setup-node action 超时，单独重跑 Frontend Job 后成功。公开地图 DTO 已移除 verification 状态及内部质量汇总，新增断言已通过。
 - D6 公开地图不返回工单和坐标质量问题；未核验坐标不提供精确位置，公开 DTO 不暴露 verification 状态及内部质量汇总。公众热力图执行小样本抑制；业务管理员的可见范围取 GIS、区域、设施和工单权限交集。
-- 当前 D6 地图已接入 Leaflet 1.9.4，本地图层使用数据库返回的 GeoJSON；趋势和分类图表使用 ECharts 5.6.0。未接入第三方在线瓦片、地理编码或导航服务。真实校园边界导入、四角色浏览器人工验收和当前提交的完整 CI 仍待完成。
+- 当前 D6 地图已接入 Leaflet 1.9.4，本地图层使用数据库返回的 GeoJSON；趋势和分类图表使用 ECharts 5.6.0。未接入第三方在线瓦片、地理编码或导航服务。Run #712 已验证当前 D6 代码及 G12 回归；真实校园边界导入、四角色浏览器人工验收和坐标质量问题业务复核仍待完成。
 - 目前不合并、不部署、不修改 main/develop。真实校园边界导入、不同角色浏览器人工验收及代码审查仍需单独完成。
 
 
@@ -254,3 +254,18 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - 已在 `frontend/src/api.ts` 补齐预测批次、预测规则、模拟预警预览、故障预警列表/详情/动作/快照的响应类型和请求方法；将 `NotificationItem.resourceType` 扩展为包含 `FAULT_ALERT`。接口路径、请求字段和响应结构按 D7 Controller/Service 实际契约定义。
 - Database Integration 的 D7 runs 集成测试预期区域重叠请求返回 HTTP 409，但测试 JSON 使用了 `scopeRegionId`；后端 `CreateRunRequest` 实际绑定字段为 `regionId`，导致请求先触发 400 参数校验。已修正 `scripts/tests/d7-runs.sh` 的测试请求字段为 `regionId`，并补充注释，保持后端验证逻辑不变。
 - 上述修复已提交到 D7 分支；本次代码修复尚待新的完整 CI（Frontend type-check/build、Backend、Database Integration）验证。D5 PR #14 与 D6 PR #15 的当前最新 CI 均为 3/3 成功；D4 PR #13 当前仍排队。
+
+
+## 2026-12-16 D4–D7 累计 CI 复核
+
+| 阶段 | PR / 当前代码 head | 最新已完成代码 CI | Database Integration 关键结果 |
+|---|---|---|---|
+| D4 | #13 / `2488936cdeca` | [Run #719](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49588478994)，3/3 | D4-1 派单、D4-2 40 项资质 HTTP、D4-3 49 项维修 HTTP、V3→V17 升级 |
+| D5 | #14 / `18d7d75104fc` | [Run #691](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49564871542)，3/3 | D5 50 项 HTTP/真实浏览器验收返修、V17→V19 升级 |
+| D6 | #15 / `e65062449228` | [Run #712](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49573916044)，3/3 | D6 56 项 GIS HTTP、PostGIS、G12 历史边界、V19→V20 升级 |
+| D7 | #16 / `288810bb67f6` | [Run #717](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49587884324)，3/3 | D7 规则 16 项、预测 30 项、预警 87 项 HTTP；V20→V22、调度/重试/重启恢复 |
+
+- Run #717 的 Backend 57 项测试、Frontend 13 项 Playwright 测试、Database Integration 34 个步骤全部通过。
+- 四个 PR 均仍为 Draft，目标分支均为 `develop`；目前没有合并、没有部署、没有修改 `main`。PR Review 与 inline review thread 均尚无记录。
+- D4 PR #13 随后新增 docs-only 提交 `be1e5e56`；D7 本次文档同步也会形成新的 docs-only head。以上新 head 均需以其自身后续完整 CI 结果复核，不能把本表旧代码 head 的 CI 直接视为新 head 的验证。
+- 真实业务人工验收仍须单独完成：D4/D5 业务流程、D6 真实校园边界和四角色浏览器验收、D7 脱敏真实数据抽样及业务管理员验收。合并顺序保持 D4 → D5 → D6 → D7。
