@@ -105,7 +105,7 @@ public class PredictionRunService {
             FROM app.prediction_runs
             WHERE scope_region_ids <@ %s
             ORDER BY created_at DESC,id DESC LIMIT ?
-            """.formatted(array), this::mapRun, args.toArray());
+            """.formatted(array), (rs,rowNum) -> mapRun(rs), args.toArray());
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -159,7 +159,7 @@ public class PredictionRunService {
             WHERE snapshot_type='FACILITY_RISK' AND target_facility_id=?
               AND target_region_id IN (%s)
             ORDER BY data_cutoff_at DESC,id DESC LIMIT ?
-            """.formatted(placeholders(regions.size())), this::mapSnapshot, snapshotArgs.toArray());
+            """.formatted(placeholders(regions.size())), (rs,rowNum) -> mapSnapshot(rs), snapshotArgs.toArray());
         facility.put("riskHistory",history);
         facility.put("latestRisk",history.isEmpty() ? null : history.getFirst());
         return facility;
@@ -213,7 +213,7 @@ public class PredictionRunService {
         args.add(runId);
         if (selected != null) args.add(selected);
         args.add(limit);
-        return jdbc.query(sql, this::mapSnapshot, args.toArray());
+        return jdbc.query(sql, (rs,rowNum) -> mapSnapshot(rs), args.toArray());
     }
 
     private Reservation reserve(AppUserPrincipal actor, String rawKey, CreateRunRequest body) {
