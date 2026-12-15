@@ -49,6 +49,7 @@ public class GisService {
     private record Scope(List<Long> boundaryRegions, List<Long> facilityRegions, List<Long> orderRegions,
                          boolean publicUser, boolean administrator, boolean technician, boolean acceptor) {}
     private record EventStats(long events, long affectedFacilities) {}
+    private record RegionVersionKey(long regionId, Long boundaryVersionId) {}
     private record CountPair(long verified, long total) {}
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -99,14 +100,19 @@ public class GisService {
         Window window = window(filter.from(), filter.to(), filter.period());
         Scope scope = scope(actor, filter.regionId());
 
-        List<Map<String,Object>> regionRows = queryHeatRegions(scope.boundaryRegions());
-        Map<Long,EventStats> events = queryEventStats(scope.orderRegions(), filter, window, scope.publicUser());
+        // Event geometry is selected by the boundary version effective during the event period.
+        // Open-work-order counts remain a query-time snapshot and use the current boundary version.
+        List<Map<String,Object>> regionRows = queryHeatRegions(scope.boundaryRegions(), scope.orderRegions(), window, metric);
+        Map<RegionVersionKey,EventStats> events = queryEventStats(scope.orderRegions(), filter, window, scope.publicUser());
+        Map<Long,Long> eventTotalsByRegion = new LinkedHashMap<>();
+        events.forEach((key,value) -> eventTotalsByRegion.merge(key.regionId(),value.events(),Long::sum));
         Map<Long,Long> denominators = queryFacilityDenominators(scope.facilityRegions(), window.to(),
             filter.facilityCategoryId(), scope.publicUser());
         Map<Long,Long> openCounts = queryOpenCounts(scope.orderRegions(), filter, scope.publicUser());
         Map<Long,CountPair> coverage = scope.administrator()
             ? queryCoordinateCoverage(scope.facilityRegions(), filter.facilityCategoryId(), false)
             : Map.of();
+
         List<Map<String,Object>> distribution = queryFaultDistribution(scope.orderRegions(), filter, window, scope.publicUser());
         List<Map<String,Object>> trend = queryTrend(scope.orderRegions(), filter, window, scope.publicUser());
 
@@ -115,63 +121,89 @@ public class GisService {
         long totalOpenWorkOrders = 0;
         long totalRateEvents = 0;
         long totalFacilityDenominator = 0;
-        long suppressedRegions = 0;
-        long suppressedEventRegions = 0;
-        long suppressedOpenWorkOrderRegions = 0;
+        Set<Long> denominatorRegions = new LinkedHashSet<>();
+        Set<Long> suppressedRegions = new LinkedHashSet<>();
+        Set<Long> suppressedEventRegions = new LinkedHashSet<>();
+        Set<Long> suppressedOpenWorkOrderRegions = new LinkedHashSet<>();
+
         for (Map<String,Object> raw : regionRows) {
             long id = number(raw.get("id"));
-            EventStats event = events.getOrDefault(id, new EventStats(0,0));
+            Object rawBoundaryVersionId = raw.get("boundaryVersionId");
+            Long boundaryVersionId = rawBoundaryVersionId == null
+                ? null : ((Number)rawBoundaryVersionId).longValue();
+            boolean currentBoundaryVersion = Boolean.TRUE.equals(raw.get("currentBoundaryVersion"));
+            EventStats event = events.getOrDefault(new RegionVersionKey(id,boundaryVersionId),new EventStats(0,0));
+            long regionEventTotal = eventTotalsByRegion.getOrDefault(id,0L);
+            // Do not disclose a zero for one boundary version when the same region has events
+            // under another version; the version row is retained as NO_DATA instead.
+            boolean emptyVersionWithinActiveRegion = scope.publicUser() && event.events()==0 && regionEventTotal>0;
             long denominator = denominators.getOrDefault(id,0L);
-            long open = openCounts.getOrDefault(id,0L);
-            CountPair pair = coverage.getOrDefault(id,new CountPair(0,0));
+            long open = currentBoundaryVersion ? openCounts.getOrDefault(id,0L) : 0L;
+            CountPair pair = currentBoundaryVersion
+                ? coverage.getOrDefault(id,new CountPair(0,0)) : new CountPair(0,0);
             boolean canReadOrders = scope.orderRegions().contains(id);
             boolean canReadFacilities = scope.facilityRegions().contains(id);
             double rate = denominator == 0 ? 0d : event.events() * 100d / denominator;
             double coverageRate = pair.total() == 0 ? 0d : pair.verified() * 100d / pair.total();
-            boolean suppressEvents = scope.publicUser() && event.events() < 3;
-            boolean suppressAffectedFacilities = scope.publicUser() && event.affectedFacilities() < 3;
-            boolean suppressOpenWorkOrders = scope.publicUser() && (event.events() < 3 || open < 3);
-            boolean suppressed = "OPEN_WORK_ORDERS".equals(metric) ? suppressOpenWorkOrders : suppressEvents;
-            if (suppressed) suppressedRegions++;
-            if (suppressEvents) suppressedEventRegions++;
-            if (suppressOpenWorkOrders) suppressedOpenWorkOrderRegions++;
-            if (canReadOrders && !suppressEvents) totalEvents += event.events();
-            if (canReadOrders && !suppressOpenWorkOrders) totalOpenWorkOrders += open;
-            if (canReadOrders && canReadFacilities && !suppressEvents) {
+
+            boolean suppressEvents = scope.publicUser()
+                && (emptyVersionWithinActiveRegion ? false : event.events()<3);
+            boolean suppressAffectedFacilities = scope.publicUser()
+                && (emptyVersionWithinActiveRegion ? false : event.affectedFacilities()<3);
+            boolean suppressOpenWorkOrders = currentBoundaryVersion && scope.publicUser()
+                && (regionEventTotal<3 || open<3);
+            boolean suppressed = "OPEN_WORK_ORDERS".equals(metric)
+                ? currentBoundaryVersion && suppressOpenWorkOrders : suppressEvents;
+            if (suppressed) suppressedRegions.add(id);
+            if (suppressEvents) suppressedEventRegions.add(id);
+            if (currentBoundaryVersion && suppressOpenWorkOrders) suppressedOpenWorkOrderRegions.add(id);
+
+            if (canReadOrders && !suppressEvents && !emptyVersionWithinActiveRegion)
+                totalEvents += event.events();
+            if (canReadOrders && currentBoundaryVersion && !suppressOpenWorkOrders)
+                totalOpenWorkOrders += open;
+            if (canReadOrders && canReadFacilities && !suppressEvents && !emptyVersionWithinActiveRegion) {
                 totalRateEvents += event.events();
-                totalFacilityDenominator += denominator;
+                if (denominatorRegions.add(id)) totalFacilityDenominator += denominator;
             }
 
             Map<String,Object> item = new LinkedHashMap<>();
-            item.put("regionId", id);
-            item.put("regionCode", raw.get("regionCode"));
-            item.put("regionName", raw.get("regionName"));
-            item.put("boundaryVersion", raw.get("boundaryVersion"));
-            item.put("geometry", parseGeometry(raw.get("geometry")));
-            item.put("eventCount", suppressEvents || !canReadOrders ? null : event.events());
-            item.put("affectedFacilityCount", suppressAffectedFacilities || !canReadOrders ? null : event.affectedFacilities());
-            item.put("inServiceFacilityCount", canReadFacilities ? denominator : null);
-            item.put("eventRatePer100Facilities", suppressEvents || !canReadOrders || !canReadFacilities || denominator==0
-                ? null : round(rate));
-            item.put("openWorkOrderCount", suppressOpenWorkOrders || !canReadOrders ? null : open);
+            item.put("regionId",id);
+            item.put("regionCode",raw.get("regionCode"));
+            item.put("regionName",raw.get("regionName"));
+            item.put("boundaryVersionId",boundaryVersionId);
+            item.put("boundaryVersion",raw.get("boundaryVersion"));
+            item.put("boundaryEffectiveFrom",raw.get("boundaryEffectiveFrom"));
+            item.put("currentBoundaryVersion",currentBoundaryVersion);
+            item.put("geometry",parseGeometry(raw.get("geometry")));
+            item.put("eventCount",suppressEvents || !canReadOrders || emptyVersionWithinActiveRegion
+                ? null : event.events());
+            item.put("affectedFacilityCount",suppressAffectedFacilities || !canReadOrders || emptyVersionWithinActiveRegion
+                ? null : event.affectedFacilities());
+            item.put("inServiceFacilityCount",canReadFacilities ? denominator : null);
+            item.put("eventRatePer100Facilities",suppressEvents || !canReadOrders || !canReadFacilities
+                || denominator==0 || emptyVersionWithinActiveRegion ? null : round(rate));
+            item.put("openWorkOrderCount",currentBoundaryVersion && !suppressOpenWorkOrders && canReadOrders ? open : null);
             if (scope.administrator()) {
-                item.put("coordinateCoveragePercent", canReadFacilities ? round(coverageRate) : null);
-                item.put("coordinateVerifiedCount", canReadFacilities ? pair.verified() : null);
-                item.put("coordinateFacilityCount", canReadFacilities ? pair.total() : null);
+                item.put("coordinateCoveragePercent",currentBoundaryVersion && canReadFacilities ? round(coverageRate) : null);
+                item.put("coordinateVerifiedCount",currentBoundaryVersion && canReadFacilities ? pair.verified() : null);
+                item.put("coordinateFacilityCount",currentBoundaryVersion && canReadFacilities ? pair.total() : null);
             }
-            item.put("suppressed", suppressed);
-            item.put("eventCountSuppressed", suppressEvents);
-            item.put("affectedFacilityCountSuppressed", suppressAffectedFacilities);
-            item.put("openWorkOrderCountSuppressed", suppressOpenWorkOrders);
-            item.put("suppressionLabel", suppressed ? "样本量较少" : null);
+            item.put("suppressed",suppressed);
+            item.put("eventCountSuppressed",suppressEvents);
+            item.put("affectedFacilityCountSuppressed",suppressAffectedFacilities);
+            item.put("openWorkOrderCountSuppressed",currentBoundaryVersion && suppressOpenWorkOrders);
+            item.put("suppressionLabel",suppressed ? "样本量较少" : null);
             Object value = switch (metric) {
-                case "EVENT_RATE_PER_100" -> suppressEvents || !canReadOrders || !canReadFacilities || denominator==0
-                    ? null : round(rate);
-                case "OPEN_WORK_ORDERS" -> suppressOpenWorkOrders || !canReadOrders ? null : open;
-                default -> suppressEvents || !canReadOrders ? null : event.events();
+                case "EVENT_RATE_PER_100" -> suppressEvents || !canReadOrders || !canReadFacilities
+                    || denominator==0 || emptyVersionWithinActiveRegion ? null : round(rate);
+                case "OPEN_WORK_ORDERS" -> !currentBoundaryVersion || suppressOpenWorkOrders || !canReadOrders
+                    ? null : open;
+                default -> suppressEvents || !canReadOrders || emptyVersionWithinActiveRegion ? null : event.events();
             };
-            item.put("value", value);
-            item.put("heatLevel", suppressed ? "SUPPRESSED" : heatLevel(metric, value));
+            item.put("value",value);
+            item.put("heatLevel",("OPEN_WORK_ORDERS".equals(metric) && !currentBoundaryVersion)
+                || emptyVersionWithinActiveRegion ? "NO_DATA" : suppressed ? "SUPPRESSED" : heatLevel(metric,value));
             regions.add(item);
         }
 
@@ -182,10 +214,10 @@ public class GisService {
         boolean suppressedTrendBuckets = scope.publicUser() &&
             trend.stream().anyMatch(row -> row.get("eventCount") == null);
         boolean suppressEventSummary = scope.publicUser() &&
-            (suppressedEventRegions > 0 || suppressedCategoryBuckets || suppressedTrendBuckets);
-        boolean suppressMetricSummary = scope.publicUser() && (suppressedRegions > 0 ||
+            (!suppressedEventRegions.isEmpty() || suppressedCategoryBuckets || suppressedTrendBuckets);
+        boolean suppressMetricSummary = scope.publicUser() && (!suppressedRegions.isEmpty() ||
             (("EVENT_COUNT".equals(metric) || "EVENT_RATE_PER_100".equals(metric)) && suppressEventSummary));
-        boolean suppressOpenSummary = scope.publicUser() && suppressedOpenWorkOrderRegions>0;
+        boolean suppressOpenSummary = scope.publicUser() && !suppressedOpenWorkOrderRegions.isEmpty();
         Object aggregateRate = suppressEventSummary || totalFacilityDenominator==0 ? null :
             round(totalRateEvents*100d/totalFacilityDenominator);
         Object metricValue = suppressMetricSummary ? null : switch(metric) {
@@ -193,33 +225,33 @@ public class GisService {
             case "OPEN_WORK_ORDERS" -> totalOpenWorkOrders;
             default -> totalEvents;
         };
-        summary.put("totalEventCount", suppressEventSummary ? null : totalEvents);
-        summary.put("totalOpenWorkOrderCount", suppressOpenSummary ? null : totalOpenWorkOrders);
-        summary.put("aggregateEventRatePer100Facilities", aggregateRate);
-        summary.put("totalMetricValue", metricValue);
-        summary.put("metricLabel", metricLabel(metric));
-        summary.put("suppressedRegionCount", suppressedRegions);
-        summary.put("suppressedEventRegionCount", suppressedEventRegions);
-        summary.put("suppressedOpenWorkOrderRegionCount", suppressedOpenWorkOrderRegions);
+        summary.put("totalEventCount",suppressEventSummary ? null : totalEvents);
+        summary.put("totalOpenWorkOrderCount",suppressOpenSummary ? null : totalOpenWorkOrders);
+        summary.put("aggregateEventRatePer100Facilities",aggregateRate);
+        summary.put("totalMetricValue",metricValue);
+        summary.put("metricLabel",metricLabel(metric));
+        summary.put("suppressedRegionCount",suppressedRegions.size());
+        summary.put("suppressedEventRegionCount",suppressedEventRegions.size());
+        summary.put("suppressedOpenWorkOrderRegionCount",suppressedOpenWorkOrderRegions.size());
         if (scope.administrator()) {
-            summary.put("coordinateCoveragePercent", aggregateCoverage(coverage));
+            summary.put("coordinateCoveragePercent",aggregateCoverage(coverage));
         }
-        summary.put("metric", metric);
-        summary.put("unit", metricUnit(metric));
+        summary.put("metric",metric);
+        summary.put("unit",metricUnit(metric));
 
         Map<String,Object> result = new LinkedHashMap<>();
-        result.put("generatedAt", Instant.now().toString());
-        result.put("period", Map.of("from",window.from().toString(),"to",window.to().toString(),
+        result.put("generatedAt",Instant.now().toString());
+        result.put("period",Map.of("from",window.from().toString(),"to",window.to().toString(),
             "semantics","[from,to)","timeZone",timeZone));
-        result.put("metric", metric);
-        result.put("thresholds", metricThresholds(metric));
-        result.put("regions", regions);
-        result.put("faultCategoryDistribution", distribution);
-        result.put("trend", trend);
-        result.put("summary", summary);
-        result.put("notice", scope.publicUser()
-            ? "公众视图对区域事件、受影响设施、未结工单、故障类别和趋势时间桶分别执行小样本抑制；存在被抑制的区域或分类/时间桶时，不返回可用于反推隐藏数量的事件总量及单位设施故障率。"
-            : "故障事件按工单编号去重；返修轮次不重复计为故障事件。");
+        result.put("metric",metric);
+        result.put("thresholds",metricThresholds(metric));
+        result.put("regions",regions);
+        result.put("faultCategoryDistribution",distribution);
+        result.put("trend",trend);
+        result.put("summary",summary);
+        result.put("notice",scope.publicUser()
+            ? "公众视图按区域边界版本分组统计，并对事件、受影响设施、未结工单、故障类别和趋势时间桶分别执行小样本抑制；存在被抑制的数据时，不返回可用于反推隐藏数量的事件总量及单位设施故障率。"
+            : "故障事件按工单创建时的区域与边界版本快照统计；跨边界版本的历史事件分别绘制，返修轮次不重复计为故障事件。未结工单和坐标有效率为当前快照。");
         return result;
     }
 
@@ -500,40 +532,99 @@ public class GisService {
         return jdbc.queryForList(sql+" ORDER BY q.detected_at DESC,q.id DESC LIMIT 200",args.toArray());
     }
 
-    private List<Map<String,Object>> queryHeatRegions(List<Long> regions) {
+    private List<Map<String,Object>> queryHeatRegions(List<Long> regions,List<Long> orderRegions,
+        Window window,String metric) {
         if (regions.isEmpty()) return List.of();
-        return jdbc.queryForList("""
+        String sql = """
+            WITH versioned AS (
+              SELECT b.id,b.region_id,b.version,b.boundary,b.effective_from,
+                LEAD(b.effective_from) OVER(PARTITION BY b.region_id ORDER BY b.effective_from,b.version) AS effective_to
+              FROM app.region_boundary_versions b WHERE b.region_id IN (%s)
+            ),
+            current_versions AS (
+              SELECT DISTINCT ON(region_id) id,region_id
+              FROM app.region_boundary_versions
+              WHERE region_id IN (%s) AND effective_from<=CURRENT_TIMESTAMP
+              ORDER BY region_id,effective_from DESC,version DESC
+            )
             SELECT r.id,r.region_code AS "regionCode",r.region_name AS "regionName",
-              b.version AS "boundaryVersion",public.ST_AsGeoJSON(b.boundary) AS geometry
+              v.id AS "boundaryVersionId",v.version AS "boundaryVersion",
+              v.effective_from AS "boundaryEffectiveFrom",
+              public.ST_AsGeoJSON(v.boundary) AS geometry,
+              (v.id IS NOT DISTINCT FROM cv.id) AS "currentBoundaryVersion"
             FROM app.regions r
-            LEFT JOIN LATERAL (SELECT x.* FROM app.region_boundary_versions x
-              WHERE x.region_id=r.id AND x.effective_from<=CURRENT_TIMESTAMP
-              ORDER BY x.effective_from DESC,x.version DESC LIMIT 1) b ON TRUE
+            LEFT JOIN current_versions cv ON cv.region_id=r.id
+            LEFT JOIN versioned v ON v.region_id=r.id AND (
+              (?='OPEN_WORK_ORDERS' AND v.id IS NOT DISTINCT FROM cv.id)
+              OR (?<>'OPEN_WORK_ORDERS' AND (v.id IS NOT DISTINCT FROM cv.id OR
+                (v.effective_from<? AND (v.effective_to IS NULL OR v.effective_to>?))))
+            )
             WHERE r.id IN (%s) AND r.status='ACTIVE'
               AND NOT EXISTS(SELECT 1 FROM app.regions c WHERE c.parent_id=r.id AND c.status='ACTIVE')
-            ORDER BY r.id
-            """.formatted(placeholders(regions)),regions.toArray());
+            ORDER BY r.id,v.effective_from,v.version
+            """.formatted(placeholders(regions),placeholders(regions),placeholders(regions));
+        List<Object> args = new ArrayList<>();
+        args.addAll(regions);
+        args.addAll(regions);
+        args.add(metric);
+        args.add(metric);
+        args.add(Timestamp.from(window.to()));
+        args.add(Timestamp.from(window.from()));
+        args.addAll(regions);
+        List<Map<String,Object>> rows = jdbc.queryForList(sql,args.toArray());
+        if (orderRegions.isEmpty()) return rows;
+
+        String unversionedSql = """
+            SELECT DISTINCT r.id,r.region_code AS "regionCode",r.region_name AS "regionName",
+              NULL::bigint AS "boundaryVersionId",NULL::integer AS "boundaryVersion",
+              NULL::timestamptz AS "boundaryEffectiveFrom",NULL::text AS geometry,
+              FALSE AS "currentBoundaryVersion"
+            FROM app.regions r
+            JOIN app.work_orders w ON w.region_id_snapshot=r.id
+            WHERE r.id IN (%s) AND r.status='ACTIVE'
+              AND w.created_at>=? AND w.created_at<? AND w.status<>'CANCELLED'
+              AND w.region_boundary_version_id IS NULL
+            """.formatted(placeholders(orderRegions));
+        List<Object> unversionedArgs = new ArrayList<>(orderRegions);
+        unversionedArgs.add(Timestamp.from(window.from()));
+        unversionedArgs.add(Timestamp.from(window.to()));
+        Set<RegionVersionKey> existing = new LinkedHashSet<>();
+        for (Map<String,Object> row : rows) {
+            Object rawVersionId = row.get("boundaryVersionId");
+            Long versionId = rawVersionId == null ? null : ((Number)rawVersionId).longValue();
+            existing.add(new RegionVersionKey(number(row.get("id")),versionId));
+        }
+        for (Map<String,Object> row : jdbc.queryForList(unversionedSql,unversionedArgs.toArray())) {
+            RegionVersionKey key = new RegionVersionKey(number(row.get("id")),null);
+            if (existing.add(key)) rows.add(row);
+        }
+        return rows;
     }
 
-    private Map<Long,EventStats> queryEventStats(List<Long> regions,HeatmapFilter filter,Window window,boolean publicView) {
+    private Map<RegionVersionKey,EventStats> queryEventStats(List<Long> regions,HeatmapFilter filter,Window window,boolean publicView) {
         if (regions.isEmpty()) return Map.of();
         StringBuilder sql = new StringBuilder("""
-            SELECT w.region_id_snapshot AS "regionId",COUNT(DISTINCT w.id) AS events,
-              COUNT(DISTINCT w.facility_id) AS "affectedFacilities"
+            SELECT w.region_id_snapshot AS "regionId",w.region_boundary_version_id AS "boundaryVersionId",
+              COUNT(DISTINCT w.id) AS events,COUNT(DISTINCT w.facility_id) AS "affectedFacilities"
             FROM app.work_orders w
             JOIN app.facilities f ON f.id=w.facility_id
             WHERE w.region_id_snapshot IN (%s) AND w.created_at>=? AND w.created_at<?
               AND w.status<>'CANCELLED'
             """.formatted(placeholders(regions)));
         List<Object> args = new ArrayList<>(regions);
-        args.add(Timestamp.from(window.from())); args.add(Timestamp.from(window.to()));
+        args.add(Timestamp.from(window.from()));
+        args.add(Timestamp.from(window.to()));
         if (publicView) sql.append(" AND f.public_visible=TRUE");
         appendHeatFilters(sql,args,filter);
-        sql.append(" GROUP BY w.region_id_snapshot");
-        Map<Long,EventStats> result = new LinkedHashMap<>();
+        sql.append(" GROUP BY w.region_id_snapshot,w.region_boundary_version_id");
+        Map<RegionVersionKey,EventStats> result = new LinkedHashMap<>();
         jdbc.query(sql.toString(),rs -> {
-            while (rs.next()) result.put(rs.getLong("regionId"),
-                new EventStats(rs.getLong("events"),rs.getLong("affectedFacilities")));
+            while (rs.next()) {
+                Object rawVersionId = rs.getObject("boundaryVersionId");
+                Long boundaryVersionId = rawVersionId == null ? null : ((Number)rawVersionId).longValue();
+                result.put(new RegionVersionKey(rs.getLong("regionId"),boundaryVersionId),
+                    new EventStats(rs.getLong("events"),rs.getLong("affectedFacilities")));
+            }
             return null;
         },args.toArray());
         return result;
