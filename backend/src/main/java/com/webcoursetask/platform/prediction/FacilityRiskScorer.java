@@ -20,7 +20,7 @@ import java.util.Map;
 public final class FacilityRiskScorer {
     private final ZoneId zone;
 
-    public FacilityRiskScorer(org.springframework.beans.factory.annotation.Value("\u0024{gis.time-zone:Asia/Shanghai}") String timeZone) {
+    public FacilityRiskScorer(@org.springframework.beans.factory.annotation.Value("\u0024{gis.time-zone:Asia/Shanghai}") String timeZone) {
         this.zone = ZoneId.of(timeZone);
     }
 
