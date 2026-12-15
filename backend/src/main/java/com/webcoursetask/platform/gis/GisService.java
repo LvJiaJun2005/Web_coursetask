@@ -555,8 +555,8 @@ public class GisService {
             LEFT JOIN current_versions cv ON cv.region_id=r.id
             LEFT JOIN versioned v ON v.region_id=r.id AND (
               (?='OPEN_WORK_ORDERS' AND v.id IS NOT DISTINCT FROM cv.id)
-              OR (?<>'OPEN_WORK_ORDERS' AND v.effective_from<? AND
-                (v.effective_to IS NULL OR v.effective_to>?))
+              OR (?<>'OPEN_WORK_ORDERS' AND (v.id IS NOT DISTINCT FROM cv.id OR
+                (v.effective_from<? AND (v.effective_to IS NULL OR v.effective_to>?))))
             )
             WHERE r.id IN (%s) AND r.status='ACTIVE'
               AND NOT EXISTS(SELECT 1 FROM app.regions c WHERE c.parent_id=r.id AND c.status='ACTIVE')
