@@ -47,4 +47,4 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 
 prediction-alert 模块在 D2–D6 已验证的设施、故障报告、工单、维修、验收与 GIS 数据之上运行。规则版本不可变，规则激活记录追加式管理；预测批次必须保存数据截止时间、适用区域、规则版本和模拟标记；预测快照保留原始特征、标准化特征分数、权重及数据充分性，不能把缺失特征当作零风险。预警动作必须追加记录操作者、原因和前后状态，分区管理员只能操作当前授权区域。
 
-当前 D7 已完成 V21 数据库基础与规则版本管理 API；预测批次执行、业务特征提取、预警生命周期、通知联动和前端页面仍在开发，具体状态以 docs/engineering/d7-prediction-alerts.md 为准。
+当前 D7 已完成 V21 数据库基础、规则版本管理 API、F/R/W/T/A 设施风险批次计算与快照、区域 MA(3) 预测批次与历史快照；预警生成/去重与人工处置生命周期、通知联动、每日调度和前端页面仍在开发，具体状态以 docs/engineering/d7-prediction-alerts.md 为准。
