@@ -2,7 +2,7 @@
 
 本仓库用于建设单校区试点的公共设施报修、工单协同、维修验收、GIS 分析与预测预警平台。
 
-> 当前阶段（2026-12-15）：D0、D1、D2-1 至 D2-4、D3 已进入 develop。D4 派单与维修位于 Draft PR #13（Run #432 3/3 通过）；D5 专业验收与返修位于 Draft PR #14（Run #509 3/3 通过）；D6 GIS 位于 Draft PR #15（Run #552 3/3 通过）。D4→D5→D6→D7 仍按依赖顺序集成，PR #13–#16 均保持 Draft。D7 Draft PR #16 最新功能验证 Run #620（提交 `593805f8`）Backend、Frontend、Database Integration 3/3 通过：Backend 57 项测试、Frontend 13 项 Playwright 测试，D7 规则 API 16 项、预测批次 API 29 项、预警集成 87 项 HTTP 检查，V3→V22 存量升级和调度恢复全部通过。前端完成路由懒加载、移除未使用的 Element Plus 全量运行时并拆分 Vue/Leaflet/ECharts，最大 JS 分块 482.98 KB；ESLint 仍有 3,534 条警告、0 错误，作为非阻断清理项保留。P01–P25 自动化证据已逐项映射；脱敏真实数据抽样、业务管理员浏览器人工验收、并发/权限边界专项复核和最终代码审查仍待完成。当前不合并、不部署公网、不修改 `main`。
+> 当前阶段（2026-12-15）：D0、D1、D2-1 至 D2-4、D3 已进入 `develop`。D4 派单与维修位于 PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13)，仍为 Draft，CI Run [#432](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49108251007) 的 Backend、Frontend、Database Integration 3/3 通过，人工业务验收待完成。D5 专业验收与返修位于 PR [#14](https://github.com/LvJiaJun2005/Web_coursetask/pull/14)，仍为 Draft，目标分支已是 `develop`，开发基线包含 D4。D5 最新 CI Run [#509](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49236569349) 3/3 通过；Run #507、#508 的功能与回归提交也均为 3/3。验证覆盖 Backend 24 项测试、Frontend Lint/TypeScript/Build/Playwright、D1–D4 回归、D5 48 项 HTTP 与真实浏览器验收/返修/第二轮维修/最终验收/双管理员特殊终止，以及 V3→V17、V17→V19 存量升级和历史数据一致性。D5 自动化验收通过，但 D4/D5 真实业务人工验收和 PR 代码审查尚未完成；必须先处理 D4 PR #13，再处理 D5 PR #14。当前不合并、不部署公网。
 
 ## 技术基线
 
@@ -213,50 +213,20 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - [Run #533](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49340753125)：Backend、Frontend、Database Integration 3/3 全部通过；D6 28 项 HTTP 检查通过，D3/D4/D5 回归通过，V3→V20 存量升级链全部通过，特别验证 V19→V20 空间快照回填、历史记录保留、不可变触发器及 GIS 质量台账运行账户只读权限。当前代码审查又发现公开地图返回了 `verification` 状态及未核验数量汇总，与“公众不接触内部质量元数据”的权限边界不一致；已修正为公开 DTO 不返回该字段和内部汇总，并补充自动化断言，等待下一轮 CI。
 - [Run #536](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49348495012) 第 2 次尝试最终 3/3 通过：Backend Maven Verify、Frontend Lint/TypeScript/Build/Playwright、Database Integration 均成功。数据库集成通过 D3/D4/D5 回归、D6 GIS 28 项 HTTP 检查及 V3→V20 完整存量升级链；V19→V20 验证工单空间快照回填、历史数据不变、触发器恢复和 GIS 质量台账运行账号只读权限。首次尝试仅因自托管 runner 下载 setup-node action 超时，单独重跑 Frontend Job 后成功。公开地图 DTO 已移除 verification 状态及内部质量汇总，新增断言已通过。
 - D6 公开地图不返回工单和坐标质量问题；未核验坐标不提供精确位置，公开 DTO 不暴露 verification 状态及内部质量汇总。公众热力图执行小样本抑制；业务管理员的可见范围取 GIS、区域、设施和工单权限交集。
-- 当前 D6 地图已接入 Leaflet 1.9.4，本地图层使用数据库返回的 GeoJSON；趋势和分类图表使用 ECharts 5.6.0。未接入第三方在线瓦片、地理编码或导航服务。D6 独立 PR #15 的 Run #552 已 3/3 通过，D7 累计 Run #617 也完成 D6 回归；真实校园边界导入和四角色浏览器人工验收仍待完成。
-- D6 独立 PR #15 保持 Draft，不合并、不部署、不修改 main/develop。真实校园边界导入、不同角色浏览器人工验收及代码审查仍需单独完成。
+- 当前 D6 地图已接入 Leaflet 1.9.4，本地图层使用数据库返回的 GeoJSON；趋势和分类图表使用 ECharts 5.6.0。未接入第三方在线瓦片、地理编码或导航服务。真实校园边界导入、四角色浏览器人工验收和当前提交的完整 CI 仍待完成。
+- 目前不合并、不部署、不修改 main/develop。真实校园边界导入、不同角色浏览器人工验收及代码审查仍需单独完成。
 
 
-## D7 设施风险预测与故障预警
+## 2026-12-15 G12 历史边界版本热力图
 
-见 [D7 设施风险预测与故障预警工程说明](docs/engineering/d7-prediction-alerts.md)。D7 使用 V21–V22 增量迁移，提供规则版本/激活历史、设施风险与区域趋势预测、预警生命周期、每日自动调度、有限重试及进程重启恢复。
-
-- Draft PR [#16](https://github.com/LvJiaJun2005/Web_coursetask/pull/16) 目标为 `develop`，基于 D6；仍需按 D4 → D5 → D6 → D7 的依赖顺序集成，不提前合并。
-- 已实现：F/R/W/T/A 可解释设施风险评分、周/月区域 MA(3) 预测、滚动 MAE/基线 MAE、规则版本管理、设施/区域快照及风险数据充分性标记。
-- 已实现：设施高风险、同设施同分类重复故障、区域趋势异常和区域高故障率预警；支持预警去重、追加式动作、人工确认/处置、幂等和 SYSTEM 消息通知。
-- 前端已新增 `/admin/alerts` 故障预警中心，消息中心支持定位到具体预警。
-- D7 Run #590（提交 `5a57097d`）Backend、Frontend、Database Integration 3/3 通过；D7 专项 30 项 HTTP 检查通过，覆盖重复故障预警、去重、通知、人工处置幂等、终态历史和两轮人工复核；V20→V21 存量升级通过。
-- D7 Run #595（提交 `1ca6b065161e`）Backend、Frontend、Database Integration 3/3 通过；V21→V22 存量升级、运行账号最小权限、每日设施/区域调度、独立心跳、重启后 QUEUED 恢复、过期 RUNNING 失败判定、第二次尝试成功及失败历史保留均通过。
-- D7 Run #604（提交 `2c1b1182`）Backend、Frontend、Database Integration 3/3 通过；11 项 Playwright UI 测试通过，Database Integration 34 步通过，覆盖 D1–D7 回归、V3→V22 存量升级和调度恢复。
-- 前一轮基线 [Run #617](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49526467504)（提交 `97cb485b`）Backend、Frontend、Database Integration 3/3 全部通过：Backend 57 项测试、Frontend 13 项 Playwright 测试；D7 规则 API 16 项、预测批次 API 29 项、预警集成 87 项 HTTP 检查通过，覆盖 P04/P10 区域预警持久化和 P14 同工单多报告计数；V3→V22 存量升级、D7 每日调度、失败重试和重启恢复全部通过。
-- [Run #620](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49529352294)（提交 `593805f8`）在 Run #617 的完整 D1–D7 基线上完成前端性能整改；Backend、Frontend、Database Integration 3/3 全部通过，13 项 Playwright 测试通过。路由视图改为按需加载，移除未使用的 Element Plus 运行时/CSS，并拆分 Vue、Leaflet、ECharts；入口 JS `index` 为 24.24 KB（gzip 8.48 KB），Vue 公共块 91.75 KB（gzip 36.14 KB），最大 ECharts 块 482.98 KB（gzip 162.55 KB），不再出现超过 500 KB 的分块警告。
-- V22 正式计划：设施风险每日 02:00、区域预测每日 02:15（Asia/Shanghai）；每次计划最多 3 次尝试，失败后间隔 5 分钟；每次尝试保留独立预测批次和追加式关联。生产默认 15 分钟无心跳标记失败并进入重试；应用重启后恢复 QUEUED 批次。
-- D7 OpenAPI 3.1 契约已新增：[docs/api/d7-openapi.yaml](docs/api/d7-openapi.yaml)，覆盖规则、预测批次/快照、设施风险历史、预警和处置动作；规则列表分页、处置动作 AlertAction 返回体与 201/200 幂等状态已按原始 API 目录对齐。
-- 前端已新增 `/admin/predictions` 预测中心，与 `/admin/alerts` 故障预警中心形成 D7 业务入口。
-- P01–P25 自动化验收证据已逐项映射，并在 Run #620 的累计回归中再次通过对应单元、API 和数据库集成测试；仍需脱敏真实业务数据抽样、业务管理员浏览器人工验收、并发/权限边界专项复核及最终代码审查。ESLint 目前仍有 3,534 条格式/模板警告、0 错误，不阻断构建，后续单独清理。自动化 CI 不代替人工验收。
-- PR #16 仍为 Draft，不合并、不部署公网；不修改 `main`。
+- D6 热力图按工单创建时的 region_boundary_version_id 分组并使用该版本几何；快照 ID 优先于 effective_from 时间推断，避免边界发布与工单创建并发时历史事件丢失。跨版本区间分开展示旧/新边界，当前未结工单与坐标覆盖率仍标记为当前快照。
+- D6 前端区域排行以“区域+边界版本”为唯一键，历史边界使用虚线显示，避免不同版本共用同一 GeoJSON Feature ID。
+- D6 集成测试新增 G12：创建工单后发布新边界，分别查询新边界生效前后的热力图，并确认历史工单边界快照不变。新提交 CI 尚待自托管 Runner 执行。
 
 
+## 2026-12-15 G12 后附近设施查询测试数据校正
 
-## 2026-12-15 D4–D7 累计分支质量加固
-
-- D4：既有派单在服务区域授权撤销后，历史/超时响应重放返回 HTTP 409 且不泄露详情；新候选人跨区域仍返回 HTTP 422。T43/T44 分别覆盖两种语义。
-- D5：工单列表/详情读取当前验收指派记录，确保重新指派后展示正确的验收人员。
-- D7：同一预测类型的重叠区域/分类批次互斥，防止全校与区域批次并发刷新相同预警。
-- 修复已同步到累计功能分支；最新提交的 GitHub Actions 尚待 Runner 执行。PR #13–#16 均保持 Draft，按 D4 → D5 → D6 → D7 顺序集成；不修改 main、不部署。
-
-
-## 2026-12-15 D6 G12 历史边界版本热力图
-
-- 原实现的热力图区域查询只读取当前有效边界版本，未按工单创建时保存的 region_boundary_version_id 分组；当区域发布新边界后，历史故障事件可能被画到新边界上，不能满足 G12/BR-58。
-- 现按区域边界版本的 effective_from 时间区间选择热力图几何，并按 work_orders.region_boundary_version_id 分组统计故障事件；同时将工单保存的边界版本 ID 作为权威引用，即使边界发布与工单创建并发，也不会因 effective_from 与提交可见性时序差异而丢失历史事件。跨版本统计区间会分别返回历史版本与当前版本。当前未结工单和坐标覆盖率仍按当前快照呈现。
-- 热力图区域返回 boundaryVersionId、boundaryVersion、boundaryEffectiveFrom 和 currentBoundaryVersion；前端地图用区域+版本作为 Feature ID，历史边界采用虚线区分，排行表显示版本状态。没有历史边界快照的旧工单仍保留为无几何版本行，不会被强行绘制到当前边界。
-- scripts/tests/d6-gis.sh 新增 G12：先创建带旧边界快照的工单，再发布新边界；查询新边界生效前后的热力图，验证事件仍落在旧边界版本、新版本只承载生效后的事件，且工单空间快照不变。
-- 本轮 D6 修复已同步到 D7 累计分支。最新 CI 尚未完成，G12 自动化结果待新提交验证；真实校园边界导入和四角色浏览器人工验收仍未完成。
-
-
-## 2026-12-15 D7 历史坐标覆盖率边界版本校验
-
-- D7 区域预测的历史设施覆盖率此前仅检查 location.verification 与 region_id，未核对 facility_location_history 保存的 region_boundary_id / campus_boundary_id 是否仍对应该历史周期末生效的边界版本，可能把边界更新前的旧坐标继续计为有效。
-- 现按每个历史周期的半开结束时点分别读取设施档案、位置记录、区域边界版本和校园边界版本；只有位置记录的两个边界版本 ID 均匹配该周期有效版本，且点位仍被两级边界包含，才计入已核验设施数。
-- 此修复不修改历史位置记录，不把旧坐标自动标记为新边界下有效；边界更新后的设施覆盖率会等待新的位置核验记录。最新 D7 CI 尚待自托管 Runner 执行，自动化与真实业务抽样仍待复核。
+- G12 发布新区域边界后，D2 原有设施 FAC-6 的历史位置仍引用旧边界版本，且坐标 (120.5, 30.5) 已落在新边界之外；附近设施查询按当前区域/校园边界版本 ID 与空间包含关系双重校验，因此正确返回空结果，不应放宽服务端过滤条件。
+- D6 集成测试此前仍以该旧设施作为附近查询预期，导致累计 D7 Database Integration 在 D6 GIS 用例失败。现改为在新边界发布后创建一个位于当前边界内、使用当前边界版本完成核验的新设施，并以其坐标 (120.6, 30.6) 验证 300 米 PostGIS 查询。
+- 同时增加反向断言：旧 FAC-6 不得出现在附近结果中；公众角色仍无权调用附近设施接口。此改动只校正测试夹具，不降低边界版本匹配、坐标核验或角色授权要求。
+- D6 和累计 D7 分支均已同步该测试修复；新提交的完整 CI 尚待执行。真实校园边界导入和四角色浏览器人工验收仍未完成。
