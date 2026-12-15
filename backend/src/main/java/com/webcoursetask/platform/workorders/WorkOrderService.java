@@ -121,6 +121,9 @@ public class WorkOrderService {
             FROM app.work_orders w
             JOIN app.fault_categories fc ON fc.id=w.fault_category_id
             JOIN app.fault_category_versions gv ON gv.id=w.global_category_version_id
+            LEFT JOIN app.work_order_acceptance_current ac ON ac.work_order_id=w.id
+            LEFT JOIN app.work_order_acceptance_assignments aa
+              ON aa.work_order_id=ac.work_order_id AND aa.id=ac.assignment_id
             """ + where;
         Long total = jdbc.queryForObject("SELECT count(*) " + from, Long.class, args.toArray());
         List<Object> queryArgs = new ArrayList<>(args);
@@ -132,7 +135,7 @@ public class WorkOrderService {
               w.facility_category_id AS "facilityCategoryId",
               w.facility_category_name_snapshot AS "facilityCategoryName",
               w.fault_category_id AS "faultCategoryId",fc.code AS "faultCategoryCode",gv.name AS "faultCategoryName",
-              w.priority,w.status,w.current_acceptance_user_id AS "acceptanceUserId",
+              w.priority,w.status,COALESCE(aa.acceptor_user_id,w.current_acceptance_user_id) AS "acceptanceUserId",
               (SELECT count(*) FROM app.work_order_report_links l WHERE l.work_order_id=w.id AND l.status='ACTIVE') AS "linkedReportCount",
               w.created_at AS "createdAt",w.updated_at AS "updatedAt",w.row_version AS "rowVersion"
             """ + from + " ORDER BY w.created_at DESC,w.id DESC LIMIT ? OFFSET ?", queryArgs.toArray());
@@ -157,14 +160,18 @@ public class WorkOrderService {
               w.event_description AS "eventDescription",
               w.priority,w.status,w.created_by AS "createdBy",creator.display_name AS "createdByName",
               w.current_technician_user_id AS "technicianUserId",technician.display_name AS "technicianName",
-              w.current_acceptance_user_id AS "acceptanceUserId",acceptor.display_name AS "acceptanceName",
+              COALESCE(aa.acceptor_user_id,w.current_acceptance_user_id) AS "acceptanceUserId",acceptor.display_name AS "acceptanceName",
               w.created_at AS "createdAt",w.updated_at AS "updatedAt",w.row_version AS "rowVersion"
             FROM app.work_orders w
             JOIN app.fault_categories fc ON fc.id=w.fault_category_id
             JOIN app.fault_category_versions gv ON gv.id=w.global_category_version_id
             JOIN app.users creator ON creator.id=w.created_by
             LEFT JOIN app.users technician ON technician.id=w.current_technician_user_id
-            JOIN app.users acceptor ON acceptor.id=w.current_acceptance_user_id
+            LEFT JOIN app.work_order_acceptance_current ac ON ac.work_order_id=w.id
+            LEFT JOIN app.work_order_acceptance_assignments aa
+              ON aa.work_order_id=ac.work_order_id AND aa.id=ac.assignment_id
+            JOIN app.users acceptor
+              ON acceptor.id=COALESCE(aa.acceptor_user_id,w.current_acceptance_user_id)
             WHERE w.id=?
             """, rs -> {
                 if (!rs.next()) throw new WorkOrderNotFoundException();
