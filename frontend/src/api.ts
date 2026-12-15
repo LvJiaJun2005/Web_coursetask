@@ -649,7 +649,10 @@ export interface GisHeatmapRegion {
   regionId: number
   regionCode: string
   regionName: string
+  boundaryVersionId: number | null
   boundaryVersion: number | null
+  boundaryEffectiveFrom: string | null
+  currentBoundaryVersion: boolean
   geometry: GisGeometry | null
   eventCount: number | null
   affectedFacilityCount: number | null
