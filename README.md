@@ -2,7 +2,7 @@
 
 本仓库用于建设单校区试点的公共设施报修、工单协同、维修验收、GIS 分析与预测预警平台。
 
-> 当前阶段（2026-12-15）：D0、D1、D2-1 至 D2-4、D3 已进入 develop。D4 派单与维修位于 Draft PR #13，CI Run #432 3/3 通过；D5 专业验收与返修位于 Draft PR #14，CI Run #509 3/3 通过；D6 GIS 位于 Draft PR #15，CI Run #552 3/3 通过。D4→D5→D6→D7 仍按依赖顺序集成，PR #13–#16 均保持 Draft，真实业务人工验收和最终代码审查未完成。D7 Draft PR #16 已实现设施 F/R/W/T/A 风险评分、区域 MA(3) 预测、规则版本管理、预警去重与人工处置、SYSTEM 通知、每日调度和重启恢复，并加入 OpenAPI 3.1 契约。最新 Run #604（提交 `2c1b1182`）Backend、Frontend、Database Integration 3/3 通过；11 项 Playwright UI 测试通过，覆盖预测中心加载、批次提交/快照、设施风险历史、规则草稿创建与二次确认激活；Database Integration 34 步通过，包含 V21→V22 存量升级、最小权限、每日计划、心跳、重启恢复和失败重试。仍待取得 P01–P25 的逐项案例定义并完成全量验收、脱敏真实业务数据抽样、业务管理员浏览器人工验收及最终代码审查。当前不合并、不部署公网、不修改 main。
+> 当前阶段（2026-12-15）：D0、D1、D2-1 至 D2-4、D3 已进入 develop。D4 派单与维修位于 Draft PR #13（Run #432 3/3 通过）；D5 专业验收与返修位于 Draft PR #14（Run #509 3/3 通过）；D6 GIS 位于 Draft PR #15（Run #552 3/3 通过）。D4→D5→D6→D7 仍按依赖顺序集成，PR #13–#16 均保持 Draft。D7 Draft PR #16 最新 Run #617（提交 `97cb485b`）Backend、Frontend、Database Integration 3/3 通过：Backend 57 项测试、Frontend 13 项 Playwright 测试，D7 规则 API 16 项、预测批次 API 29 项、预警集成 87 项 HTTP 检查，V3→V22 存量升级和调度恢复全部通过。P01–P25 自动化证据已逐项映射；脱敏真实数据抽样、业务管理员浏览器人工验收、并发/权限边界专项复核和最终代码审查仍待完成。当前不合并、不部署公网、不修改 `main`。
 
 ## 技术基线
 
@@ -213,8 +213,8 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - [Run #533](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49340753125)：Backend、Frontend、Database Integration 3/3 全部通过；D6 28 项 HTTP 检查通过，D3/D4/D5 回归通过，V3→V20 存量升级链全部通过，特别验证 V19→V20 空间快照回填、历史记录保留、不可变触发器及 GIS 质量台账运行账户只读权限。当前代码审查又发现公开地图返回了 `verification` 状态及未核验数量汇总，与“公众不接触内部质量元数据”的权限边界不一致；已修正为公开 DTO 不返回该字段和内部汇总，并补充自动化断言，等待下一轮 CI。
 - [Run #536](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49348495012) 第 2 次尝试最终 3/3 通过：Backend Maven Verify、Frontend Lint/TypeScript/Build/Playwright、Database Integration 均成功。数据库集成通过 D3/D4/D5 回归、D6 GIS 28 项 HTTP 检查及 V3→V20 完整存量升级链；V19→V20 验证工单空间快照回填、历史数据不变、触发器恢复和 GIS 质量台账运行账号只读权限。首次尝试仅因自托管 runner 下载 setup-node action 超时，单独重跑 Frontend Job 后成功。公开地图 DTO 已移除 verification 状态及内部质量汇总，新增断言已通过。
 - D6 公开地图不返回工单和坐标质量问题；未核验坐标不提供精确位置，公开 DTO 不暴露 verification 状态及内部质量汇总。公众热力图执行小样本抑制；业务管理员的可见范围取 GIS、区域、设施和工单权限交集。
-- 当前 D6 地图已接入 Leaflet 1.9.4，本地图层使用数据库返回的 GeoJSON；趋势和分类图表使用 ECharts 5.6.0。未接入第三方在线瓦片、地理编码或导航服务。真实校园边界导入、四角色浏览器人工验收和当前提交的完整 CI 仍待完成。
-- 目前不合并、不部署、不修改 main/develop。真实校园边界导入、不同角色浏览器人工验收及代码审查仍需单独完成。
+- 当前 D6 地图已接入 Leaflet 1.9.4，本地图层使用数据库返回的 GeoJSON；趋势和分类图表使用 ECharts 5.6.0。未接入第三方在线瓦片、地理编码或导航服务。D6 独立 PR #15 的 Run #552 已 3/3 通过，D7 累计 Run #617 也完成 D6 回归；真实校园边界导入和四角色浏览器人工验收仍待完成。
+- D6 独立 PR #15 保持 Draft，不合并、不部署、不修改 main/develop。真实校园边界导入、不同角色浏览器人工验收及代码审查仍需单独完成。
 
 
 ## D7 设施风险预测与故障预警
@@ -227,10 +227,11 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - 前端已新增 `/admin/alerts` 故障预警中心，消息中心支持定位到具体预警。
 - D7 Run #590（提交 `5a57097d`）Backend、Frontend、Database Integration 3/3 通过；D7 专项 30 项 HTTP 检查通过，覆盖重复故障预警、去重、通知、人工处置幂等、终态历史和两轮人工复核；V20→V21 存量升级通过。
 - D7 Run #595（提交 `1ca6b065161e`）Backend、Frontend、Database Integration 3/3 通过；V21→V22 存量升级、运行账号最小权限、每日设施/区域调度、独立心跳、重启后 QUEUED 恢复、过期 RUNNING 失败判定、第二次尝试成功及失败历史保留均通过。
-- D7 Run #604（提交 `2c1b1182`）Backend、Frontend、Database Integration 3/3 通过；Frontend 的 11 项 Playwright UI 测试全部通过，新增预测中心端到端交互覆盖预测任务提交、批次与快照查看、设施风险历史、规则草稿创建和二次确认激活；Database Integration 34 步全部通过，重新验证 V21→V22 存量升级、运行账号最小权限、每日计划、心跳、应用重启恢复、过期任务失败判定和第二次尝试历史。
+- D7 Run #604（提交 `2c1b1182`）Backend、Frontend、Database Integration 3/3 通过；11 项 Playwright UI 测试通过，Database Integration 34 步通过，覆盖 D1–D7 回归、V3→V22 存量升级和调度恢复。
+- 最新 [Run #617](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49526467504)（提交 `97cb485b`）Backend、Frontend、Database Integration 3/3 全部通过：Backend 57 项测试、Frontend 13 项 Playwright 测试；D7 规则 API 16 项、预测批次 API 29 项、预警集成 87 项 HTTP 检查通过，覆盖 P04/P10 区域预警持久化和 P14 同工单多报告计数；V3→V22 存量升级、D7 每日调度、失败重试和重启恢复全部通过。
 - V22 正式计划：设施风险每日 02:00、区域预测每日 02:15（Asia/Shanghai）；每次计划最多 3 次尝试，失败后间隔 5 分钟；每次尝试保留独立预测批次和追加式关联。生产默认 15 分钟无心跳标记失败并进入重试；应用重启后恢复 QUEUED 批次。
 - D7 OpenAPI 3.1 契约已新增：[docs/api/d7-openapi.yaml](docs/api/d7-openapi.yaml)，覆盖规则、预测批次/快照、设施风险历史、预警和处置动作；规则列表分页、处置动作 AlertAction 返回体与 201/200 幂等状态已按原始 API 目录对齐。
 - 前端已新增 `/admin/predictions` 预测中心，与 `/admin/alerts` 故障预警中心形成 D7 业务入口。
-- 尚待完成：P01–P25 全量端到端验收、脱敏真实业务数据抽样、业务管理员浏览器人工验收及最终代码审查。当前工程设计矩阵只给出 P01–P25 验收编号范围，未列出逐项案例定义；不会用自拟案例冒充原始 25 项。CI 通过不代表人工业务验收完成。
+- P01–P25 自动化验收证据已逐项映射，并在 Run #617 中通过对应单元、API 和数据库集成测试；仍需脱敏真实业务数据抽样、业务管理员浏览器人工验收、并发/权限边界专项复核及最终代码审查。自动化 CI 不代替人工验收。
 - PR #16 仍为 Draft，不合并、不部署公网；不修改 `main`。
 
