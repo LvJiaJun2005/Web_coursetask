@@ -359,3 +359,103 @@ test('business admin prediction center submits runs, reads facility history and 
   await expect(page.getByRole('status')).toContainText('规则版本 2 已激活。')
   await expect(page.locator('.active-rule')).toContainText('V2 · 测试规则 V2')
 })
+
+
+test('business admin alert desk deep-links to evidence and appends an idempotent action', async ({ page }) => {
+  const adminSession = {
+    authenticated: true, userId: 1, displayName: '测试管理员',
+    roleCode: 'BUSINESS_ADMIN', expiresAt: '2099-01-01T00:00:00Z',
+  }
+  await page.context().addCookies([{ name: 'XSRF-TOKEN', value: 'csrf-fixture', domain: '127.0.0.1', path: '/' }])
+
+  let currentStatus: 'PENDING_CONFIRMATION' | 'CONFIRMED' = 'PENDING_CONFIRMATION'
+  const listRequests: URL[] = []
+  const alert = () => ({
+    id: 77, alertNo: 'FA-20261215-000077', deduplicationKey: 'FACILITY:42:FACILITY_REPEAT_FAULT:9',
+    targetType: 'FACILITY' as const, targetId: 42, targetRegionId: 101, targetRegionName: '东区',
+    facilityCategoryId: 1, faultCategoryId: 9, alertType: 'FACILITY_REPEAT_FAULT' as const,
+    status: currentStatus, riskScore: 83.5, riskLevel: 'HIGH' as const,
+    triggerDetails: { explanation: '同一设施同一故障分类在观察窗口内重复发生。', windowDays: 30 },
+    ruleVersionId: 3, latestSnapshotId: 501, lastPredictionRunId: 601, previousAlertId: null,
+    firstTriggeredAt: '2026-12-14T02:00:00Z', lastTriggeredAt: '2026-12-15T02:00:00Z',
+    occurrenceCount: 2, consecutiveBelowThresholdRuns: 0, resolvedAt: null, ignoredAt: null,
+    createdAt: '2026-12-14T02:00:00Z', updatedAt: '2026-12-15T02:00:00Z',
+  })
+  type ActionFixture = {
+    id: number; actionType: string; fromStatus: string | null; toStatus: string;
+    reason: string; actionNote: string | null; actorId: number | null;
+    actorName: string | null; createdAt: string;
+  }
+  const actionRows: ActionFixture[] = [{
+    id: 900, actionType: 'SYSTEM_TRIGGERED', fromStatus: null,
+    toStatus: 'PENDING_CONFIRMATION', reason: '预测规则触发重复故障预警。',
+    actionNote: null, actorId: null, actorName: null, createdAt: '2026-12-15T02:00:00Z',
+  }]
+  const snapshotRows = [{
+    id: 501, runId: 601, predictionSnapshotId: 401, riskScore: 83.5,
+    riskLevel: 'HIGH', triggerDetails: { sameFacilitySameFaultCategoryNewWorkOrderCount: 2 },
+    snapshotAt: '2026-12-15T02:00:00Z',
+  }]
+
+  await page.route('**/api/**', async route => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const path = url.pathname
+    if (path === '/api/auth/csrf') return route.fulfill({ json: { data: true } })
+    if (path === '/api/auth/session') return route.fulfill({ json: adminSession })
+    if (path === '/api/fault-alerts' && request.method() === 'GET') {
+      listRequests.push(url)
+      return route.fulfill({ json: { data: { items: [alert()], total: 1, page: 1, size: 50 } } })
+    }
+    if (path === '/api/fault-alerts/77' && request.method() === 'GET') {
+      return route.fulfill({ json: { data: alert() } })
+    }
+    if (path === '/api/fault-alerts/77/actions' && request.method() === 'GET') {
+      return route.fulfill({ json: { data: actionRows } })
+    }
+    if (path === '/api/fault-alerts/77/snapshots' && request.method() === 'GET') {
+      return route.fulfill({ json: { data: snapshotRows } })
+    }
+    if (path === '/api/fault-alerts/77/actions' && request.method() === 'POST') {
+      expect(request.headers()['x-xsrf-token']).toBe('csrf-fixture')
+      expect(request.headers()['idempotency-key']).toBeTruthy()
+      expect(request.postDataJSON()).toMatchObject({
+        actionType: 'CONFIRM', reason: '已核实现场重复故障，确认预警。', note: '安排维修人员复核。',
+      })
+      currentStatus = 'CONFIRMED'
+      const action: ActionFixture = {
+        id: 901, actionType: 'CONFIRM', fromStatus: 'PENDING_CONFIRMATION',
+        toStatus: 'CONFIRMED', reason: '已核实现场重复故障，确认预警。',
+        actionNote: '安排维修人员复核。', actorId: 1, actorName: '测试管理员',
+        createdAt: '2026-12-15T03:00:00Z',
+      }
+      actionRows.push(action)
+      return route.fulfill({ status: 201, json: { data: action } })
+    }
+    return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND' } } })
+  })
+
+  await page.goto('/admin/alerts?alertId=77')
+  await expect(page.getByRole('heading', { name: '故障预警中心' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '重复故障' })).toBeVisible()
+  await expect(page.getByText('FA-20261215-000077')).toBeVisible()
+  await expect(page.getByText('同一设施同一故障分类在观察窗口内重复发生。')).toBeVisible()
+  await expect(page.getByText('预测批次 #601')).toBeVisible()
+  await expect(page.getByText('系统触发')).toBeVisible()
+
+  await page.getByPlaceholder('填写核实依据或处置原因').fill('已核实现场重复故障，确认预警。')
+  await page.getByPlaceholder('可填写后续跟进信息').fill('安排维修人员复核。')
+  await page.getByRole('button', { name: '提交处置动作' }).click()
+  await expect(page.getByRole('status')).toContainText('处置动作已记录')
+  await expect(page.locator('.facts')).toContainText('已确认')
+  await expect(page.getByText('已核实现场重复故障，确认预警。')).toBeVisible()
+  await expect(page.getByText('安排维修人员复核。')).toBeVisible()
+
+  await page.getByLabel('处置状态').selectOption('CONFIRMED')
+  await page.getByLabel('预警类型').selectOption('FACILITY_REPEAT_FAULT')
+  await page.getByLabel('区域 ID').fill('101')
+  await page.getByRole('button', { name: '查询', exact: true }).click()
+  await expect.poll(() => listRequests.at(-1)?.searchParams.get('status')).toBe('CONFIRMED')
+  expect(listRequests.at(-1)?.searchParams.get('alertType')).toBe('FACILITY_REPEAT_FAULT')
+  expect(listRequests.at(-1)?.searchParams.get('regionId')).toBe('101')
+})
