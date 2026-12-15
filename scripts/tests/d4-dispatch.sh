@@ -166,6 +166,30 @@ request root GET "/api/work-orders/$order_id/assignments" 200
 check '.data.normalFailureCount==3 and .data.forceDispatchRecommended==true and (.data.items|length)==6'
 [[ "$(sql "SELECT string_agg(assignment_no::text,',' ORDER BY assignment_no) FROM app.work_order_assignments WHERE work_order_id=$order_id")" == "1,2,3,4,5,6" ]]
 
+# T36: replacing a technician's service area revokes access to historical response replays
+# and expired assignments, even while the account remains an active technician.
+other_region=$(sql "SELECT r.id FROM app.regions r
+  WHERE r.status='ACTIVE' AND r.id<>$region_a1
+    AND NOT EXISTS(SELECT 1 FROM app.active_region_ancestry a
+      WHERE a.region_id=$region_a1 AND a.ancestor_id=r.id)
+    AND NOT EXISTS(SELECT 1 FROM app.active_region_ancestry a
+      WHERE a.region_id=r.id AND a.ancestor_id=$region_a1)
+  ORDER BY r.id LIMIT 1")
+[[ -n "$other_region" ]]
+change_role_body=$(jq -nc --argjson r "$other_region" \
+  '{newRoleCode:"ACCEPTOR",reason:"D4 authorization regression test: temporarily replace the service area.",confirmed:true,regionIds:[$r],permissionCodes:[]}') 
+request root POST "/api/users/$tech_two/role-changes" 200 "$change_role_body"
+change_role_body=$(jq -nc --argjson r "$other_region" \
+  '{newRoleCode:"TECHNICIAN",reason:"D4 authorization regression test: restore technician role outside the work-order region.",confirmed:true,regionIds:[$r],permissionCodes:[]}') 
+request root POST "/api/users/$tech_two/role-changes" 200 "$change_role_body"
+login tech-two d4-technician-two "$fixture_password"
+request tech-two POST "/api/work-orders/$order_id/assignments/$a4/response" 409 \
+  '{"decision":"ACCEPT"}' "" d4-response-004
+check 'has("data")|not'
+request tech-two POST "/api/work-orders/$order_id/assignments/$a6/response" 409 \
+  '{"decision":"ACCEPT"}' "" d4-response-006
+check 'has("data")|not'
+
 # Runtime cannot rewrite the assignee, forge a response status or delete dispatch history.
 if sql "UPDATE app.work_order_assignments SET assigned_to=$tech_one WHERE id=$a6" >/dev/null 2>&1; then
   echo "FAIL: app_runtime unexpectedly rewrote immutable assignment ownership." >&2; exit 1
