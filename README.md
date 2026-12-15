@@ -2,7 +2,7 @@
 
 本仓库用于建设单校区试点的公共设施报修、工单协同、维修验收、GIS 分析与预测预警平台。
 
-> 当前阶段：D0、D1、D2-1 至 D2-4、D3 重复故障关联与工单管理均已进入 develop。D3 自动化 CI 与真实浏览器联调通过，但真实业务环境人工验收仍待完成；D4 派单与维修、D5 验收与返修尚未开发。自动化 CI 通过不代表人工验收完成；本项目仍处于课程开发阶段，不应直接部署公网。
+> 当前阶段（2026-12-16）：D0、D1、D2-1 至 D2-4、D3 已进入 `develop`。D4 派单与维修位于 PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13)，保持 Draft、目标分支为 `develop`、尚未合并。被最新完整 CI Run [#719](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49588478994) 验证的 D4 代码提交，其 Backend、Frontend、Database Integration 3/3 全部通过；D4-2 40 项、D4-3 49 项 HTTP 检查及真实浏览器流程通过，V3→V17 存量升级链通过。D4 真实业务人工验收和 PR 代码审查仍待完成；不合并、不部署公网、不修改 `main`/`develop`。后续阶段按 D4 → D5 → D6 → D7 顺序集成。
 
 ## 技术基线
 
@@ -167,9 +167,19 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 
 ## D3 重复故障关联与工单管理
 
-见 [D3 工单关联与管理工程说明](docs/engineering/d3-work-order-linking.md)。V9 新增工单、报告关联、纠正历史、优先级历史和工单事件；支持管理员人工决定关联已有工单或创建独立工单，不自动合并。工单保存设施、区域及分类快照，所有写操作执行角色与区域权限校验。D3 自动化 API、真实浏览器联调和 V8→V9 存量升级 CI 已通过；人工业务验收仍待完成。派单与维修属于 D4，验收与返修属于 D5，当前均未实现。
+见 [D3 工单关联与管理工程说明](docs/engineering/d3-work-order-linking.md)。V9 新增工单、报告关联、纠正历史、优先级历史和工单事件；支持管理员人工决定关联已有工单或创建独立工单，不自动合并。工单保存设施、区域及分类快照，所有写操作执行角色与区域权限校验。D3 自动化 API、真实浏览器联调和 V8→V9 存量升级 CI 已通过；人工业务验收仍待完成。D4 派单与维修已在 PR #13 的功能分支实现并完成 Run #719 自动化复核；D5 验收与返修由后续 PR #14 继续开发。
 
 ## 2026-12-16 D4 CI 队列治理
 
 - D4 工作流此前未配置 concurrency，而 D5–D7 已按 PR 编号隔离同一 PR 的运行并取消过时运行。现为 D4 增加相同的 concurrency group：同一 PR 只保留最新运行，不同 PR 仍可排队；避免重复提交在唯一自托管 Runner 上堆积。此项只调整 CI 调度，不跳过任何 Job 或测试。
-- 新工作流提交后的完整 Backend、Frontend、Database Integration 结果仍待 GitHub Actions 执行确认。
+- Run #719 已对包含队列治理的代码提交完成 Backend、Frontend、Database Integration 3/3 验证。当前文档同步为 docs-only 变更，新提交仍需由 GitHub Actions 重新执行完整 CI。
+
+
+## D4 派单与维修（PR #13）
+
+- PR #13 保持 Draft，目标分支为 `develop`，尚未合并。
+- 最新已完成的完整代码 CI 为 Run #719：Backend、Frontend、Database Integration 3/3 成功。
+- D4-1 验证普通/强制派单、拒绝、幂等、重新指派、超时、数据库归属约束及真实浏览器流程；D4-2 通过 40 项 HTTP 检查，覆盖资质提交/审核、区域隔离、派单资格控制和规则快照；D4-3 通过 49 项 HTTP 检查及真实浏览器维修流程，覆盖到场照片、安全检查、维修时间轴、用途绑定附件和结果提交。
+- V3→V17 存量升级链已在 Database Integration 中执行通过。
+- 真实业务人工验收与 PR 代码审查仍未完成。CI 通过不代表人工验收完成；不得提前标记 Ready 或合并。
+- 本次 README/架构/工程说明同步不改变业务代码；新提交仍需重新取得完整 CI 结果。

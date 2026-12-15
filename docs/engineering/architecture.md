@@ -31,3 +31,11 @@ D0 建立工程骨架、数据库连接、PostGIS、Flyway、Session/CSRF、健�
 
 - D4 工作流此前未配置 concurrency，而 D5–D7 已按 PR 编号隔离同一 PR 的运行并取消过时运行。现为 D4 增加相同的 concurrency group：同一 PR 只保留最新运行，不同 PR 仍可排队；避免重复提交在唯一自托管 Runner 上堆积。此项只调整 CI 调度，不跳过任何 Job 或测试。
 - 新工作流提交后的完整 Backend、Frontend、Database Integration 结果仍待 GitHub Actions 执行确认。
+
+
+## 当前交付状态（2026-12-16）
+
+- D0–D3 已进入 `develop`。
+- D4 位于 `feature/d4-dispatch-repair`，PR #13 为 Draft，目标分支 `develop`，尚未合并。代码提交 `2488936cdeca` 对应 Run #719，Backend、Frontend、Database Integration 3/3 通过；D4-2 40 项、D4-3 49 项 HTTP 检查和真实浏览器流程通过，V3→V17 存量升级链通过。
+- D4 真实业务人工验收和 PR 代码审查仍待完成；当前不合并、不部署、不修改 `main` 或 `develop`。
+- D5–D7 依赖 D4 基线，必须按 D4 → D5 → D6 → D7 顺序集成；每次上游合并后重新核对下游 PR 差异和完整 CI。

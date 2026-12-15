@@ -204,13 +204,25 @@ D4 至少覆盖 V1.5 的 T32—T41：
 
 
 ## 10. 2026-12-15 已有派单撤权冲突语义
-
-- 当前服务区域校验分成两种语义：创建新派单时，候选人不属于工单区域仍是业务规则错误（HTTP 422）；已有派单在创建后失去服务区域授权，历史幂等重放、超时响应及当前响应均视为过期状态冲突（HTTP 409）。
+- PR [#13](https://github.com/LvJiaJun2005/Web_coursetask/pull/13) 当前目标分支为 `develop`，仍为 Draft，尚未合并；2026-12-16 文档同步前的代码 head 为 `2488936cdeca78c006d528c44e8e84f6f7deecd4122fbf7bbba81c46eb7a2e8c`。
+- 历史 CI [Run #432](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49108251007) 已完成 3/3；当前代码 head 的最新完整验证为 [Run #719](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49588478994)，Backend、Frontend、Database Integration 均成功（3/3）。
 - 新增 requireAssignedTechnicianInRegion，仅供既有指派响应路径使用；原 requireTechnicianInRegion 保留给候选人校验，避免把新派单的业务错误改成状态冲突。
 - T43 验证授权撤销后的历史/超时响应均返回 409 且不包含派单详情；T44 验证跨区域候选人仍返回 422，并断言数据库不新增派单记录。
-- 新增回归已同步到 D4、D5、D6、D7 累计分支。所有阶段仍待最新 CI 执行，未将静态检查视为测试通过。
+- Run #432 仅覆盖当时的历史 head；当前代码 head 的 CI 证据以 Run #719 为准。D4 人工验收仍未执行，尤其要在目标业务环境复核证书线下核验、现场安全操作、附件访问和并发操作。
 
 ## 2026-12-16 D4 CI 队列治理
 
 - D4 工作流此前未配置 concurrency，而 D5–D7 已按 PR 编号隔离同一 PR 的运行并取消过时运行。现为 D4 增加相同的 concurrency group：同一 PR 只保留最新运行，不同 PR 仍可排队；避免重复提交在唯一自托管 Runner 上堆积。此项只调整 CI 调度，不跳过任何 Job 或测试。
 - 新工作流提交后的完整 Backend、Frontend、Database Integration 结果仍待 GitHub Actions 执行确认。
+
+
+## 16. 2026-12-16 Runner 恢复后的完整 CI 复核
+
+- PR #13 仍为 Draft，目标分支为 `develop`；未合并、未部署，`main` 与 `develop` 未修改。
+- 代码 head `2488936cdeca78c006d528c44e8e84f6f7deecd4122fbf7bbba81c46eb7a2e8c` 对应 CI [Run #719](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49588478994)，Backend、Frontend、Database Integration 3/3 全部成功。
+- D4-1 集成通过：普通/强制派单、拒绝、幂等、重新指派、超时、数据库所有权约束及真实浏览器流程。
+- D4-2 集成通过：40 项 HTTP 检查，覆盖资质证据提交/审核、区域范围隔离、派单资格控制、不可变规则快照及字典停用。
+- D4-3 集成通过：49 项 HTTP 检查及真实浏览器维修流程，覆盖维修启动、人工到场照片、强制安全检查、追加式时间轴、用途绑定证据、维修结果提交和数据库追加式约束。
+- Database Integration 完成 V3→V17 存量升级链。此前文档中“D4-3 尚无最新执行证据/CI 等待 Runner”的记录均为历史状态，现由 Run #719 更新。
+- 真实业务人工验收和 PR 代码审查仍待完成；自动化 CI 不能替代证书线下核验、现场安全操作、附件访问及并发场景的人工验收。
+- 本次文档同步不改变业务代码；新 head 仍需重新取得完整 CI 结果。
