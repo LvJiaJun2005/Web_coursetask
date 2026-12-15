@@ -68,25 +68,32 @@ activate_body=$(jq -nc --argjson active "$active_rule_id" '{expectedActiveVersio
 request root POST "/api/prediction-rule-versions/$new_rule_id/activations" 200 "$activate_body"
 check '.data.active==true'
 run_body='{"runType":"FACILITY_RISK","scopeType":"ALL","simulation":false}'
-request_key root /api/prediction-runs 201 d7-facility-risk-all-0001 "$run_body"
+request_key root /api/fault-predictions/runs 202 d7-facility-risk-all-0001 "$run_body"
 run_id=$(jq -er '.data.id' "$work/response.json")
 check '.data.runType=="FACILITY_RISK" and .data.runSource=="MANUAL"'
-check '.data.status=="SUCCEEDED" and .data.isSimulation==false'
+check '.data.isSimulation==false'
+check --argjson rule "$new_rule_id" '.data.ruleVersionId==$rule'
+run_status=$(jq -r '.data.status' "$work/response.json")
+for attempt in $(seq 1 90); do
+  request root GET "/api/fault-predictions/runs/$run_id" 200
+  run_status=$(jq -r '.data.status' "$work/response.json")
+  [[ "$run_status" == "SUCCEEDED" || "$run_status" == "FAILED" ]] && break
+  sleep 1
+done
+[[ "$run_status" == "SUCCEEDED" ]] || { echo "Prediction run failed or timed out: $run_status" >&2; cat "$work/response.json" >&2; exit 1; }
 check '.data.snapshotCount==.data.processedCount'
 check '.data.totalSampleCount==(.data.processedCount+.data.excludedCount)'
-check --argjson rule "$new_rule_id" '.data.ruleVersionId==$rule'
-request root GET "/api/prediction-runs/$run_id" 200
 check --argjson id "$run_id" '.data.id==$id and .data.status=="SUCCEEDED"'
-request root GET "/api/prediction-runs/$run_id/snapshots?limit=10" 200
+request root GET "/api/fault-predictions/runs/$run_id/snapshots?limit=10" 200
 check '.data|type=="array"'
 if [[ "$(jq -r '.data|length' "$work/response.json")" -gt 0 ]]; then
   check 'all(.data[]; .isSimulation==false and (.features|type=="object") and (.featureScores|type=="object") and (.weights|type=="object") and (.missingFeatures|type=="array") and (.riskLevel=="OBSERVING" or .riskLevel=="LOW" or .riskLevel=="MEDIUM" or .riskLevel=="HIGH" or .riskLevel=="CRITICAL"))'
 fi
-request_key root /api/prediction-runs 201 d7-facility-risk-all-0001 "$run_body"
+request_key root /api/fault-predictions/runs 202 d7-facility-risk-all-0001 "$run_body"
 check --argjson id "$run_id" '.data.id==$id'
-request_key root /api/prediction-runs 409 d7-facility-risk-all-0001 '{"runType":"FACILITY_RISK","scopeType":"ALL","simulation":true}'
-request root GET /api/prediction-runs?limit=10 200
+request_key root /api/fault-predictions/runs 409 d7-facility-risk-all-0001 '{"runType":"FACILITY_RISK","scopeType":"ALL","simulation":true}'
+request root GET /api/fault-predictions/runs?limit=10 200
 check --argjson id "$run_id" 'any(.data[];.id==$id)'
 login technician ci-technician "$BOOTSTRAP_ADMIN_PASSWORD"
-request technician GET /api/prediction-runs 403
+request technician GET /api/fault-predictions/runs 403
 echo "D7 facility-risk run API integration passed: $count HTTP checks; rule binding, idempotency, explainable snapshots and technician denial verified."

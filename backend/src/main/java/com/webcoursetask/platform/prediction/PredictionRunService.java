@@ -7,6 +7,10 @@ import com.webcoursetask.platform.auth.AppUserPrincipal;
 import com.webcoursetask.platform.auth.RegionAuthorizationService;
 import com.webcoursetask.platform.auth.RoleCode;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.task.TaskExecutor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -33,6 +37,7 @@ import java.util.Map;
 
 @Service
 public class PredictionRunService {
+    private static final Logger log = LoggerFactory.getLogger(PredictionRunService.class);
     private static final int FACILITY_ID_BATCH_SIZE = 400;
 
     private final JdbcTemplate jdbc;
@@ -41,11 +46,13 @@ public class PredictionRunService {
     private final PredictionRuleValidator ruleValidator;
     private final FacilityRiskScorer scorer;
     private final TransactionTemplate transactions;
+    private final TaskExecutor predictionExecutor;
     private final ZoneId zone;
 
     public PredictionRunService(JdbcTemplate jdbc, ObjectMapper json,
         RegionAuthorizationService authorization, PredictionRuleValidator ruleValidator,
         FacilityRiskScorer scorer, PlatformTransactionManager transactionManager,
+        @Qualifier("predictionTaskExecutor") TaskExecutor predictionExecutor,
         @Value("\u0024{gis.time-zone:Asia/Shanghai}") String timeZone) {
         this.jdbc = jdbc;
         this.json = json;
@@ -54,6 +61,7 @@ public class PredictionRunService {
         this.scorer = scorer;
         this.transactions = new TransactionTemplate(transactionManager);
         this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        this.predictionExecutor = predictionExecutor;
         this.zone = ZoneId.of(timeZone);
     }
 
@@ -67,10 +75,7 @@ public class PredictionRunService {
         if (reservation == null) throw new IllegalStateException("Prediction run reservation returned no result.");
         if (reservation.created()) {
             try {
-                transactions.execute(status -> {
-                    executeFacilityRisk(reservation.context());
-                    return null;
-                });
+                predictionExecutor.execute(() -> executeAsync(reservation.context()));
             } catch (RuntimeException ex) {
                 markFailed(reservation.id(), ex);
             }
@@ -256,6 +261,21 @@ public class PredictionRunService {
         RunContext context = new RunContext(id, runNo, actor.id(), regions, categoryId,
             cutoff, periodType, activeRule.id(), activeRule.config(), simulation);
         return new Reservation(id, true, context);
+    }
+
+    private void executeAsync(RunContext context) {
+        try {
+            transactions.execute(status -> {
+                executeFacilityRisk(context);
+                return null;
+            });
+        } catch (RuntimeException ex) {
+            try {
+                markFailed(context.id(), ex);
+            } catch (RuntimeException markingFailure) {
+                log.error("Could not persist failed prediction run {}", context.id(), markingFailure);
+            }
+        }
     }
 
     private void executeFacilityRisk(RunContext context) {

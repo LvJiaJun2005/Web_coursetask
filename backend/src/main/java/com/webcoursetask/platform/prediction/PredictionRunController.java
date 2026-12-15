@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/prediction-runs")
+@RequestMapping("/api/fault-predictions")
 public class PredictionRunController {
     private final PredictionRunService runs;
 
@@ -18,30 +18,30 @@ public class PredictionRunController {
         this.runs = runs;
     }
 
-    @PostMapping
+    @PostMapping("/runs")
     @PreAuthorize("hasRole('BUSINESS_ADMIN')")
     public ResponseEntity<?> create(@AuthenticationPrincipal AppUserPrincipal actor,
         @RequestHeader("Idempotency-Key") String idempotencyKey,
         @RequestBody PredictionRunService.CreateRunRequest body) {
-        return ResponseEntity.status(HttpStatus.CREATED)
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
             .body(Map.of("data", runs.create(actor, idempotencyKey, body)));
     }
 
-    @GetMapping
+    @GetMapping("/runs")
     @PreAuthorize("hasRole('BUSINESS_ADMIN')")
     public Object list(@AuthenticationPrincipal AppUserPrincipal actor,
         @RequestParam(defaultValue = "50") int limit) {
         return Map.of("data", runs.list(actor, limit));
     }
 
-    @GetMapping("/{runId}")
+    @GetMapping("/runs/{runId}")
     @PreAuthorize("hasRole('BUSINESS_ADMIN')")
     public Object detail(@AuthenticationPrincipal AppUserPrincipal actor,
         @PathVariable long runId) {
         return Map.of("data", runs.detail(actor, runId));
     }
 
-    @GetMapping("/{runId}/snapshots")
+    @GetMapping("/runs/{runId}/snapshots")
     @PreAuthorize("hasRole('BUSINESS_ADMIN')")
     public Object snapshots(@AuthenticationPrincipal AppUserPrincipal actor,
         @PathVariable long runId,
