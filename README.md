@@ -230,3 +230,11 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - D6 集成测试此前仍以该旧设施作为附近查询预期，导致累计 D7 Database Integration 在 D6 GIS 用例失败。现改为在新边界发布后创建一个位于当前边界内、使用当前边界版本完成核验的新设施，并以其坐标 (120.6, 30.6) 验证 300 米 PostGIS 查询。
 - 同时增加反向断言：旧 FAC-6 不得出现在附近结果中；公众角色仍无权调用附近设施接口。此改动只校正测试夹具，不降低边界版本匹配、坐标核验或角色授权要求。
 - D6 和累计 D7 分支均已同步该测试修复；新提交的完整 CI 尚待执行。真实校园边界导入和四角色浏览器人工验收仍未完成。
+
+
+## 2026-12-15 D6 热力图小样本抑制字段类型修复
+
+- PR #15 Frontend Job 的 vue-tsc 检查发现 GisDashboard.vue 使用 eventCountSuppressed 与 openWorkOrderCountSuppressed，但 GisHeatmapRegion 接口未声明这两个后端响应字段（TS2339）。
+- 已核对 GisService：每个区域响应均写入 eventCountSuppressed、affectedFacilityCountSuppressed、openWorkOrderCountSuppressed 三个布尔字段；这属于前端 API 类型定义遗漏，不是后端接口缺字段。
+- 已在 frontend/src/api.ts 的 GisHeatmapRegion 中补齐三个必需 boolean 字段，并同步到累计 D7 分支。未改动小样本抑制逻辑或后端响应行为。
+- 修复提交后需以新 CI 的 Frontend Lint、vue-tsc、Build、Playwright 结果为准；旧失败 Run 不能作为修复通过证据。
