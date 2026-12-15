@@ -2,7 +2,7 @@
 
 本仓库用于建设单校区试点的公共设施报修、工单协同、维修验收、GIS 分析与预测预警平台。
 
-> 当前阶段（2026-12-15）：D0、D1、D2-1 至 D2-4、D3 已进入 develop。D4 派单与维修位于 Draft PR #13（Run #432 3/3 通过）；D5 专业验收与返修位于 Draft PR #14（Run #509 3/3 通过）；D6 GIS 位于 Draft PR #15（Run #552 3/3 通过）。D4→D5→D6→D7 仍按依赖顺序集成，PR #13–#16 均保持 Draft。D7 Draft PR #16 最新 Run #617（提交 `97cb485b`）Backend、Frontend、Database Integration 3/3 通过：Backend 57 项测试、Frontend 13 项 Playwright 测试，D7 规则 API 16 项、预测批次 API 29 项、预警集成 87 项 HTTP 检查，V3→V22 存量升级和调度恢复全部通过。P01–P25 自动化证据已逐项映射；脱敏真实数据抽样、业务管理员浏览器人工验收、并发/权限边界专项复核和最终代码审查仍待完成。当前不合并、不部署公网、不修改 `main`。
+> 当前阶段（2026-12-15）：D0、D1、D2-1 至 D2-4、D3 已进入 develop。D4 派单与维修位于 Draft PR #13（Run #432 3/3 通过）；D5 专业验收与返修位于 Draft PR #14（Run #509 3/3 通过）；D6 GIS 位于 Draft PR #15（Run #552 3/3 通过）。D4→D5→D6→D7 仍按依赖顺序集成，PR #13–#16 均保持 Draft。D7 Draft PR #16 最新功能验证 Run #620（提交 `593805f8`）Backend、Frontend、Database Integration 3/3 通过：Backend 57 项测试、Frontend 13 项 Playwright 测试，D7 规则 API 16 项、预测批次 API 29 项、预警集成 87 项 HTTP 检查，V3→V22 存量升级和调度恢复全部通过。前端完成路由懒加载、移除未使用的 Element Plus 全量运行时并拆分 Vue/Leaflet/ECharts，最大 JS 分块 482.98 KB；ESLint 仍有 3,534 条警告、0 错误，作为非阻断清理项保留。P01–P25 自动化证据已逐项映射；脱敏真实数据抽样、业务管理员浏览器人工验收、并发/权限边界专项复核和最终代码审查仍待完成。当前不合并、不部署公网、不修改 `main`。
 
 ## 技术基线
 
@@ -229,9 +229,10 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - D7 Run #595（提交 `1ca6b065161e`）Backend、Frontend、Database Integration 3/3 通过；V21→V22 存量升级、运行账号最小权限、每日设施/区域调度、独立心跳、重启后 QUEUED 恢复、过期 RUNNING 失败判定、第二次尝试成功及失败历史保留均通过。
 - D7 Run #604（提交 `2c1b1182`）Backend、Frontend、Database Integration 3/3 通过；11 项 Playwright UI 测试通过，Database Integration 34 步通过，覆盖 D1–D7 回归、V3→V22 存量升级和调度恢复。
 - 最新 [Run #617](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49526467504)（提交 `97cb485b`）Backend、Frontend、Database Integration 3/3 全部通过：Backend 57 项测试、Frontend 13 项 Playwright 测试；D7 规则 API 16 项、预测批次 API 29 项、预警集成 87 项 HTTP 检查通过，覆盖 P04/P10 区域预警持久化和 P14 同工单多报告计数；V3→V22 存量升级、D7 每日调度、失败重试和重启恢复全部通过。
+- [Run #620](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49529352294)（提交 `593805f8`）在 Run #617 的完整 D1–D7 基线上完成前端性能整改；Backend、Frontend、Database Integration 3/3 全部通过，13 项 Playwright 测试通过。路由视图改为按需加载，移除未使用的 Element Plus 运行时/CSS，并拆分 Vue、Leaflet、ECharts；入口 JS `index` 为 24.24 KB（gzip 8.48 KB），Vue 公共块 91.75 KB（gzip 36.14 KB），最大 ECharts 块 482.98 KB（gzip 162.55 KB），不再出现超过 500 KB 的分块警告。
 - V22 正式计划：设施风险每日 02:00、区域预测每日 02:15（Asia/Shanghai）；每次计划最多 3 次尝试，失败后间隔 5 分钟；每次尝试保留独立预测批次和追加式关联。生产默认 15 分钟无心跳标记失败并进入重试；应用重启后恢复 QUEUED 批次。
 - D7 OpenAPI 3.1 契约已新增：[docs/api/d7-openapi.yaml](docs/api/d7-openapi.yaml)，覆盖规则、预测批次/快照、设施风险历史、预警和处置动作；规则列表分页、处置动作 AlertAction 返回体与 201/200 幂等状态已按原始 API 目录对齐。
 - 前端已新增 `/admin/predictions` 预测中心，与 `/admin/alerts` 故障预警中心形成 D7 业务入口。
-- P01–P25 自动化验收证据已逐项映射，并在 Run #617 中通过对应单元、API 和数据库集成测试；仍需脱敏真实业务数据抽样、业务管理员浏览器人工验收、并发/权限边界专项复核及最终代码审查。自动化 CI 不代替人工验收。
+- P01–P25 自动化验收证据已逐项映射，并在 Run #620 的累计回归中再次通过对应单元、API 和数据库集成测试；仍需脱敏真实业务数据抽样、业务管理员浏览器人工验收、并发/权限边界专项复核及最终代码审查。ESLint 目前仍有 3,534 条格式/模板警告、0 错误，不阻断构建，后续单独清理。自动化 CI 不代替人工验收。
 - PR #16 仍为 Draft，不合并、不部署公网；不修改 `main`。
 
