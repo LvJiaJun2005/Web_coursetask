@@ -50,6 +50,7 @@ public class PredictionRunService {
     private final PredictionRuleValidator ruleValidator;
     private final FacilityRiskScorer scorer;
     private final RegionForecastCalculator regionForecastCalculator;
+    private final FaultAlertService faultAlerts;
     private final TransactionTemplate transactions;
     private final TaskExecutor predictionExecutor;
     private final ZoneId zone;
@@ -57,7 +58,7 @@ public class PredictionRunService {
     public PredictionRunService(JdbcTemplate jdbc, ObjectMapper json,
         RegionAuthorizationService authorization, PredictionRuleValidator ruleValidator,
         FacilityRiskScorer scorer, RegionForecastCalculator regionForecastCalculator,
-        PlatformTransactionManager transactionManager,
+        FaultAlertService faultAlerts, PlatformTransactionManager transactionManager,
         @Qualifier("predictionTaskExecutor") TaskExecutor predictionExecutor,
         @Value("\u0024{gis.time-zone:Asia/Shanghai}") String timeZone) {
         this.jdbc = jdbc;
@@ -66,6 +67,7 @@ public class PredictionRunService {
         this.ruleValidator = ruleValidator;
         this.scorer = scorer;
         this.regionForecastCalculator = regionForecastCalculator;
+        this.faultAlerts = faultAlerts;
         this.transactions = new TransactionTemplate(transactionManager);
         this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
         this.predictionExecutor = predictionExecutor;
@@ -395,6 +397,10 @@ public class PredictionRunService {
             "totalFacilities", candidates.size(), "processedFacilities", eligible.size(),
             "excludedFacilities", excluded, "isSimulation", context.simulation(),
             "ruleVersionId", context.ruleVersionId()));
+        if (!context.simulation()) {
+            faultAlerts.refreshFacilityAlerts(context.id(), context.regionIds(), context.categoryId(),
+                context.ruleVersionId(), context.ruleConfig());
+        }
     }
 
     private void executeRegionForecast(RunContext context) {
@@ -434,6 +440,10 @@ public class PredictionRunService {
             "totalRegions", context.regionIds().size(), "processedRegions", processed,
             "periodType", context.periodType(), "isSimulation", context.simulation(),
             "ruleVersionId", context.ruleVersionId()));
+        if (!context.simulation()) {
+            faultAlerts.refreshRegionAlerts(context.id(), context.regionIds(), context.categoryId(),
+                context.ruleVersionId());
+        }
     }
 
     private Map<Long,List<RegionForecastCalculator.PeriodData>> loadRegionPeriods(

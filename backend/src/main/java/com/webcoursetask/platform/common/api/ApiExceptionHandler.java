@@ -258,6 +258,16 @@ public class ApiExceptionHandler {
         return response(HttpStatus.UNPROCESSABLE_ENTITY,"INVALID_PREDICTION_RULE",e.getMessage());
     }
 
+
+    @ExceptionHandler(com.webcoursetask.platform.prediction.FaultAlertService.AlertNotFoundException.class)
+    public ResponseEntity<Map<String,Object>> faultAlertNotFound() {
+        return response(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND","The requested fault alert is unavailable.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.prediction.FaultAlertService.AlertConflictException.class)
+    public ResponseEntity<Map<String,Object>> faultAlertConflict() {
+        return response(HttpStatus.CONFLICT,"STATE_CONFLICT","The fault-alert state or idempotency key conflicts with the current record.");
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> invalidArgument() {
         return response(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "The request contains invalid values.");

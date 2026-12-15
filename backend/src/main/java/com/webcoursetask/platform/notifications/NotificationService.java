@@ -39,6 +39,38 @@ public class NotificationService {
             """, recipientId, code, title, message, resourceType, resourceId, deduplicationKey);
     }
 
+    public void notifySystemUser(long recipientId, String code, String title, String message,
+        long alertId, String deduplicationKey) {
+        Boolean active = jdbc.query("""
+            SELECT EXISTS(SELECT 1 FROM app.users WHERE id=? AND status='ACTIVE')
+            """, rs -> rs.next() && rs.getBoolean(1), recipientId);
+        if (!Boolean.TRUE.equals(active)) return;
+        jdbc.update("""
+            INSERT INTO app.user_notifications(
+              recipient_user_id,category_code,notification_code,title,message,
+              resource_type,resource_id,deduplication_key
+            ) VALUES (?,'SYSTEM',?,?,?,'FAULT_ALERT',?,?)
+            ON CONFLICT(recipient_user_id,deduplication_key) DO NOTHING
+            """, recipientId, code, title, message, alertId, deduplicationKey);
+    }
+
+    public void notifyAlertAdmins(long regionId, String code, String title, String message,
+        long alertId, String deduplicationPrefix) {
+        List<Long> recipients = jdbc.query("""
+            SELECT DISTINCT p.user_id
+            FROM app.effective_region_permissions p
+            JOIN app.active_region_ancestry a
+              ON p.region_id IS NULL OR p.region_id=a.ancestor_id
+            JOIN app.users u ON u.id=p.user_id AND u.status='ACTIVE'
+            WHERE p.permission_code='ALERT_READ' AND a.region_id=?
+            ORDER BY p.user_id
+            """, (rs, row) -> rs.getLong(1), regionId);
+        for (Long recipient : recipients) {
+            notifySystemUser(recipient, code, title, message, alertId,
+                deduplicationPrefix + ":admin:" + recipient);
+        }
+    }
+
     public void notifyAssignmentCreated(long technicianId, long assignmentId, String workOrderNo,
         String assignmentMode, String responseDeadline) {
         String mode = "FORCED".equals(assignmentMode) ? "强制派单" : "普通派单";
