@@ -2,6 +2,7 @@ package com.webcoursetask.platform.prediction;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -140,10 +141,16 @@ public final class RegionForecastCalculator {
                 || period.verifiedCoordinateCount() > period.activeFacilityCount()) {
                 throw new IllegalArgumentException("Region forecast period data is invalid.");
             }
+            LocalDate expectedEnd = "WEEK".equals(type)
+                ? period.periodStart().plusWeeks(1) : period.periodStart().plusMonths(1);
+            if (!expectedEnd.equals(period.periodEnd()))
+                throw new IllegalArgumentException("Region forecast period boundaries are invalid.");
+            if ("WEEK".equals(type) && period.periodStart().getDayOfWeek()!=DayOfWeek.MONDAY)
+                throw new IllegalArgumentException("Weekly forecast periods must start on Monday.");
             if (previous != null) {
                 LocalDate expected = "WEEK".equals(type)
                     ? previous.periodStart().plusWeeks(1) : previous.periodStart().plusMonths(1);
-                if (!expected.equals(period.periodStart()))
+                if (!expected.equals(period.periodStart()) || !previous.periodEnd().equals(period.periodStart()))
                     throw new IllegalArgumentException("Region forecast periods must be contiguous and complete.");
             }
             previous = period;

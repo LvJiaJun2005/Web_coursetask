@@ -95,5 +95,28 @@ request_key root /api/fault-predictions/runs 409 d7-facility-risk-all-0001 '{"ru
 request root GET /api/fault-predictions/runs?limit=10 200
 check --argjson id "$run_id" 'any(.data[];.id==$id)'
 login technician ci-technician "$BOOTSTRAP_ADMIN_PASSWORD"
+region_run_body='{"runType":"REGION_FORECAST","scopeType":"ALL","simulation":false}'
+request_key root /api/fault-predictions/runs 202 d7-region-forecast-all-0001 "$region_run_body"
+region_run_id=$(jq -er '.data.id' "$work/response.json")
+check '.data.runType=="REGION_FORECAST" and .data.runSource=="MANUAL"'
+region_status=$(jq -r '.data.status' "$work/response.json")
+for attempt in $(seq 1 90); do
+  request root GET "/api/fault-predictions/runs/$region_run_id" 200
+  region_status=$(jq -r '.data.status' "$work/response.json")
+  [[ "$region_status" == "SUCCEEDED" || "$region_status" == "FAILED" ]] && break
+  sleep 1
+done
+[[ "$region_status" == "SUCCEEDED" ]] || { echo "Region forecast run failed or timed out: $region_status" >&2; cat "$work/response.json" >&2; exit 1; }
+check '.data.snapshotCount==.data.processedCount'
+check '.data.totalSampleCount==(.data.processedCount+.data.excludedCount)'
+request root GET "/api/fault-predictions/runs/$region_run_id/snapshots?limit=100" 200
+check '.data|type=="array"'
+check 'all(.data[]; .snapshotType=="REGION_FORECAST" and .facilityId==null and .regionId!=null and (.actualPeriods|type=="array") and (.forecastDetails|type=="object") and (.dataQualityStatus=="SUFFICIENT" or .dataQualityStatus=="INSUFFICIENT"))'
+request_key root /api/fault-predictions/runs 202 d7-region-forecast-all-0001 "$region_run_body"
+check --argjson id "$region_run_id" '.data.id==$id'
+request_key root /api/fault-predictions/runs 409 d7-region-forecast-all-0001 '{"runType":"REGION_FORECAST","scopeType":"ALL","simulation":true}'
+request root GET /api/fault-predictions/runs?limit=10 200
+check --argjson id "$region_run_id" 'any(.data[];.id==$id)'
+
 request technician GET /api/fault-predictions/runs 403
-echo "D7 facility-risk run API integration passed: $count HTTP checks; rule binding, idempotency, explainable snapshots and technician denial verified."
+echo "D7 facility-risk and region-forecast run API integration passed: $count HTTP checks; rule binding, MA(3), snapshot history, idempotency and technician denial verified."

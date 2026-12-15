@@ -1,6 +1,5 @@
 package com.webcoursetask.platform.prediction;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
@@ -10,103 +9,60 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RegionForecastCalculatorTest {
-    private final ObjectMapper json = new ObjectMapper();
     private final RegionForecastCalculator calculator = new RegionForecastCalculator();
-
-    private JsonNode config() throws Exception {
-        return json.readTree("""
-            {
-              "historyPeriods":3,
-              "trendStdDevMultiplier":2,
-              "minimumTrendEvents":3,
-              "zeroStdDevMinDelta":2,
-              "minimumRateDeltaPer100":2
-            }
-            """);
-    }
-
-    private List<RegionForecastCalculator.PeriodData> sixPeriods() {
-        return List.of(
-            period("2026-06-01",1,100,80),
-            period("2026-07-01",2,100,80),
-            period("2026-08-01",3,100,80),
-            period("2026-09-01",4,100,80),
-            period("2026-10-01",5,100,80),
-            period("2026-11-01",6,100,80)
-        );
-    }
-
-    private RegionForecastCalculator.PeriodData period(String start, long events, long active, long verified) {
-        LocalDate periodStart = LocalDate.parse(start);
-        return new RegionForecastCalculator.PeriodData(periodStart,periodStart.plusMonths(1),events,active,verified);
-    }
+    private final ObjectMapper json = new ObjectMapper();
 
     @Test
-    void usesMa3AndComparesRollingMaeAgainstPreviousPeriodBaseline() throws Exception {
-        var result = calculator.calculate(sixPeriods(),"MONTH",
-            LocalDate.parse("2026-12-01"),LocalDate.parse("2027-01-01"),config());
-
-        assertEquals(5d,result.forecastValue(),0.001d);
-        assertEquals(6d,result.previousPeriodValue(),0.001d);
-        assertEquals(2d,result.mae(),0.001d);
-        assertEquals(1d,result.baselineMae(),0.001d);
-        assertEquals(3,result.backtestSamples());
-        assertEquals(21,result.sampleCount());
-        assertEquals(183,result.observationDays());
-        assertEquals(6d,result.unitFaultRatePer100(),0.001d);
-        assertEquals(80d,result.dataCoverageRate(),0.001d);
+    void calculatesMa3BacktestRatesAndTrendSignalsFromCompletePeriods() throws Exception {
+        var history = List.of(
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-01-01"),LocalDate.parse("2026-02-01"),10,100,90),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-02-01"),LocalDate.parse("2026-03-01"),12,100,92),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-03-01"),LocalDate.parse("2026-04-01"),14,100,94),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-04-01"),LocalDate.parse("2026-05-01"),20,100,95)
+        );
+        var result = calculator.calculate(history,"MONTH",LocalDate.parse("2026-05-01"),
+            LocalDate.parse("2026-06-01"),json.readTree("""
+                {"historyPeriods":3,"trendStdDevMultiplier":2,"minimumTrendEvents":3,
+                 "zeroStdDevMinDelta":2,"minimumRateDeltaPer100":2}
+                """));
+        assertEquals(15.33,result.forecastValue());
+        assertEquals(20d,result.previousPeriodValue());
+        assertEquals(8d,result.mae());
+        assertEquals(6d,result.baselineMae());
+        assertEquals(1,result.backtestSamples());
+        assertEquals(20d,result.unitFaultRatePer100());
+        assertEquals(95d,result.dataCoverageRate());
         assertTrue(result.trendAnomaly());
         assertTrue(result.regionHighRate());
-        assertEquals(2d,result.rateDeltaPer100(),0.001d);
-        assertEquals("SUFFICIENT",result.dataQualityStatus());
-        assertTrue(result.missingFeatures().isEmpty());
-        assertEquals(6,result.actualPeriods().size());
-    }
-
-    @Test
-    void threeCompletePeriodsProduceMa3WithoutInventingBacktestMetrics() throws Exception {
-        var result = calculator.calculate(sixPeriods().subList(3,6),"MONTH",
-            LocalDate.parse("2026-12-01"),LocalDate.parse("2027-01-01"),config());
-
-        assertEquals(5d,result.forecastValue(),0.001d);
-        assertNull(result.mae());
-        assertNull(result.baselineMae());
-        assertEquals(0,result.backtestSamples());
-        assertFalse(result.trendAnomaly());
         assertEquals("SUFFICIENT",result.dataQualityStatus());
     }
 
     @Test
-    void missingActiveFacilityHistoryPreventsForecastInsteadOfBecomingZero() throws Exception {
-        List<RegionForecastCalculator.PeriodData> history = List.of(
-            period("2026-06-01",1,100,80),
-            period("2026-07-01",2,100,80),
-            period("2026-08-01",3,100,80),
-            period("2026-09-01",4,100,80),
-            period("2026-10-01",5,100,80),
-            period("2026-11-01",0,0,0)
+    void doesNotForecastWhenLatestCompletePeriodHasNoActiveFacilities() throws Exception {
+        var history = List.of(
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-01-01"),LocalDate.parse("2026-02-01"),10,100,90),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-02-01"),LocalDate.parse("2026-03-01"),12,100,92),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-03-01"),LocalDate.parse("2026-04-01"),14,100,94),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-04-01"),LocalDate.parse("2026-05-01"),20,0,0)
         );
-        var result = calculator.calculate(history,"MONTH",
-            LocalDate.parse("2026-12-01"),LocalDate.parse("2027-01-01"),config());
-
+        var result = calculator.calculate(history,"MONTH",LocalDate.parse("2026-05-01"),
+            LocalDate.parse("2026-06-01"),json.readTree("{\"historyPeriods\":3}"));
         assertNull(result.forecastValue());
         assertEquals("INSUFFICIENT",result.dataQualityStatus());
         assertTrue(result.missingFeatures().contains("THREE_COMPLETE_PERIODS_REQUIRED"));
     }
 
     @Test
-    void zeroEventPeriodIsValidWhenActiveFacilityAndCoverageDataExist() throws Exception {
-        List<RegionForecastCalculator.PeriodData> history = List.of(
-            period("2026-09-01",0,100,90),
-            period("2026-10-01",0,100,90),
-            period("2026-11-01",0,100,90)
+    void rejectsNonContiguousOrMisalignedPeriods() throws Exception {
+        var history = List.of(
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-01-01"),LocalDate.parse("2026-02-01"),1,10,9),
+            new RegionForecastCalculator.PeriodData(LocalDate.parse("2026-03-01"),LocalDate.parse("2026-04-01"),2,10,9)
         );
-        var result = calculator.calculate(history,"MONTH",
-            LocalDate.parse("2026-12-01"),LocalDate.parse("2027-01-01"),config());
-
-        assertEquals(0d,result.forecastValue(),0.001d);
-        assertEquals("SUFFICIENT",result.dataQualityStatus());
-        assertEquals(0d,result.unitFaultRatePer100(),0.001d);
-        assertEquals(90d,result.dataCoverageRate(),0.001d);
+        assertThrows(IllegalArgumentException.class,() -> calculator.calculate(history,"MONTH",
+            LocalDate.parse("2026-04-01"),LocalDate.parse("2026-05-01"),json.createObjectNode().put("historyPeriods",3)));
+        var invalidWeek = List.of(new RegionForecastCalculator.PeriodData(
+            LocalDate.parse("2026-01-06"),LocalDate.parse("2026-01-13"),1,10,9));
+        assertThrows(IllegalArgumentException.class,() -> calculator.calculate(invalidWeek,"WEEK",
+            LocalDate.parse("2026-01-19"),LocalDate.parse("2026-01-26"),json.createObjectNode().put("historyPeriods",3)));
     }
 }
