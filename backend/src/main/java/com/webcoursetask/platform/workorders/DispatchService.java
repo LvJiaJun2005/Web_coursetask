@@ -333,6 +333,9 @@ public class DispatchService {
         if (previous != null) {
             if (previous.id() != assignmentId || !previous.digest().equals(digest))
                 throw new DispatchConflictException();
+            if (previous.workOrderId() != expectedWorkOrderId) throw new DispatchNotFoundException();
+            DispatchOrder previousOrder = order(previous.workOrderId(), false);
+            requireTechnicianInRegion(actor.id(), previousOrder.regionId());
             return assignmentResult(assignmentId, null, normalFailureCount(previous.workOrderId()));
         }
 
@@ -341,6 +344,9 @@ public class DispatchService {
         DispatchOrder order = order(workOrderId, true);
         AssignmentRow assignment = assignment(assignmentId, true);
         if (assignment.assignedTo() != actor.id()) throw new DispatchConflictException();
+        // Authorization must also be rechecked for historical and expired assignments.
+        // A previously assigned technician loses access when their service-area membership ends.
+        requireTechnicianInRegion(actor.id(), order.regionId());
         if ("EXPIRED".equals(assignment.status())) {
             Map<String, Object> expired = assignmentResult(assignmentId, order.rowVersion(),
                 normalFailureCount(workOrderId));
@@ -350,7 +356,6 @@ public class DispatchService {
         if (order.technicianUserId() == null || order.technicianUserId() != actor.id()
             || !"DISPATCHED".equals(order.status()) || !"PENDING_RESPONSE".equals(assignment.status()))
             throw new DispatchConflictException();
-        requireTechnicianInRegion(actor.id(), order.regionId());
 
         Instant dbNow = databaseNow();
         if (assignment.responseDeadline() != null && !dbNow.isBefore(assignment.responseDeadline())) {
