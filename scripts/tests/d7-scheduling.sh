@@ -56,6 +56,8 @@ RESTORE_SCHEDULES=1
 start_backend() {
   export DB_USERNAME=app_runtime
   export DB_PASSWORD
+  # This CI database is already populated by prior integration tests.
+  export BOOTSTRAP_ADMIN_ENABLED=false
   SCHEDULER_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
   export SERVER_PORT="$SCHEDULER_PORT"
   export PREDICTION_SCHEDULER_ENABLED=true
