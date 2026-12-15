@@ -200,7 +200,7 @@ function addHeatmapLayer() {
     .filter(region => region.geometry !== null)
     .map(region => ({
       type: 'Feature',
-      id: region.regionId,
+      id: `${region.regionId}:${region.boundaryVersionId ?? 'none'}`,
       geometry: region.geometry as unknown as GeoJSON.Geometry,
       properties: region as unknown as GeoJSON.GeoJsonProperties,
     }))
@@ -211,10 +211,10 @@ function addHeatmapLayer() {
       const level = String(properties.heatLevel ?? 'NO_DATA').toUpperCase()
       return {
         color: '#475569',
-        weight: 1,
+        weight: properties.currentBoundaryVersion === true ? 2 : 1.5,
         fillColor: heatColors[level] ?? heatColors.NO_DATA,
-        fillOpacity: 0.68,
-        dashArray: level === 'SUPPRESSED' || level === 'NO_DATA' ? '4 3' : undefined,
+        fillOpacity: properties.currentBoundaryVersion === true ? 0.68 : 0.42,
+        dashArray: properties.currentBoundaryVersion === true ? undefined : '6 4',
       }
     },
     onEachFeature: (feature, layer) => {
@@ -639,11 +639,15 @@ onBeforeUnmount(() => {
         </div>
         <h3>区域排行</h3>
         <div class="table-wrap"><table>
-          <thead><tr><th>区域</th><th>故障事件</th><th>每百台故障率</th><th>未完成工单</th><th v-if="isAdmin">坐标有效率</th><th>热力等级</th></tr></thead>
+          <thead><tr><th>区域 / 边界版本</th><th>故障事件</th><th>每百台故障率</th><th>未完成工单</th><th v-if="isAdmin">坐标有效率</th><th>热力等级</th></tr></thead>
           <tbody>
-            <tr v-for="region in heatmapData.regions" :key="region.regionId" tabindex="0"
+            <tr v-for="region in heatmapData.regions" :key="`${region.regionId}:${region.boundaryVersionId ?? 'none'}`" tabindex="0"
               @click="selectRegion(region)" @keydown.enter="selectRegion(region)">
-              <td>{{ region.regionName }}</td>
+              <td>
+                <strong>{{ region.regionName }}</strong>
+                <small>{{ region.boundaryVersion === null ? '未记录边界版本' : '边界 V' + region.boundaryVersion }}
+                  · {{ region.currentBoundaryVersion ? '当前版本' : '历史版本' }}</small>
+              </td>
               <td>{{ region.eventCount ?? '样本量较少' }}</td>
               <td>{{ region.eventRatePer100Facilities === null ? '—' : region.eventRatePer100Facilities.toFixed(2) }}</td>
               <td>{{ region.openWorkOrderCount ?? '—' }}</td>
