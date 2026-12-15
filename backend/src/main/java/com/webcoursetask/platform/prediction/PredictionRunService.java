@@ -446,9 +446,9 @@ public class PredictionRunService {
         for (List<Long> batch : batches(facilityIds)) {
             String sql = """
                 SELECT w.facility_id,
-                  count(DISTINCT rr.id) FILTER(WHERE d.decision IN ('ACCEPT','REJECT')) AS "totalRounds",
-                  count(DISTINCT rr.id) FILTER(WHERE d.decision='REJECT') AS "rejectedRounds",
-                  count(DISTINCT rr.id) FILTER(WHERE d.decision='REJECT' AND rr.status='REWORK_REQUIRED') AS "reworkRounds"
+                  count(DISTINCT CASE WHEN d.decision IN ('ACCEPT','REJECT') THEN rr.id END) AS "totalRounds",
+                  count(DISTINCT CASE WHEN d.decision='REJECT' THEN rr.id END) AS "rejectedRounds",
+                  count(DISTINCT CASE WHEN d.decision='REJECT' AND rr.status='REWORK_REQUIRED' THEN rr.id END) AS "reworkRounds"
                 FROM app.work_orders w
                 JOIN app.work_order_repair_rounds rr ON rr.work_order_id=w.id
                 LEFT JOIN app.work_order_acceptance_decisions d
@@ -513,7 +513,10 @@ public class PredictionRunService {
     }
 
     private void markFailed(long runId, RuntimeException exception) {
-        String summary = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
+        Throwable rootCause = exception;
+        while (rootCause.getCause() != null && rootCause.getCause() != rootCause) rootCause = rootCause.getCause();
+        String summary = rootCause.getClass().getSimpleName() + ": "
+            + (rootCause.getMessage() == null ? exception.getClass().getSimpleName() : rootCause.getMessage());
         summary = summary.replaceAll("[\\r\\n\\t]+", " ").trim();
         if (summary.length() > 1900) summary = summary.substring(0, 1900);
         String failure = summary;
