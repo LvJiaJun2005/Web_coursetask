@@ -11,7 +11,7 @@ if printenv BACKEND_BASE_URL >/dev/null; then base="$BACKEND_BASE_URL"; fi
 count=0
 sql() {
   PGPASSWORD="$DB_PASSWORD" psql -X -qAt -v ON_ERROR_STOP=1 \
-    -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USERNAME" -d "$DB_NAME" -c "$1"
+    -h "$DB_HOST" -p "$DB_PORT" -U app_runtime -d "$DB_NAME" -c "$1"
 }
 request() {
   local actor="$1" method="$2" path="$3" expected="$4" body=""
