@@ -557,7 +557,10 @@ public class GisService {
             LEFT JOIN versioned v ON v.region_id=r.id AND (
               (?='OPEN_WORK_ORDERS' AND v.id IS NOT DISTINCT FROM cv.id)
               OR (?<>'OPEN_WORK_ORDERS' AND (v.id IS NOT DISTINCT FROM cv.id OR
-                (v.effective_from<? AND (v.effective_to IS NULL OR v.effective_to>?))))
+                (v.effective_from<? AND (v.effective_to IS NULL OR v.effective_to>?)) OR
+                v.id IN (SELECT DISTINCT w.region_boundary_version_id FROM app.work_orders w
+                  WHERE w.region_id_snapshot=r.id AND w.region_boundary_version_id IS NOT NULL
+                    AND w.created_at>=? AND w.created_at<? AND w.status<>'CANCELLED')))
             )
             WHERE r.id IN (%s) AND r.status='ACTIVE'
               AND NOT EXISTS(SELECT 1 FROM app.regions c WHERE c.parent_id=r.id AND c.status='ACTIVE')
@@ -570,6 +573,8 @@ public class GisService {
         args.add(metric);
         args.add(Timestamp.from(window.to()));
         args.add(Timestamp.from(window.from()));
+        args.add(Timestamp.from(window.from()));
+        args.add(Timestamp.from(window.to()));
         args.addAll(regions);
         List<Map<String,Object>> rows = jdbc.queryForList(sql,args.toArray());
         if (orderRegions.isEmpty()) return rows;
