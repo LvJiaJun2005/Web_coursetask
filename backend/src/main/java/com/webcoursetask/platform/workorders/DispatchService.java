@@ -335,7 +335,7 @@ public class DispatchService {
                 throw new DispatchConflictException();
             if (previous.workOrderId() != expectedWorkOrderId) throw new DispatchNotFoundException();
             DispatchOrder previousOrder = order(previous.workOrderId(), false);
-            requireTechnicianInRegion(actor.id(), previousOrder.regionId());
+            requireAssignedTechnicianInRegion(actor.id(), previousOrder.regionId());
             return assignmentResult(assignmentId, null, normalFailureCount(previous.workOrderId()));
         }
 
@@ -346,7 +346,7 @@ public class DispatchService {
         if (assignment.assignedTo() != actor.id()) throw new DispatchConflictException();
         // Authorization must also be rechecked for historical and expired assignments.
         // A previously assigned technician loses access when their service-area membership ends.
-        requireTechnicianInRegion(actor.id(), order.regionId());
+        requireAssignedTechnicianInRegion(actor.id(), order.regionId());
         if ("EXPIRED".equals(assignment.status())) {
             Map<String, Object> expired = assignmentResult(assignmentId, order.rowVersion(),
                 normalFailureCount(workOrderId));
@@ -457,7 +457,7 @@ public class DispatchService {
             throw new RegionAuthorizationService.RegionScopeDeniedException();
     }
 
-    private void requireTechnicianInRegion(long technicianId, long regionId) {
+    private boolean technicianInRegion(long technicianId, long regionId) {
         Boolean valid = jdbc.query("""
             SELECT EXISTS(
               SELECT 1 FROM app.users u
@@ -468,8 +468,18 @@ public class DispatchService {
               WHERE u.id=? AND u.role_code='TECHNICIAN' AND u.status='ACTIVE'
             )
             """, rs -> rs.next() && rs.getBoolean(1), regionId, technicianId);
-        if (!Boolean.TRUE.equals(valid)) throw new DispatchBusinessRuleException(
+        return Boolean.TRUE.equals(valid);
+    }
+
+    // Candidate validation is a business-rule failure; an existing assignment whose
+    // service-area access has since been revoked is a stale state and must conflict.
+    private void requireTechnicianInRegion(long technicianId, long regionId) {
+        if (!technicianInRegion(technicianId, regionId)) throw new DispatchBusinessRuleException(
             "The selected account is not an active technician for this work-order region.");
+    }
+
+    private void requireAssignedTechnicianInRegion(long technicianId, long regionId) {
+        if (!technicianInRegion(technicianId, regionId)) throw new DispatchConflictException();
     }
 
     private void requireTechnicianQualifications(long technicianId,long regionId,Long requirementSetId) {
