@@ -154,17 +154,17 @@ V22 在 V21 基础上增量新增调度与恢复元数据，不修改 V1–V21 �
 | P01 | 低频故障设施保持相对低风险，并展示分项 | `FacilityRiskScorerTest.lowFrequencyHistoryRemainsLowRiskWhenObservationIsMature` | 自动化覆盖 |
 | P02 | 短期同设施同分类重复故障提高重复故障分项 | `FacilityRiskScorerTest.countsIndependentSameFacilitySameFaultCategoryWorkOrdersInRepeatWindow` | 自动化覆盖 |
 | P03 | 多次维修仍验收失败时，提高维修质量风险并说明原因 | `FacilityRiskScorerTest.repeatedRepairRejectionsRaiseRepairQualityRiskWithoutInflatingFaultFrequency` | 自动化覆盖 |
-| P04 | 区域故障持续增长时识别趋势并生成区域预警 | `RegionForecastCalculatorTest.calculatesMa3BacktestRatesAndTrendSignalsFromCompletePeriods` 验证趋势信号；尚缺区域预警落库的专项集成断言 | 部分覆盖 |
+| P04 | 区域故障持续增长时识别趋势并生成区域预警 | `RegionForecastCalculatorTest.calculatesMa3BacktestRatesAndTrendSignalsFromCompletePeriods`；`FaultAlertServiceTest.createsRegionTrendAndHighRateAlertsFromQualifyingForecastSnapshot` 验证区域预警写入参数及通知调用；仍缺真实 PostgreSQL 端到端区域预警夹具 | 部分覆盖 |
 | P05 | 同一设施同类型预警未关闭时不重复创建 | `scripts/tests/d7-alerts.sh`：重复批次刷新同一开放预警 | 自动化覆盖 |
 | P06 | 管理员确认并处理预警，状态和动作历史正确 | `scripts/tests/d7-alerts.sh`：CONFIRM → START_PROCESSING → RESOLVE | 自动化覆盖 |
 | P07 | 模拟数据按时间顺序回测，不使用未来特征 | `RegionForecastCalculatorTest.rollingBacktestUsesOnlyEarlierCompletePeriodsAndExcludesTheTargetPeriod`；模拟预览隔离由 D7 预警测试验证 | 自动化覆盖 |
 | P08 | 历史样本不足时显示数据不足/观察中，不误判低风险 | `FacilityRiskScorerTest.insufficientValidFeaturesProduceObservingNotZeroRisk`；区域无有效历史测试 | 自动化覆盖 |
 | P09 | 使用移动平均预测下一周期，展示周期、样本量和误差 | `RegionForecastCalculatorTest.calculatesMa3BacktestRatesAndTrendSignalsFromCompletePeriods`；D7 区域批次 API 集成 | 自动化覆盖 |
-| P10 | 当前周期超过趋势异常阈值时生成候选区域预警并展示依据 | 区域计算阈值由 `RegionForecastCalculatorTest` 验证；尚缺区域预警落库的专项集成断言 | 部分覆盖 |
+| P10 | 当前周期超过趋势异常阈值时生成候选区域预警并展示依据 | `RegionForecastCalculatorTest` 验证趋势阈值；`FaultAlertServiceTest.createsRegionTrendAndHighRateAlertsFromQualifyingForecastSnapshot` 验证区域预警写入参数及通知调用；仍缺真实 PostgreSQL 端到端区域预警夹具 | 部分覆盖 |
 | P11 | 五项风险特征齐全时按固定权重计算并保存解释信息 | `FacilityRiskScorerTest.createsExplainableRiskFromAllFiveValidFeatures` | 自动化覆盖 |
 | P12 | 仅四项特征有效时按有效项重新归一化权重 | `FacilityRiskScorerTest.renormalizesFourAvailableFeaturesInsteadOfTreatingMissingCategoryProfileAsZero` | 自动化覆盖 |
 | P13 | 无历史工单或观察期不足时显示数据不足/观察中 | `FacilityRiskScorerTest.noHistoricalWorkOrdersAndShortObservationPeriodRemainObserving`；`observationPeriodBelowNinetyDaysAlwaysRemainsObserving` | 自动化覆盖 |
-| P14 | 同一工单多份报告、多轮返修只计一次故障；维修质量仍可使用返修记录 | 风险评分测试覆盖单工单多轮维修；尚缺同一工单多报告的数据库级专项夹具 | 部分覆盖 |
+| P14 | 同一工单多份报告、多轮返修只计一次故障；维修质量仍可使用返修记录 | `scripts/tests/d7-alerts.sh` 将第二份报告关联到同一工单，并核对预测频次等于独立工单数；`FacilityRiskScorerTest.repeatedRepairRejectionsRaiseRepairQualityRiskWithoutInflatingFaultFrequency` 验证多轮返修不重复计故障 | 自动化覆盖 |
 | P15 | 同设施同分类在观察窗口内出现两张独立工单，按两起事件计算 | `FacilityRiskScorerTest.countsIndependentSameFacilitySameFaultCategoryWorkOrdersInRepeatWindow`；`scripts/tests/d7-alerts.sh` 创建独立工单并触发重复故障预警 | 自动化覆盖 |
 | P16 | 区域具备三个完整统计周期时输出 MA(3) 预测 | `RegionForecastCalculatorTest` MA(3) 计算及 D7 区域批次 API 集成 | 自动化覆盖 |
 | P17 | 缺少完整周期或历史区域归属不可还原时不输出正式预测 | `RegionForecastCalculatorTest.doesNotForecastWhenAnEarlierPeriodHasNoReconstructableRegionHistory` | 自动化覆盖 |
@@ -182,7 +182,7 @@ V22 在 V21 基础上增量新增调度与恢复元数据，不修改 V1–V21 �
 ## 9. 尚待实现
 
 1. D7 OpenAPI 3.1 契约已建立并按原始 API 目录对齐：规则版本列表采用分页，预警动作返回 AlertAction（新动作 201、幂等重放 200）；仍需在验收中逐接口核对契约与实际响应。
-2. 补齐 P04/P10 区域预警落库集成断言、P14 同工单多报告数据库级夹具；随后执行完整 P01–P25 回归，并单独完成并发、权限边界、失败重试和异常数据验收。
+2. 补齐 P04/P10 区域预警真实 PostgreSQL 端到端集成夹具；P14 同工单多报告计数已由 API + 预测快照回归覆盖；随后执行完整 P01–P25 回归和业务管理员人工验收。
 3. 使用经脱敏的真实校园业务数据抽样，检查预测输入、风险解释、MA(3) 预测和预警阈值是否符合业务预期。
 4. 由业务管理员进行浏览器人工验收，重点检查规则激活、预警工作台、处置时间轴、消息跳转及调度运行历史。
 5. 完成 D7 最终代码审查，并在 D4 → D5 → D6 → D7 依赖顺序集成前重新核对 PR 基线。

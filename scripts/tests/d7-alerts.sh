@@ -164,10 +164,29 @@ request root POST /api/work-orders 201 "$work_order_body" 1 d7-repeat-work-order
 repeat_work_order_id=$(jq -er '.data.id' "$work/response.json")
 fault_category_id=$(sql "SELECT fault_category_id FROM app.work_orders WHERE id=$repeat_work_order_id")
 [[ -n "$fault_category_id" ]]
-[[ "$(sql "SELECT count(DISTINCT id) FROM app.work_orders WHERE facility_id=$facility_id AND fault_category_id=$fault_category_id AND status<>'CANCELLED' AND is_demo=FALSE AND created_at>=clock_timestamp()-interval '30 days'")" -ge 2 ]]
+
+# P14: two reports may be linked to one work order, but prediction frequency counts the work order once.
+additional_observed=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+additional_report_body=$(jq -nc --argjson f "$facility_id" --argjson rv "$regional_leaf_version" --arg observed "$additional_observed" \
+  '{facilityId:$f,regionId:null,facilityCategoryId:null,globalCategoryVersionId:null,regionCategoryVersionId:$rv,
+    observedAt:$observed,locationText:null,componentText:"D7 same-work-order multi-report fixture",
+    description:"D7 CI: a second public report linked to one existing work order must not become another fault event."}')
+request campus POST /api/fault-reports 201 "$additional_report_body" "" d7-additional-report-0001
+additional_report_id=$(jq -er '.data.id' "$work/response.json")
+request root POST "/api/fault-reports/$additional_report_id/reviews" 200 \
+  '{"decision":"BEGIN_REVIEW","reason":"D7 CI: review a second report before associating it with the existing work order."}' 0 d7-additional-review-0001
+additional_link_body=$(jq -nc --argjson r "$additional_report_id" \
+  '{reportId:$r,reason:"D7 CI: associate the second report with the same work order."}')
+request root POST "/api/work-orders/$repeat_work_order_id/report-links" 201 "$additional_link_body" 1 d7-additional-report-link-0001
+[[ "$(sql "SELECT count(*) FROM app.work_order_report_links WHERE work_order_id=$repeat_work_order_id AND status='ACTIVE'")" == "2" ]]
+expected_repeat_event_count=$(sql "SELECT count(*) FROM app.work_orders WHERE facility_id=$facility_id AND fault_category_id=$fault_category_id AND status<>'CANCELLED' AND is_demo=FALSE AND created_at>=clock_timestamp()-interval '30 days'")
+[[ "$expected_repeat_event_count" -ge 2 ]]
 
 # First prediction must create a deduplicated FACILITY_REPEAT_FAULT alert and SYSTEM notification.
 first_run_id=$(run_prediction d7-alert-facility-risk-0001)
+request root GET "/api/fault-predictions/runs/$first_run_id/snapshots?limit=200" 200
+check --argjson f "$facility_id" --argjson c "$fault_category_id" --argjson expected "$expected_repeat_event_count" \
+  'any(.data[]; .targetFacilityId==$f and .features.R.faultCategoryEventCounts[($c|tostring)]==$expected)'
 request root GET "/api/fault-alerts?status=PENDING_CONFIRMATION&targetType=FACILITY&alertType=FACILITY_REPEAT_FAULT&regionId=$region_id&page=1&size=100" 200
 alert_id=$(jq -er --argjson f "$facility_id" --argjson c "$fault_category_id" \
   '.data.items[] | select(.targetId==$f and .faultCategoryId==$c) | .id' "$work/response.json" | head -n1)
