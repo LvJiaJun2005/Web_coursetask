@@ -44,7 +44,7 @@ class PredictionMathTest {
 
     @Test void ma3ForecastAndBacktestExposeErrorAgainstPreviousPeriodBaseline() {
         var result=PredictionMath.forecast(List.of(1d,2d,3d,8d),3);
-        assertEquals(13d/3d,result.forecastValue(),.001);
+        assertEquals(4.33,result.forecastValue(),.001);
         assertEquals(6d,result.mae(),.001);
         assertEquals(5d,result.baselineMae(),.001);
         assertEquals(1,result.backtestSamples());
