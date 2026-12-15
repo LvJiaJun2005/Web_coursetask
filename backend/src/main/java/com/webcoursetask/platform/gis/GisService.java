@@ -532,40 +532,71 @@ public class GisService {
         return jdbc.queryForList(sql+" ORDER BY q.detected_at DESC,q.id DESC LIMIT 200",args.toArray());
     }
 
-    private List<Map<String,Object>> queryHeatRegions(List<Long> regions) {
+    private List<Map<String,Object>> queryHeatRegions(List<Long> regions,Window window,String metric) {
         if (regions.isEmpty()) return List.of();
-        return jdbc.queryForList("""
+        String sql = """
+            WITH versioned AS (
+              SELECT b.id,b.region_id,b.version,b.boundary,b.effective_from,
+                LEAD(b.effective_from) OVER(PARTITION BY b.region_id ORDER BY b.effective_from,b.version) AS effective_to
+              FROM app.region_boundary_versions b WHERE b.region_id IN (%s)
+            ),
+            current_versions AS (
+              SELECT DISTINCT ON(region_id) id,region_id
+              FROM app.region_boundary_versions
+              WHERE region_id IN (%s) AND effective_from<=CURRENT_TIMESTAMP
+              ORDER BY region_id,effective_from DESC,version DESC
+            )
             SELECT r.id,r.region_code AS "regionCode",r.region_name AS "regionName",
-              b.version AS "boundaryVersion",public.ST_AsGeoJSON(b.boundary) AS geometry
+              v.id AS "boundaryVersionId",v.version AS "boundaryVersion",
+              v.effective_from AS "boundaryEffectiveFrom",
+              public.ST_AsGeoJSON(v.boundary) AS geometry,
+              (v.id IS NOT DISTINCT FROM cv.id) AS "currentBoundaryVersion"
             FROM app.regions r
-            LEFT JOIN LATERAL (SELECT x.* FROM app.region_boundary_versions x
-              WHERE x.region_id=r.id AND x.effective_from<=CURRENT_TIMESTAMP
-              ORDER BY x.effective_from DESC,x.version DESC LIMIT 1) b ON TRUE
+            LEFT JOIN current_versions cv ON cv.region_id=r.id
+            LEFT JOIN versioned v ON v.region_id=r.id AND (
+              (?='OPEN_WORK_ORDERS' AND v.id IS NOT DISTINCT FROM cv.id)
+              OR (?<>'OPEN_WORK_ORDERS' AND v.effective_from<? AND
+                (v.effective_to IS NULL OR v.effective_to>?))
+            )
             WHERE r.id IN (%s) AND r.status='ACTIVE'
               AND NOT EXISTS(SELECT 1 FROM app.regions c WHERE c.parent_id=r.id AND c.status='ACTIVE')
-            ORDER BY r.id
-            """.formatted(placeholders(regions)),regions.toArray());
+            ORDER BY r.id,v.effective_from,v.version
+            """.formatted(placeholders(regions),placeholders(regions),placeholders(regions));
+        List<Object> args = new ArrayList<>();
+        args.addAll(regions);
+        args.addAll(regions);
+        args.add(metric);
+        args.add(metric);
+        args.add(Timestamp.from(window.to()));
+        args.add(Timestamp.from(window.from()));
+        args.addAll(regions);
+        return jdbc.queryForList(sql,args.toArray());
     }
 
-    private Map<Long,EventStats> queryEventStats(List<Long> regions,HeatmapFilter filter,Window window,boolean publicView) {
+    private Map<RegionVersionKey,EventStats> queryEventStats(List<Long> regions,HeatmapFilter filter,Window window,boolean publicView) {
         if (regions.isEmpty()) return Map.of();
         StringBuilder sql = new StringBuilder("""
-            SELECT w.region_id_snapshot AS "regionId",COUNT(DISTINCT w.id) AS events,
-              COUNT(DISTINCT w.facility_id) AS "affectedFacilities"
+            SELECT w.region_id_snapshot AS "regionId",w.region_boundary_version_id AS "boundaryVersionId",
+              COUNT(DISTINCT w.id) AS events,COUNT(DISTINCT w.facility_id) AS "affectedFacilities"
             FROM app.work_orders w
             JOIN app.facilities f ON f.id=w.facility_id
             WHERE w.region_id_snapshot IN (%s) AND w.created_at>=? AND w.created_at<?
               AND w.status<>'CANCELLED'
             """.formatted(placeholders(regions)));
         List<Object> args = new ArrayList<>(regions);
-        args.add(Timestamp.from(window.from())); args.add(Timestamp.from(window.to()));
+        args.add(Timestamp.from(window.from()));
+        args.add(Timestamp.from(window.to()));
         if (publicView) sql.append(" AND f.public_visible=TRUE");
         appendHeatFilters(sql,args,filter);
-        sql.append(" GROUP BY w.region_id_snapshot");
-        Map<Long,EventStats> result = new LinkedHashMap<>();
+        sql.append(" GROUP BY w.region_id_snapshot,w.region_boundary_version_id");
+        Map<RegionVersionKey,EventStats> result = new LinkedHashMap<>();
         jdbc.query(sql.toString(),rs -> {
-            while (rs.next()) result.put(rs.getLong("regionId"),
-                new EventStats(rs.getLong("events"),rs.getLong("affectedFacilities")));
+            while (rs.next()) {
+                Object rawVersionId = rs.getObject("boundaryVersionId");
+                Long boundaryVersionId = rawVersionId == null ? null : ((Number)rawVersionId).longValue();
+                result.put(new RegionVersionKey(rs.getLong("regionId"),boundaryVersionId),
+                    new EventStats(rs.getLong("events"),rs.getLong("affectedFacilities")));
+            }
             return null;
         },args.toArray());
         return result;
