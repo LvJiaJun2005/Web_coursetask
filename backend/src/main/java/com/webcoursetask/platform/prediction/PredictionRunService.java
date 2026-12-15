@@ -831,7 +831,10 @@ public class PredictionRunService {
                 SELECT h.region_id,
                   count(*) AS active_count,
                   count(*) FILTER(WHERE l.verification='VERIFIED' AND l.point IS NOT NULL
-                    AND l.region_id=h.region_id) AS verified_count
+                    AND l.region_id=h.region_id AND l.region_boundary_id=rb.id
+                    AND l.campus_boundary_id=cb.id
+                    AND public.ST_Contains(rb.boundary,l.point)
+                    AND public.ST_Contains(cb.boundary,l.point)) AS verified_count
                 FROM app.facilities f
                 JOIN LATERAL (
                   SELECT fh.region_id,fh.snapshot
@@ -840,11 +843,24 @@ public class PredictionRunService {
                   ORDER BY fh.version DESC LIMIT 1
                 ) h ON TRUE
                 LEFT JOIN LATERAL (
-                  SELECT lh.region_id,lh.verification,lh.point
+                  SELECT lh.region_id,lh.verification,lh.point,lh.region_boundary_id,lh.campus_boundary_id
                   FROM app.facility_location_history lh
                   WHERE lh.facility_id=f.id AND lh.recorded_at<?
                   ORDER BY lh.recorded_at DESC,lh.id DESC LIMIT 1
                 ) l ON TRUE
+                LEFT JOIN LATERAL (
+                  SELECT b.id,b.boundary
+                  FROM app.region_boundary_versions b
+                  WHERE b.region_id=h.region_id AND b.effective_from<?
+                  ORDER BY b.effective_from DESC,b.version DESC LIMIT 1
+                ) rb ON TRUE
+                LEFT JOIN LATERAL (
+                  SELECT b.id,b.boundary
+                  FROM app.region_boundary_versions b
+                  JOIN app.regions root ON root.id=b.region_id AND root.parent_id IS NULL
+                  WHERE b.effective_from<?
+                  ORDER BY b.effective_from DESC,b.version DESC LIMIT 1
+                ) cb ON TRUE
                 WHERE h.region_id IN (%s) AND f.created_at<?
                   AND h.snapshot->>'status'='ACTIVE' %s %s
                 GROUP BY h.region_id
@@ -852,6 +868,8 @@ public class PredictionRunService {
                     context.simulation() ? "" : "AND f.is_demo=FALSE",
                     context.categoryId() == null ? "" : "AND (h.snapshot->>'categoryId')::bigint=?");
             List<Object> facilityArgs = new ArrayList<>();
+            facilityArgs.add(end);
+            facilityArgs.add(end);
             facilityArgs.add(end);
             facilityArgs.add(end);
             facilityArgs.addAll(context.regionIds());
