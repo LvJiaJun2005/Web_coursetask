@@ -26,3 +26,8 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 
 ## 阶段边界
 D0 建立工程骨架、数据库连接、PostGIS、Flyway、Session/CSRF、健康检查和 CI。D1 实现真实账号、登录、四类业务角色、账号启停，以及对象/区域/字段授权和越权测试。
+
+## 2026-12-16 D4 CI 队列治理
+
+- D4 工作流此前未配置 concurrency，而 D5–D7 已按 PR 编号隔离同一 PR 的运行并取消过时运行。现为 D4 增加相同的 concurrency group：同一 PR 只保留最新运行，不同 PR 仍可排队；避免重复提交在唯一自托管 Runner 上堆积。此项只调整 CI 调度，不跳过任何 Job 或测试。
+- 新工作流提交后的完整 Backend、Frontend、Database Integration 结果仍待 GitHub Actions 执行确认。

@@ -209,3 +209,8 @@ D4 至少覆盖 V1.5 的 T32—T41：
 - 新增 requireAssignedTechnicianInRegion，仅供既有指派响应路径使用；原 requireTechnicianInRegion 保留给候选人校验，避免把新派单的业务错误改成状态冲突。
 - T43 验证授权撤销后的历史/超时响应均返回 409 且不包含派单详情；T44 验证跨区域候选人仍返回 422，并断言数据库不新增派单记录。
 - 新增回归已同步到 D4、D5、D6、D7 累计分支。所有阶段仍待最新 CI 执行，未将静态检查视为测试通过。
+
+## 2026-12-16 D4 CI 队列治理
+
+- D4 工作流此前未配置 concurrency，而 D5–D7 已按 PR 编号隔离同一 PR 的运行并取消过时运行。现为 D4 增加相同的 concurrency group：同一 PR 只保留最新运行，不同 PR 仍可排队；避免重复提交在唯一自托管 Runner 上堆积。此项只调整 CI 调度，不跳过任何 Job 或测试。
+- 新工作流提交后的完整 Backend、Frontend、Database Integration 结果仍待 GitHub Actions 执行确认。
