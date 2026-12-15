@@ -75,30 +75,39 @@ public class FaultAlertService {
             ORDER BY target_facility_id,id
             """, (rs, row) -> mapFacilitySnapshot(rs), runId);
 
+        List<OpenAlert> openAlerts = findOpenAlerts("FACILITY", regionIds, categoryId);
+        Map<Long,List<OpenAlert>> openByFacility = groupByTarget(openAlerts);
         Set<String> triggered = new LinkedHashSet<>();
+        Set<String> evaluated = new LinkedHashSet<>();
         for (FacilitySnapshot snapshot : snapshots) {
-            if (snapshot.riskScore() != null
-                && ("HIGH".equals(snapshot.riskLevel()) || "CRITICAL".equals(snapshot.riskLevel()))) {
-                ObjectNode details = json.createObjectNode();
-                details.put("source", "FACILITY_RISK");
-                details.put("snapshotId", snapshot.id());
-                details.put("scoreIsProbability", false);
-                details.set("features", snapshot.features());
-                details.set("featureScores", snapshot.featureScores());
-                details.set("weights", snapshot.weights());
-                details.set("missingFeatures", json.valueToTree(snapshot.missingFeatures()));
-                Candidate candidate = new Candidate(
-                    "FACILITY:" + snapshot.facilityId() + ":FACILITY_HIGH_RISK",
-                    "FACILITY", snapshot.facilityId(), snapshot.regionId(), snapshot.categoryId(), null,
-                    "FACILITY_HIGH_RISK", snapshot.riskScore(), snapshot.riskLevel(), details,
-                    snapshot.id(), runId, ruleVersionId);
-                triggered.add(candidate.deduplicationKey());
-                upsert(candidate);
+            if (snapshot.riskScore() != null && "SUFFICIENT".equals(snapshot.dataQualityStatus())) {
+                String highRiskKey = "FACILITY:" + snapshot.facilityId() + ":FACILITY_HIGH_RISK";
+                evaluated.add(highRiskKey);
+                if ("HIGH".equals(snapshot.riskLevel()) || "CRITICAL".equals(snapshot.riskLevel())) {
+                    ObjectNode details = json.createObjectNode();
+                    details.put("source", "FACILITY_RISK");
+                    details.put("snapshotId", snapshot.id());
+                    details.put("scoreIsProbability", false);
+                    details.set("features", snapshot.features());
+                    details.set("featureScores", snapshot.featureScores());
+                    details.set("weights", snapshot.weights());
+                    details.set("missingFeatures", json.valueToTree(snapshot.missingFeatures()));
+                    Candidate candidate = new Candidate(highRiskKey,
+                        "FACILITY", snapshot.facilityId(), snapshot.regionId(), snapshot.categoryId(), null,
+                        "FACILITY_HIGH_RISK", snapshot.riskScore(), snapshot.riskLevel(), details,
+                        snapshot.id(), runId, ruleVersionId);
+                    triggered.add(candidate.deduplicationKey());
+                    upsert(candidate);
+                }
             }
 
             JsonNode counts = snapshot.features().path("R").path("faultCategoryEventCounts");
             JsonNode repeatScore = snapshot.featureScores().path("R");
-            if (!counts.isObject() || !repeatScore.isNumber()) continue;
+            if (!repeatScore.isNumber()) continue;
+            for (OpenAlert open : openByFacility.getOrDefault(snapshot.facilityId(), List.of())) {
+                if ("FACILITY_REPEAT_FAULT".equals(open.alertType())) evaluated.add(open.deduplicationKey());
+            }
+            if (!counts.isObject()) continue;
             Iterator<Map.Entry<String, JsonNode>> fields = counts.fields();
             while (fields.hasNext()) {
                 Map.Entry<String, JsonNode> entry = fields.next();
@@ -127,11 +136,12 @@ public class FaultAlertService {
                     snapshot.regionId(), snapshot.categoryId(), faultCategoryId,
                     "FACILITY_REPEAT_FAULT", score, level, details,
                     snapshot.id(), runId, ruleVersionId);
+                evaluated.add(key);
                 triggered.add(key);
                 upsert(candidate);
             }
         }
-        recordBelowThreshold("FACILITY", regionIds, categoryId, triggered, runId);
+        recordBelowThreshold(openAlerts, evaluated, triggered, runId);
     }
 
     @Transactional
@@ -148,25 +158,29 @@ public class FaultAlertService {
                 nullableLong(rs, "facility_category_id"), rs.getString("data_quality_status"),
                 readTree(rs.getString("details_json"))), runId);
 
+        List<OpenAlert> openAlerts = findOpenAlerts("REGION", regionIds, categoryId);
         Set<String> triggered = new LinkedHashSet<>();
+        Set<String> evaluated = new LinkedHashSet<>();
         for (RegionSnapshot snapshot : snapshots) {
             if (!"SUFFICIENT".equals(snapshot.dataQualityStatus())) continue;
             boolean trend = snapshot.details().path("trendAnomaly").asBoolean(false);
             boolean highRate = snapshot.details().path("regionHighRate").asBoolean(false);
+            Candidate trendCandidate = regionCandidate(snapshot, runId, ruleVersionId,
+                "REGION_TREND_ANOMALY", "HIGH");
+            Candidate rateCandidate = regionCandidate(snapshot, runId, ruleVersionId,
+                "REGION_HIGH_RATE", "MEDIUM");
+            evaluated.add(trendCandidate.deduplicationKey());
+            evaluated.add(rateCandidate.deduplicationKey());
             if (trend) {
-                Candidate candidate = regionCandidate(snapshot, runId, ruleVersionId,
-                    "REGION_TREND_ANOMALY", "HIGH");
-                triggered.add(candidate.deduplicationKey());
-                upsert(candidate);
+                triggered.add(trendCandidate.deduplicationKey());
+                upsert(trendCandidate);
             }
             if (highRate) {
-                Candidate candidate = regionCandidate(snapshot, runId, ruleVersionId,
-                    "REGION_HIGH_RATE", "MEDIUM");
-                triggered.add(candidate.deduplicationKey());
-                upsert(candidate);
+                triggered.add(rateCandidate.deduplicationKey());
+                upsert(rateCandidate);
             }
         }
-        recordBelowThreshold("REGION", regionIds, categoryId, triggered, runId);
+        recordBelowThreshold(openAlerts, evaluated, triggered, runId);
     }
 
     private Candidate regionCandidate(RegionSnapshot snapshot, long runId, long ruleVersionId,
@@ -238,7 +252,7 @@ public class FaultAlertService {
             VALUES(
               'FA-' || to_char(clock_timestamp(),'YYYYMMDD') || '-'
                 || lpad(nextval('app.fault_alert_number_seq')::text,8,'0'),
-              ?,?,?,?,?,?,?, 'PENDING_CONFIRMATION',?,?,?,?,?,?,?
+              ?,?,?,?,?,?,?, 'PENDING_CONFIRMATION',?,?,?::jsonb,?,?,?,?
             )
             RETURNING id
             """, Long.class, candidate.deduplicationKey(), candidate.targetType(), candidate.targetId(),
@@ -257,17 +271,17 @@ public class FaultAlertService {
             alertId, "fault-alert:" + alertId + ":created");
     }
 
-    private void recordBelowThreshold(String targetType, List<Long> regionIds, Long categoryId,
-                                      Set<String> triggered, long runId) {
-        if (regionIds == null || regionIds.isEmpty()) return;
+    private List<OpenAlert> findOpenAlerts(String targetType, List<Long> regionIds, Long categoryId) {
+        if (regionIds == null || regionIds.isEmpty()) return List.of();
         String targetFilter = "FACILITY".equals(targetType)
             ? "target_type='FACILITY' AND alert_type IN ('FACILITY_HIGH_RISK','FACILITY_REPEAT_FAULT')"
             : "target_type='REGION' AND alert_type IN ('REGION_TREND_ANOMALY','REGION_HIGH_RATE')";
         List<Object> args = new ArrayList<>(regionIds);
         String categoryFilter = categoryId == null ? "" : " AND facility_category_id=?";
         if (categoryId != null) args.add(categoryId);
-        List<OpenAlert> open = jdbc.query("""
-            SELECT id,deduplication_key,status,consecutive_below_threshold_runs,target_region_id
+        return jdbc.query("""
+            SELECT id,deduplication_key,status,consecutive_below_threshold_runs,
+              target_region_id,target_id,alert_type
             FROM app.fault_alerts
             WHERE %s AND status IN ('PENDING_CONFIRMATION','CONFIRMED','PROCESSING')
               AND target_region_id IN (%s)%s
@@ -276,9 +290,21 @@ public class FaultAlertService {
             """.formatted(targetFilter, placeholders(regionIds.size()), categoryFilter),
             (rs, row) -> new OpenAlert(rs.getLong("id"), rs.getString("deduplication_key"),
                 rs.getString("status"), rs.getInt("consecutive_below_threshold_runs"),
-                rs.getLong("target_region_id")), args.toArray());
+                rs.getLong("target_region_id"), rs.getLong("target_id"), rs.getString("alert_type")),
+            args.toArray());
+    }
+
+    private Map<Long,List<OpenAlert>> groupByTarget(List<OpenAlert> alerts) {
+        Map<Long,List<OpenAlert>> grouped = new LinkedHashMap<>();
+        for (OpenAlert alert : alerts)
+            grouped.computeIfAbsent(alert.targetId(), ignored -> new ArrayList<>()).add(alert);
+        return grouped;
+    }
+
+    private void recordBelowThreshold(List<OpenAlert> open, Set<String> evaluated,
+                                      Set<String> triggered, long runId) {
         for (OpenAlert alert : open) {
-            if (triggered.contains(alert.deduplicationKey())) continue;
+            if (!evaluated.contains(alert.deduplicationKey()) || triggered.contains(alert.deduplicationKey())) continue;
             int belowCount = alert.belowThresholdRuns() + 1;
             appendSystemAction(alert.id(), "SYSTEM_REFRESH", alert.status(), alert.status(),
                 "A newer prediction run did not meet this alert's trigger threshold.",
@@ -703,7 +729,7 @@ public class FaultAlertService {
         String riskLevel, JsonNode details, long snapshotId, long runId, long ruleVersionId) {}
     private record ExistingAlert(long id, String status, String riskLevel) {}
     private record OpenAlert(long id, String deduplicationKey, String status, int belowThresholdRuns,
-        long regionId) {}
+        long regionId, long targetId, String alertType) {}
     private record ExistingAction(long alertId, String digest) {}
     private record AlertState(long id, long regionId, String status, String riskLevel) {}
 
