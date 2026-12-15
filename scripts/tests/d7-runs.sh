@@ -124,7 +124,7 @@ overlap_run_id=$(sql "INSERT INTO app.prediction_runs(
 ) RETURNING id")
 sql "UPDATE app.prediction_runs SET status='RUNNING',started_at=clock_timestamp() WHERE id=$overlap_run_id"
 overlap_body=$(jq -nc --argjson r "$overlap_region" \
-  '{runType:"FACILITY_RISK",scopeType:"REGION",regionId:$r,simulation:false}')
+  '{runType:"FACILITY_RISK",scopeType:"REGION",scopeRegionId:$r,simulation:false}')
 request_key root /api/fault-predictions/runs 409 d7-overlap-region-0001 "$overlap_body"
 sql "UPDATE app.prediction_runs SET status='FAILED',finished_at=clock_timestamp(),
   error_summary='D7 overlapping-scope regression fixture cleanup' WHERE id=$overlap_run_id AND status='RUNNING'"
