@@ -368,7 +368,7 @@ export interface TerminationRequest {
 }
 export interface NotificationItem {
   id:number;categoryCode:'WORK_ORDER_PROGRESS'|'SYSTEM';notificationCode:string;title:string;message:string;
-  resourceType:'WORK_ORDER'|'WORK_ORDER_ASSIGNMENT';resourceId:number;createdAt:string;readAt:string|null;changed?:boolean
+  resourceType:'WORK_ORDER'|'WORK_ORDER_ASSIGNMENT'|'FAULT_ALERT';resourceId:number;createdAt:string;readAt:string|null;changed?:boolean
 }
 export interface NotificationPage {items:NotificationItem[];unreadCount:number;page:number;size:number}
 export const faultReports={
@@ -598,4 +598,239 @@ export const gis = {
   dataQuality: (regionId?: number) =>
     request<{ data: Record<string, unknown>[] }>('/gis/data-quality' +
       (regionId === undefined ? '' : '?regionId=' + encodeURIComponent(String(regionId)))),
+}
+
+
+export type PredictionRunType = 'FACILITY_RISK' | 'REGION_FORECAST'
+export type PredictionScopeType = 'ALL' | 'REGION' | 'FACILITY_CATEGORY'
+export type PredictionRiskLevel = 'OBSERVING' | 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
+export type PredictionRunStatus = 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'
+
+export interface PredictionRun {
+  id: number
+  runNo: string
+  runType: PredictionRunType
+  runSource: 'MANUAL' | 'SCHEDULED' | string
+  scopeType: PredictionScopeType
+  scopeRegionId: number | null
+  scopeRegionIds: number[]
+  scopeFacilityCategoryId: number | null
+  dataCutoffAt: string
+  periodType: string
+  ruleVersionId: number
+  isSimulation: boolean
+  status: PredictionRunStatus
+  totalSampleCount: number
+  processedCount: number
+  excludedCount: number
+  elapsedMs: number | null
+  errorSummary: string | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+}
+export interface PredictionRunDetail extends PredictionRun {
+  snapshotCount: number
+  riskLevelCounts: Record<string, number>
+}
+export interface PredictionSnapshot {
+  id: number
+  snapshotType: PredictionRunType
+  facilityId: number | null
+  regionId: number | null
+  facilityCategoryId: number | null
+  periodType: string
+  periodStart: string
+  periodEnd: string
+  dataCutoffAt: string
+  sampleCount: number
+  observationDays: number
+  features: Record<string, unknown>
+  featureScores: Record<string, unknown>
+  weights: Record<string, unknown>
+  missingFeatures: string[]
+  riskScore: number | null
+  riskLevel: PredictionRiskLevel | null
+  dataQualityStatus: 'SUFFICIENT' | 'INSUFFICIENT' | string
+  forecastValue: number | null
+  previousPeriodValue: number | null
+  mae: number | null
+  baselineMae: number | null
+  actualPeriods: unknown[]
+  forecastDetails: Record<string, unknown>
+  ruleVersionId: number
+  isSimulation: boolean
+  createdAt: string
+}
+export interface FacilityPrediction {
+  facilityId: number
+  regionId: number
+  facilityNo: string
+  name: string
+  facilityCategoryId: number
+  status: string
+  riskHistory: PredictionSnapshot[]
+  latestRisk: PredictionSnapshot | null
+}
+export interface PredictionRuleVersion {
+  id: number
+  versionNo: number
+  name: string
+  description: string | null
+  ruleConfig: Record<string, unknown>
+  createdBy: number | null
+  createdByName: string | null
+  reason: string
+  createdAt: string
+  active: boolean
+  activatedAt: string | null
+}
+export interface PredictionRulePage {
+  items: PredictionRuleVersion[]
+  total: number
+  page: number
+  size: number
+}
+export interface CreatePredictionRunRequest {
+  runType: PredictionRunType
+  scopeType: PredictionScopeType
+  regionId: number | null
+  facilityCategoryId: number | null
+  dataCutoffAt: string | null
+  simulation: boolean
+}
+export interface SimulationAlertPreview {
+  previewId: string
+  runId: number
+  snapshotId: number
+  alertType: 'FACILITY_HIGH_RISK' | 'FACILITY_REPEAT_FAULT' | 'REGION_TREND_ANOMALY' | 'REGION_HIGH_RATE'
+  targetType: 'FACILITY' | 'REGION'
+  targetId: number
+  targetRegionId: number
+  facilityCategoryId: number | null
+  faultCategoryId: number | null
+  riskLevel: PredictionRiskLevel
+  riskScore: number | null
+  ruleVersionId: number
+  explanation: string
+  details: Record<string, unknown>
+  isSimulation: true
+  persisted: false
+  notificationsSent: false
+}
+export interface SimulationAlertPreviewResult {
+  isSimulation: true
+  persisted: false
+  notificationsSent: false
+  totalSnapshots: number
+  truncated: boolean
+  items: SimulationAlertPreview[]
+  message: string
+}
+export interface FaultAlert {
+  id: number
+  alertNo: string
+  deduplicationKey: string
+  targetType: 'FACILITY' | 'REGION'
+  targetId: number
+  targetRegionId: number
+  targetRegionName: string
+  facilityCategoryId: number | null
+  faultCategoryId: number | null
+  alertType: 'FACILITY_HIGH_RISK' | 'FACILITY_REPEAT_FAULT' | 'REGION_TREND_ANOMALY' | 'REGION_HIGH_RATE'
+  status: 'PENDING_CONFIRMATION' | 'CONFIRMED' | 'PROCESSING' | 'RESOLVED' | 'IGNORED'
+  riskScore: number | null
+  riskLevel: PredictionRiskLevel
+  triggerDetails: Record<string, unknown>
+  ruleVersionId: number
+  latestSnapshotId: number | null
+  lastPredictionRunId: number
+  previousAlertId: number | null
+  firstTriggeredAt: string
+  lastTriggeredAt: string
+  occurrenceCount: number
+  consecutiveBelowThresholdRuns: number
+  resolvedAt: string | null
+  ignoredAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+export interface FaultAlertPage {
+  items: FaultAlert[]
+  total: number
+  page: number
+  size: number
+}
+export interface FaultAlertAction {
+  id: number
+  actionType: 'SYSTEM_TRIGGERED' | 'SYSTEM_REFRESH' | 'RESOLUTION_REVIEW_REQUIRED' |
+    'CONFIRM' | 'START_PROCESSING' | 'RESOLVE' | 'IGNORE' | 'ESCALATE' | 'COMMENT'
+  fromStatus: FaultAlert['status'] | null
+  toStatus: FaultAlert['status'] | null
+  reason: string
+  actionNote: string | null
+  actorId: number | null
+  actorName: string | null
+  createdAt: string
+}
+export interface FaultAlertSnapshot {
+  id: number
+  runId: number
+  predictionSnapshotId: number | null
+  riskScore: number | null
+  riskLevel: PredictionRiskLevel
+  triggerDetails: Record<string, unknown>
+  snapshotAt: string
+}
+export interface CreatePredictionRuleRequest {
+  name: string
+  description: string | null
+  ruleConfig: Record<string, unknown>
+  reason: string
+}
+export interface ActivatePredictionRuleRequest {
+  expectedActiveVersionId: number
+  reason: string
+  confirmed: boolean
+}
+export interface FaultAlertActionRequest {
+  actionType: 'CONFIRM' | 'START_PROCESSING' | 'RESOLVE' | 'IGNORE' | 'ESCALATE' | 'COMMENT'
+  reason: string
+  note: string | null
+}
+
+export const predictionRuns = {
+  list: (limit = 50) =>
+    request<DataEnvelope<PredictionRun[]>>('/fault-predictions/runs?limit=' + encodeURIComponent(String(limit))),
+  detail: (runId: number) =>
+    request<DataEnvelope<PredictionRunDetail>>('/fault-predictions/runs/' + runId),
+  snapshots: (runId: number, riskLevel?: PredictionRiskLevel, limit = 100) => {
+    const params = new URLSearchParams({ limit: String(limit) })
+    if (riskLevel) params.set('riskLevel', riskLevel)
+    return request<DataEnvelope<PredictionSnapshot[]>>('/fault-predictions/runs/' + runId + '/snapshots?' + params.toString())
+  },
+  alertPreviews: (runId: number) =>
+    request<DataEnvelope<SimulationAlertPreviewResult>>('/fault-predictions/runs/' + runId + '/alert-previews'),
+  create: (body: CreatePredictionRunRequest, key: string) =>
+    request<DataEnvelope<PredictionRunDetail>>('/fault-predictions/runs', 'POST', body, undefined, false, key),
+  facility: (facilityId: number, limit = 20) =>
+    request<DataEnvelope<FacilityPrediction>>('/fault-predictions/facilities/' + facilityId + '?limit=' + encodeURIComponent(String(limit))),
+}
+export const predictionRules = {
+  list: (page = 1, size = 20) =>
+    request<DataEnvelope<PredictionRulePage>>('/prediction-rule-versions?page=' + page + '&size=' + size),
+  active: () => request<DataEnvelope<PredictionRuleVersion>>('/prediction-rule-versions/active'),
+  create: (body: CreatePredictionRuleRequest) =>
+    request<DataEnvelope<PredictionRuleVersion>>('/prediction-rule-versions', 'POST', body),
+  activate: (versionId: number, body: ActivatePredictionRuleRequest) =>
+    request<DataEnvelope<PredictionRuleVersion>>('/prediction-rule-versions/' + versionId + '/activations', 'POST', body),
+}
+export const faultAlerts = {
+  list: (params = new URLSearchParams()) =>
+    request<DataEnvelope<FaultAlertPage>>('/fault-alerts?' + params.toString()),
+  detail: (alertId: number) => request<DataEnvelope<FaultAlert>>('/fault-alerts/' + alertId),
+  actions: (alertId: number) => request<DataEnvelope<FaultAlertAction[]>>('/fault-alerts/' + alertId + '/actions'),
+  snapshots: (alertId: number) => request<DataEnvelope<FaultAlertSnapshot[]>>('/fault-alerts/' + alertId + '/snapshots'),
+  act: (alertId: number, body: FaultAlertActionRequest, key: string) =>
+    request<DataEnvelope<FaultAlertAction>>('/fault-alerts/' + alertId + '/actions', 'POST', body, undefined, false, key),
 }
