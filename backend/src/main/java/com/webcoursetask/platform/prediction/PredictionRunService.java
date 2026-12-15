@@ -647,17 +647,25 @@ public class PredictionRunService {
     private void heartbeat(long runId) {
         try {
             heartbeatTransactions.execute(status -> {
-                List<Long> running = jdbc.query("""
-                    SELECT id FROM app.prediction_runs
-                    WHERE id=? AND status='RUNNING'
+                // Serialize heartbeat refreshes with stale-run recovery on the heartbeat row.
+                // Snapshot inserts hold FK KEY SHARE locks on prediction_runs, so this
+                // independent transaction must never request FOR UPDATE on the run row.
+                List<Long> heartbeatRows = jdbc.query("""
+                    SELECT run_id FROM app.prediction_run_heartbeats
+                    WHERE run_id=?
                     FOR UPDATE
                     """, (rs,row) -> rs.getLong(1), runId);
-                if (running.isEmpty()) return null;
-                jdbc.update("""
-                    UPDATE app.prediction_run_heartbeats
-                    SET heartbeat_at=clock_timestamp()
-                    WHERE run_id=?
-                    """, runId);
+                if (heartbeatRows.isEmpty()) return null;
+                Boolean running = jdbc.queryForObject("""
+                    SELECT status='RUNNING' FROM app.prediction_runs WHERE id=?
+                    """, Boolean.class, runId);
+                if (Boolean.TRUE.equals(running)) {
+                    jdbc.update("""
+                        UPDATE app.prediction_run_heartbeats
+                        SET heartbeat_at=clock_timestamp()
+                        WHERE run_id=?
+                        """, runId);
+                }
                 return null;
             });
         } catch (RuntimeException ex) {
@@ -668,22 +676,22 @@ public class PredictionRunService {
     public void failStaleRunningRuns(Duration timeout) {
         if (timeout == null || timeout.isNegative() || timeout.isZero()) return;
         transactions.execute(status -> {
-            // Lock the run row first, matching heartbeat() lock order. Re-read the
-            // heartbeat under lock so a concurrent fresh heartbeat is never discarded.
+            // Lock the heartbeat row first, matching heartbeat() lock order. A worker may
+            // hold a foreign-key KEY SHARE lock on prediction_runs while inserting snapshots;
+            // locking only the heartbeat row avoids blocking its independent heartbeat transaction.
             List<Long> candidates = jdbc.query("""
                 SELECT r.id FROM app.prediction_runs r
                 JOIN app.prediction_run_heartbeats h ON h.run_id=r.id
                 WHERE r.status='RUNNING'
                   AND h.heartbeat_at < clock_timestamp() - (? * INTERVAL '1 second')
                 ORDER BY h.heartbeat_at,r.id
-                FOR UPDATE OF r SKIP LOCKED
+                FOR UPDATE OF h SKIP LOCKED
                 """, (rs,row) -> rs.getLong(1), Math.max(1L,timeout.toSeconds()));
             for (Long runId : candidates) {
                 Boolean stillStale = jdbc.queryForObject("""
                     SELECT heartbeat_at < clock_timestamp() - (? * INTERVAL '1 second')
                     FROM app.prediction_run_heartbeats
                     WHERE run_id=?
-                    FOR UPDATE
                     """, Boolean.class, Math.max(1L,timeout.toSeconds()), runId);
                 if (Boolean.TRUE.equals(stillStale)) {
                     markFailed(runId,new IllegalStateException(
@@ -724,6 +732,11 @@ public class PredictionRunService {
             if (++heartbeatCounter % 25 == 0) heartbeat(context.id());
         }
         heartbeat(context.id());
+        if (!context.simulation()) {
+            faultAlerts.refreshFacilityAlerts(context.id(), context.regionIds(), context.categoryId(),
+                context.ruleVersionId(), context.ruleConfig());
+            heartbeat(context.id());
+        }
 
         long elapsed = Math.max(0L, (System.nanoTime() - started) / 1_000_000L);
         int excluded = candidates.size() - eligible.size();
@@ -739,12 +752,6 @@ public class PredictionRunService {
             "totalFacilities", candidates.size(), "processedFacilities", eligible.size(),
             "excludedFacilities", excluded, "isSimulation", context.simulation(),
             "ruleVersionId", context.ruleVersionId()));
-        if (!context.simulation()) {
-            heartbeat(context.id());
-            faultAlerts.refreshFacilityAlerts(context.id(), context.regionIds(), context.categoryId(),
-                context.ruleVersionId(), context.ruleConfig());
-            heartbeat(context.id());
-        }
     }
 
     private void executeRegionForecast(RunContext context) {
@@ -768,6 +775,11 @@ public class PredictionRunService {
             if (processed % 10 == 0) heartbeat(context.id());
         }
         heartbeat(context.id());
+        if (!context.simulation()) {
+            faultAlerts.refreshRegionAlerts(context.id(), context.regionIds(), context.categoryId(),
+                context.ruleVersionId());
+            heartbeat(context.id());
+        }
 
         long elapsed = Math.max(0L, (System.nanoTime() - started) / 1_000_000L);
         int completed = jdbc.update("""
@@ -782,12 +794,6 @@ public class PredictionRunService {
             "totalRegions", context.regionIds().size(), "processedRegions", processed,
             "periodType", context.periodType(), "isSimulation", context.simulation(),
             "ruleVersionId", context.ruleVersionId()));
-        if (!context.simulation()) {
-            heartbeat(context.id());
-            faultAlerts.refreshRegionAlerts(context.id(), context.regionIds(), context.categoryId(),
-                context.ruleVersionId());
-            heartbeat(context.id());
-        }
     }
 
     private Map<Long,List<RegionForecastCalculator.PeriodData>> loadRegionPeriods(

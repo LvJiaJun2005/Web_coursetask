@@ -262,7 +262,13 @@ paths:
       summary: 查看模拟批次的预警候选
       description: 仅接受模拟预测批次；候选仅用于验证，不写入正式预警记录，也不会发送通知。风险分值不代表真实故障概率。
       parameters:
-        - $ref: '#/components/parameters/RunId'
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
       responses:
         '200':
           description: Simulation-only alert candidates

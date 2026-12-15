@@ -135,7 +135,7 @@ V22 在 V21 基础上增量新增调度与恢复元数据，不修改 V1–V21 �
 - `prediction_schedules`：两条默认校园级计划。设施风险每日 02:00、区域预测每日 02:15，时区均为 Asia/Shanghai；默认最多 3 次尝试，失败重试间隔 300 秒。
 - `prediction_schedule_executions`：每个计划日期唯一一条执行记录，保存 PENDING/RUNNING/SUCCEEDED/FAILED/SKIPPED 状态、当前尝试、最大尝试次数、下次重试时间和最近失败原因。
 - `prediction_schedule_attempts`：追加式关联每次尝试与独立的 prediction_runs 批次；失败尝试不会被覆盖，重试创建新的批次并保留原失败批次。
-- `prediction_run_heartbeats`：与预测计算事务分离提交的工作心跳，避免长事务回滚心跳或与批次最终状态更新争用同一行。
+- `prediction_run_heartbeats`：心跳写入独立事务；工作线程与过期扫描统一先锁心跳行，再读取/更新批次状态。预测快照和预警记录对批次行的外键锁不会与心跳锁互相等待；预警刷新在批次转为 `SUCCEEDED` 前完成，终态后不再刷新心跳。
 - 调度器使用 PostgreSQL advisory lock 防止多实例重复调度；计划日期唯一约束、批次幂等键和 active-scope 锁共同防止重复运行。
 - 应用启动及每 30 秒轮询时恢复 QUEUED 批次；15 分钟没有心跳的 RUNNING 批次会被标记 FAILED，计划执行记录随后按剩余尝试次数安排重试。
 - 与手动预测共享同一预测计算、规则版本、区域快照和预警刷新流程；计划运行的 `run_source=SCHEDULED`、`requested_by=NULL`，审计事件保留系统触发来源。
