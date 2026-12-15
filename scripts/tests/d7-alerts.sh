@@ -304,10 +304,10 @@ request technician POST "/api/fault-alerts/$second_alert_id/actions" 403 \
 
 
 
-# P04/P10: build six complete historical months with an increasing 1/2/3/4
-# event sequence in the latest four months. All fixtures are isolated CI data.
+# P04/P10: create a historical 1/2/3/4 event trend in the disposable CI database.
+# Reports, work orders, initial links and audit events are created through the real APIs;
+# only created_at is backdated under a temporarily disabled immutable-update guard.
 root_id=$(sql "SELECT id FROM app.users WHERE username='$BOOTSTRAP_ADMIN_USERNAME' AND role_code='BUSINESS_ADMIN' AND status='ACTIVE' ORDER BY id LIMIT 1")
-region_fixture_marker="D7 CI synthetic regional trend fixture"
 target_start_sql="date_trunc('month',clock_timestamp() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai'"
 sql_migrator "UPDATE app.facilities
   SET created_at=($target_start_sql)-interval '8 months'
@@ -330,56 +330,53 @@ SELECT f.id,f.region_id,NULL,'MISSING',NULL,'D7 synthetic historical forecast fi
   NULL,'No coordinate required for regional count prediction.',
   'D7 CI synthetic regional forecast history; isolated disposable database.',
   $root_id,($target_start_sql)-interval '8 months'
-FROM app.facilities f WHERE f.id=$facility_id;
-WITH target AS (SELECT $target_start_sql AS target_start),
-period_counts AS (
-  SELECT target_start-interval '4 months' AS period_start,1::int AS event_count FROM target
-  UNION ALL SELECT target_start-interval '3 months',2 FROM target
-  UNION ALL SELECT target_start-interval '2 months',3 FROM target
-  UNION ALL SELECT target_start-interval '1 month',4 FROM target
-),
-events AS (
-  SELECT p.period_start,g.event_no
-  FROM period_counts p
-  CROSS JOIN LATERAL generate_series(1,p.event_count) AS g(event_no)
-),
-fixture AS (
-  SELECT f.id AS facility_id,f.facility_no,f.name AS facility_name,
-    f.region_id,r.region_name,f.category_id,fc.name AS facility_category_name,
-    b.fault_category_id,b.global_category_version_id,b.region_category_version_id,
-    $root_id::bigint AS admin_id,$acceptor_id::bigint AS acceptor_id
-  FROM app.facilities f
-  JOIN app.regions r ON r.id=f.region_id
-  JOIN app.facility_categories fc ON fc.id=f.category_id
-  JOIN app.work_orders b ON b.id=$existing_work_order_id
-  WHERE f.id=$facility_id
-),
-inserted AS (
-  INSERT INTO app.work_orders(
-    work_order_no,facility_id,facility_no_snapshot,facility_name_snapshot,
-    region_id_snapshot,region_name_snapshot,facility_category_id,
-    facility_category_name_snapshot,fault_category_id,global_category_version_id,
-    region_category_version_id,event_description,priority,status,created_by,
-    current_technician_user_id,current_acceptance_user_id,row_version,created_at,updated_at
-  )
-  SELECT 'WO-'||to_char((e.period_start+interval '5 days'
-      +(e.event_no-1)*interval '1 hour') AT TIME ZONE 'Asia/Shanghai','YYYYMMDD')
-      ||'-'||lpad(nextval('app.work_order_number_seq')::text,8,'0'),
-    f.facility_id,f.facility_no,f.facility_name,f.region_id,f.region_name,
-    f.category_id,f.facility_category_name,f.fault_category_id,
-    f.global_category_version_id,f.region_category_version_id,
-    '$region_fixture_marker','NORMAL','PENDING_DISPATCH',f.admin_id,NULL,
-    f.acceptor_id,0,
-    e.period_start+interval '5 days'+(e.event_no-1)*interval '1 hour',
-    e.period_start+interval '5 days'+(e.event_no-1)*interval '1 hour'
-  FROM events e CROSS JOIN fixture f
-  RETURNING id
-)
-INSERT INTO app.work_order_events(work_order_id,event_code,actor_id,details)
-SELECT id,'WORK_ORDER_CREATED',$root_id,
-  jsonb_build_object('source','D7_CI_REGION_FORECAST_FIXTURE')
-FROM inserted;"
-[[ "$(sql "SELECT count(*) FROM app.work_orders WHERE facility_id=$facility_id AND event_description='$region_fixture_marker' AND status<>'CANCELLED' AND is_demo=FALSE")" == "10" ]]
+FROM app.facilities f WHERE f.id=$facility_id;"
+
+region_fixture_work_order_ids=()
+for event_no in $(seq 1 10); do
+  printf -v event_label '%02d' "$event_no"
+  fixture_observed=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  fixture_report_body=$(jq -nc --argjson f "$facility_id" --argjson rv "$regional_leaf_version" \
+    --arg observed "$fixture_observed" --arg n "$event_label" \
+    '{facilityId:$f,regionId:null,facilityCategoryId:null,globalCategoryVersionId:null,regionCategoryVersionId:$rv,
+      observedAt:$observed,locationText:null,componentText:("D7 regional trend event "+$n),
+      description:("D7 CI historical regional trend fixture event "+$n)}')
+  request campus POST /api/fault-reports 201 "$fixture_report_body" "" "d7-region-report-$event_label"
+  fixture_report_id=$(jq -er '.data.id' "$work/response.json")
+  request root POST "/api/fault-reports/$fixture_report_id/reviews" 200 \
+    '{"decision":"BEGIN_REVIEW","reason":"D7 CI: review a synthetic historical regional trend report."}' 0 "d7-region-review-$event_label"
+  request root GET "/api/fault-reports/$fixture_report_id/duplicate-candidates" 200
+  fixture_candidate_ids=$(jq -c '[.data[].workOrderId]' "$work/response.json")
+  fixture_work_order_body=$(jq -nc --argjson r "$fixture_report_id" --argjson a "$acceptor_id" \
+    --argjson c "$fixture_candidate_ids" --arg n "$event_label" \
+    '{reportId:$r,priority:"NORMAL",acceptanceUserId:$a,
+      reason:("D7 CI: create distinct historical trend event "+$n+" after reviewing duplicate candidates."),
+      reviewedCandidateIds:$c}')
+  request root POST /api/work-orders 201 "$fixture_work_order_body" 1 "d7-region-work-order-$event_label"
+  region_fixture_work_order_ids+=("$(jq -er '.data.id' "$work/response.json")")
+done
+[[ "${#region_fixture_work_order_ids[@]}" == "10" ]]
+
+month_offsets=(4 3 3 2 2 2 1 1 1 1)
+event_indexes=(0 0 1 0 1 2 0 1 2 3)
+fixture_order_values=""
+for index in "${!region_fixture_work_order_ids[@]}"; do
+  [[ -n "$fixture_order_values" ]] && fixture_order_values+=","
+  fixture_order_values+="(${region_fixture_work_order_ids[$index]},${month_offsets[$index]},${event_indexes[$index]})"
+done
+sql_migrator "BEGIN;
+  ALTER TABLE app.work_orders DISABLE TRIGGER work_order_update_guard;
+  WITH target AS (SELECT $target_start_sql AS target_start),
+  fixture(id,month_offset,event_index) AS (VALUES $fixture_order_values)
+  UPDATE app.work_orders w
+  SET created_at=target.target_start-(fixture.month_offset*interval '1 month')
+      +interval '5 days'+(fixture.event_index*interval '1 hour')
+  FROM target,fixture
+  WHERE w.id=fixture.id;
+  ALTER TABLE app.work_orders ENABLE TRIGGER work_order_update_guard;
+COMMIT;"
+region_fixture_ids_csv=$(IFS=,; printf '%s' "${region_fixture_work_order_ids[*]}")
+[[ "$(sql "SELECT count(*) FROM app.work_orders WHERE id IN ($region_fixture_ids_csv) AND status<>'CANCELLED' AND is_demo=FALSE")" == "10" ]]
 
 region_run_id=$(run_region_prediction d7-region-forecast-trend-0001)
 request root GET "/api/fault-predictions/runs/$region_run_id/snapshots?limit=200" 200
