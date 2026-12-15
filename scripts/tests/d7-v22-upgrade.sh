@@ -33,8 +33,8 @@ before_orders="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(w)::text,'
 before_reports="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(r)::text,'|' ORDER BY id),'')) FROM app.fault_reports r")"
 before_notifications="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(n)::text,'|' ORDER BY id),'')) FROM app.user_notifications n")"
 before_runs="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(r)::text,'|' ORDER BY r.id),'')) FROM app.prediction_runs r")"
-before_snapshots="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(s)::text,'|' ORDER BY id),'')) FROM app.prediction_snapshots")"
-before_alerts="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(a)::text,'|' ORDER BY id),'')) FROM app.fault_alerts")"
+before_snapshots="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(s)::text,'|' ORDER BY s.id),'')) FROM app.prediction_snapshots s")"
+before_alerts="$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(a)::text,'|' ORDER BY a.id),'')) FROM app.fault_alerts a")"
 
 mvn -B -pl backend flyway:migrate -Dflyway.target=22
 
@@ -45,8 +45,8 @@ assert_same "work_orders" "$before_orders" "$(query -c "SELECT md5(COALESCE(stri
 assert_same "fault_reports" "$before_reports" "$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(r)::text,'|' ORDER BY id),'')) FROM app.fault_reports r")"
 assert_same "notifications" "$before_notifications" "$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(n)::text,'|' ORDER BY id),'')) FROM app.user_notifications n")"
 assert_same "prediction_runs" "$before_runs" "$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(r)::text,'|' ORDER BY r.id),'')) FROM app.prediction_runs r")"
-assert_same "prediction_snapshots" "$before_snapshots" "$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(s)::text,'|' ORDER BY id),'')) FROM app.prediction_snapshots")"
-assert_same "fault_alerts" "$before_alerts" "$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(a)::text,'|' ORDER BY id),'')) FROM app.fault_alerts")"
+assert_same "prediction_snapshots" "$before_snapshots" "$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(s)::text,'|' ORDER BY s.id),'')) FROM app.prediction_snapshots s")"
+assert_same "fault_alerts" "$before_alerts" "$(query -c "SELECT md5(COALESCE(string_agg(row_to_json(a)::text,'|' ORDER BY a.id),'')) FROM app.fault_alerts a")"
 
 failed_checks="$(query <<'SQL'
 WITH checks(name,ok) AS (
