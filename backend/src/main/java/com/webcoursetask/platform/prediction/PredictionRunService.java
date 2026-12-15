@@ -458,8 +458,11 @@ public class PredictionRunService {
                   AND rr.status<>'CANCELLED' AND w.status<>'CANCELLED' %s
                 GROUP BY w.facility_id
                 """.formatted(placeholders(batch.size()), simulation ? "" : "AND w.is_demo=FALSE");
-            List<Object> args = new ArrayList<>(batch);
+            // Bind in SQL placeholder order: decision cutoff, facility IDs, work-order cutoff,
+            // repair-round window start, repair-round window end.
+            List<Object> args = new ArrayList<>();
             args.add(Timestamp.from(cutoff));
+            args.addAll(batch);
             args.add(Timestamp.from(cutoff));
             args.add(Timestamp.from(start));
             args.add(Timestamp.from(cutoff));
