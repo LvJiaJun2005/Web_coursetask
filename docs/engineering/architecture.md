@@ -40,12 +40,13 @@ auth-user、facility-region、report、workorder-dispatch、repair、acceptance�
 - D0–D3 已进入 `develop`。
 - D4 位于功能分支，PR #13 仍为 Draft；自动化 CI Run #432 的 Backend、Frontend、Database Integration 3/3 通过。真实业务人工验收与最终代码审查尚未完成。
 - D5 位于 `feature/d5-acceptance-rework`，PR #14 仍为 Draft，目标分支为 `develop`；最新记录的 CI Run #509 为 3/3 通过。D5 48 项 HTTP/真实浏览器验收返修测试及 V3→V19 存量升级链通过；真实业务人工验收与最终代码审查尚未完成。
-- D6 位于 `feature/d6-gis-spatial-analysis`，PR #15 仍为 Draft，目标分支为 `develop`。Run #542 与文档复核 Run #544 的 Backend、Frontend、Database Integration 均 3/3 通过，但均早于 Leaflet/ECharts 前端重构；Run #545 因真实后端浏览器登录停留在 `/login` 被取消。Leaflet 1.9.4、ECharts 5.6.0 已接入，本轮增加区域 ID 在地图与热力图之间的共享筛选及回归测试，当前提交必须取得新的完整 3/3 CI 结果。D6 仍待真实校园边界导入、四类角色浏览器人工验收和最终代码审查。
-- D4、D5、D6 均尚未合并至 `develop`，也未部署。合并顺序必须为 D4 → D5 → D6；每次合并后都需重新检查后续 PR 的差异基线和目标分支 CI。真实校园边界 GeoJSON 导入、四类角色浏览器人工验收和最终代码审查仍待完成。
+- D6 位于 `feature/d6-gis-spatial-analysis`，PR #15 仍为 Draft，目标分支为 `develop`。最新 Run #552 对应当前 PR head，Backend、Frontend、Database Integration 3/3 通过。D6 仍待真实校园边界导入、四类角色浏览器人工验收和最终代码审查。
+- D7 位于 `feature/d7-prediction-alerts`，PR #16 仍为 Draft，目标分支为 `develop`。Run #595 对应当前 PR head，Backend、Frontend、Database Integration 3/3 通过；V21→V22 存量升级、每日设施/区域计划、失败重试、心跳过期恢复和应用重启后 QUEUED 批次恢复均通过自动化集成测试。OpenAPI、P01–P25、脱敏真实业务数据抽样、业务管理员浏览器人工验收和最终代码审查仍待完成。
+- D4、D5、D6、D7 均尚未合并至 `develop`，也未部署。合并顺序必须为 D4 → D5 → D6 → D7；每次合并后都需重新检查后续 PR 的差异基线和目标分支 CI。真实校园边界 GeoJSON 导入、四类角色浏览器人工验收、D7 业务验收和各阶段最终代码审查仍待完成。
 
 
 ## D7 预测预警模块边界
 
 prediction-alert 模块在 D2–D6 已验证的设施、故障报告、工单、维修、验收与 GIS 数据之上运行。规则版本不可变，规则激活记录追加式管理；预测批次必须保存数据截止时间、适用区域、规则版本和模拟标记；预测快照保留原始特征、标准化特征分数、权重及数据充分性，不能把缺失特征当作零风险。预警动作必须追加记录操作者、原因和前后状态，分区管理员只能操作当前授权区域。
 
-当前 D7 已完成 V21 数据库基础、规则版本管理 API、F/R/W/T/A 设施风险批次计算与快照、区域 MA(3) 预测批次与历史快照、预警生成/去重、追加式处置生命周期、SYSTEM 通知和故障预警工作台。Run #590 的 Backend、Frontend、Database Integration 3/3 通过，D7 30 项 HTTP 专项检查通过。当前分支新增 V22 每日调度、有限重试、独立运行心跳、卡住任务恢复及重启后 QUEUED 批次恢复，等待新一轮 CI 验证。OpenAPI 与 P01–P25 完整验收、真实业务数据抽样和浏览器人工验收仍待完成；具体状态以 docs/engineering/d7-prediction-alerts.md 为准。
+当前 D7 已完成 V21 数据库基础、规则版本管理 API、F/R/W/T/A 设施风险批次计算与快照、区域 MA(3) 预测批次与历史快照、预警生成/去重、追加式处置生命周期、SYSTEM 通知和故障预警工作台。Run #590 的 Backend、Frontend、Database Integration 3/3 通过，D7 30 项 HTTP 专项检查通过。V22 新增每日调度、最多 3 次有限重试、独立运行心跳、15 分钟无心跳失败判定和重启后 QUEUED 批次恢复；Run #595 的 Backend、Frontend、Database Integration 3/3 通过，且 V21→V22 存量升级和真实调度/恢复集成测试通过。OpenAPI 与 P01–P25 完整验收、脱敏真实业务数据抽样、业务管理员浏览器人工验收和最终代码审查仍待完成；具体状态以 docs/engineering/d7-prediction-alerts.md 为准。
