@@ -431,7 +431,7 @@ public class PredictionRunService {
         String activeScopeKey = runType + ":" + fingerprint(scopeFingerprint);
         // Serialize reservations by run type, then reject any overlapping region/category scope.
         // Exact-scope locks alone allow a campus run and a regional run to refresh the same alerts concurrently.
-        lockActiveScope("PREDICTION_ACTIVE_SCOPE:" + runType);
+        lockActiveScope(runType);
         if (activeScopeInUse(runType, regions, categoryId)) throw new RunConflictException();
         Long sequence = jdbc.queryForObject("SELECT nextval('app.prediction_run_number_seq')", Long.class);
         String runNo = "PR-" + DateTimeFormatter.ofPattern("yyyyMMdd").format(cutoff.atZone(zone))
@@ -500,7 +500,7 @@ public class PredictionRunService {
         String deduplicationKey = "PREDICTION_SCHEDULE:" + scheduleCode + ":" + scheduledFor + ":A" + attemptNo;
 
         lockIdempotency(deduplicationKey);
-        lockActiveScope("PREDICTION_ACTIVE_SCOPE:" + runType);
+        lockActiveScope(runType);
         if (activeScopeInUse(runType, regions, null)) throw new ActiveScopeBusyException();
 
         Map<String,Object> requestFingerprint = new LinkedHashMap<>();
