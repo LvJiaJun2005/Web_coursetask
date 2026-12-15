@@ -168,21 +168,10 @@ check '.data.normalFailureCount==3 and .data.forceDispatchRecommended==true and 
 
 # T36: replacing a technician's service area revokes access to historical response replays
 # and expired assignments, even while the account remains an active technician.
-other_region=$(sql "SELECT r.id FROM app.regions r
-  WHERE r.status='ACTIVE' AND r.id<>$region_a1
-    AND NOT EXISTS(SELECT 1 FROM app.active_region_ancestry a
-      WHERE a.region_id=$region_a1 AND a.ancestor_id=r.id)
-    AND NOT EXISTS(SELECT 1 FROM app.active_region_ancestry a
-      WHERE a.region_id=r.id AND a.ancestor_id=$region_a1)
-  ORDER BY r.id LIMIT 1")
-[[ -n "$other_region" ]]
-change_role_body=$(jq -nc --argjson r "$other_region" \
-  '{newRoleCode:"ACCEPTOR",reason:"D4 authorization regression test: temporarily replace the service area.",confirmed:true,regionIds:[$r],permissionCodes:[]}') 
-request root POST "/api/users/$tech_two/role-changes" 200 "$change_role_body"
-change_role_body=$(jq -nc --argjson r "$other_region" \
-  '{newRoleCode:"TECHNICIAN",reason:"D4 authorization regression test: restore technician role outside the work-order region.",confirmed:true,regionIds:[$r],permissionCodes:[]}') 
-request root POST "/api/users/$tech_two/role-changes" 200 "$change_role_body"
-login tech-two d4-technician-two "$fixture_password"
+# Remove only the service-area membership; keep the account active and TECHNICIAN.
+# This isolates the region authorization check from role/session invalidation.
+sql "DELETE FROM app.user_region_memberships WHERE user_id=$tech_two"
+[[ "$(sql "SELECT count(*) FROM app.user_region_memberships WHERE user_id=$tech_two")" == "0" ]]
 request tech-two POST "/api/work-orders/$order_id/assignments/$a4/response" 409 \
   '{"decision":"ACCEPT"}' "" d4-response-004
 check 'has("data")|not'
