@@ -15,10 +15,11 @@ const auth = useAuth()
       <RouterLink v-if="auth.session.roleCode==='TECHNICIAN'" to="/technician/repairs">进入维修工作台</RouterLink>
       <RouterLink v-if="auth.session.roleCode==='ACCEPTOR'" to="/acceptor/work-orders">进入专业验收工作台</RouterLink>
       <RouterLink v-if="auth.session.roleCode==='BUSINESS_ADMIN'" to="/admin/work-orders">工单管理</RouterLink>
+      <RouterLink v-if="auth.session.roleCode==='BUSINESS_ADMIN'" to="/admin/predictions">预测中心</RouterLink>
       <RouterLink v-if="auth.session.roleCode==='BUSINESS_ADMIN'" to="/admin/alerts">故障预警处置</RouterLink>
       <RouterLink v-if="auth.session.roleCode==='BUSINESS_ADMIN'" to="/admin/acceptance">验收与特殊终止管理</RouterLink>
     </div>
-    <p class="muted">D4–D6 已提供派单、资质核验、维修轮次、专业验收和 GIS 能力；D7 正在补齐预测分析、故障预警与人工复核闭环。所有操作以服务端对象级权限和数据库状态机校验为准。</p>
+    <p class="muted">D4–D6 已提供派单、资质核验、维修轮次、专业验收和 GIS 能力；D7 提供预测中心、规则版本管理、故障预警与人工复核闭环。所有操作以服务端对象级权限和数据库状态机校验为准。</p>
   </section>
 </template>
 <style scoped>

@@ -22,6 +22,17 @@ async function mock(page: Page, initial = false) {
       active = false
       return route.fulfill({ status: 204 })
     }
+    const fixtureRule = {
+      id: 1, versionNo: 1, name: '默认预测规则', description: null,
+      ruleConfig: { featureWeights: { F: 0.2, R: 0.2, W: 0.2, T: 0.2, A: 0.2 } },
+      createdBy: 1, createdByName: '测试管理员', reason: '系统默认规则',
+      createdAt: '2026-12-15T00:00:00Z', active: true, activatedAt: '2026-12-15T00:00:00Z'
+    }
+    if (path === '/api/fault-predictions/runs') return route.fulfill({ json: { data: [] } })
+    if (path === '/api/prediction-rule-versions') return route.fulfill({
+      json: { data: { items: [fixtureRule], total: 1, page: 1, size: 20 } }
+    })
+    if (path === '/api/prediction-rule-versions/active') return route.fulfill({ json: { data: fixtureRule } })
     if (denied) return route.fulfill({ status: denied, json: { error: { code: 'ACCESS_DENIED' } } })
     if (path === '/api/users') return route.fulfill({ json: { items: [], total: 0, page: 1, size: 20 } })
     if (path === '/api/admin/region-grants') return route.fulfill({ json: [] })
@@ -191,3 +202,13 @@ test('custom GIS date range is shared by Leaflet map and ECharts heatmap queries
   expect(mapRequest?.to).toBe(heatRequest?.to)
 })
 
+
+
+test('business admin prediction center loads run history and active rule', async ({ page }) => {
+  await mock(page, true)
+  await page.goto('/admin/predictions')
+  await expect(page.getByRole('heading', { name: '预测中心' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '发起预测' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '规则版本管理' })).toBeVisible()
+  await expect(page.getByText('默认预测规则')).toBeVisible()
+})

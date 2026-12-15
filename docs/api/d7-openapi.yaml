@@ -456,7 +456,7 @@ paths:
         Requires BUSINESS_ADMIN with both ALERT_READ and ALERT_MANAGE for the
         target region. Idempotency-Key is required and must contain 8–80
         characters matching [A-Za-z0-9._:-]. Replaying the same key and payload
-        returns the existing alert; reusing the key with a different payload
+        returns the existing AlertAction; reusing the key with a different payload
         returns 409.
 
         CONFIRM is allowed from PENDING_CONFIRMATION; START_PROCESSING from

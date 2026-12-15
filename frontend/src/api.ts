@@ -373,6 +373,51 @@ export interface NotificationItem {
 export interface NotificationPage {items:NotificationItem[];unreadCount:number;page:number;size:number}
 export type FaultAlertStatus='PENDING_CONFIRMATION'|'CONFIRMED'|'PROCESSING'|'RESOLVED'|'IGNORED'
 export type FaultAlertType='FACILITY_HIGH_RISK'|'FACILITY_REPEAT_FAULT'|'REGION_TREND_ANOMALY'|'REGION_HIGH_RATE'
+export type PredictionRunType = 'FACILITY_RISK'|'REGION_FORECAST'
+export type PredictionScopeType = 'ALL'|'REGION'|'FACILITY_CATEGORY'
+export interface PredictionRun {
+  id:number;runNo:string;runType:PredictionRunType;runSource:'MANUAL'|'SCHEDULED';
+  scopeType:PredictionScopeType;scopeRegionId:number|null;scopeRegionIds:number[];
+  scopeFacilityCategoryId:number|null;dataCutoffAt:string;periodType:'WEEK'|'MONTH';
+  ruleVersionId:number;isSimulation:boolean;status:'QUEUED'|'RUNNING'|'SUCCEEDED'|'FAILED';
+  totalSampleCount:number;processedCount:number;excludedCount:number;elapsedMs:number|null;
+  errorSummary:string|null;createdAt:string;startedAt:string|null;finishedAt:string|null
+}
+export interface PredictionRunDetail extends PredictionRun {
+  snapshotCount:number;riskLevelCounts:Record<string,number>
+}
+export interface PredictionSnapshot {
+  id:number;snapshotType:'FACILITY_RISK'|'REGION_FORECAST';facilityId:number|null;regionId:number|null;
+  facilityCategoryId:number|null;periodType:'WEEK'|'MONTH';periodStart:string;periodEnd:string;
+  dataCutoffAt:string;sampleCount:number;observationDays:number;features:Record<string,unknown>;
+  featureScores:Record<string,unknown>;weights:Record<string,unknown>;missingFeatures:string[];
+  riskScore:number|null;riskLevel:string|null;dataQualityStatus:string;forecastValue:number|null;
+  previousPeriodValue:number|null;mae:number|null;baselineMae:number|null;
+  actualPeriods:Record<string,unknown>[];forecastDetails:Record<string,unknown>;
+  ruleVersionId:number;isSimulation:boolean;createdAt:string
+}
+export interface FacilityPrediction {
+  facilityId:number;regionId:number;facilityNo:string;name:string;facilityCategoryId:number;
+  status:string;riskHistory:PredictionSnapshot[];latestRisk:PredictionSnapshot|null
+}
+export interface PredictionRuleVersion {
+  id:number;versionNo:number;name:string;description:string|null;ruleConfig:Record<string,unknown>;
+  createdBy:number|null;createdByName:string|null;reason:string;createdAt:string;
+  active:boolean;activatedAt:string|null
+}
+export interface PredictionRulePage {
+  items:PredictionRuleVersion[];total:number;page:number;size:number
+}
+export interface CreatePredictionRunRequest {
+  runType:PredictionRunType;scopeType:PredictionScopeType;regionId?:number|null;
+  facilityCategoryId?:number|null;dataCutoffAt?:string|null;simulation?:boolean
+}
+export interface CreatePredictionRuleRequest {
+  name:string;description?:string|null;ruleConfig:Record<string,unknown>;reason:string
+}
+export interface ActivatePredictionRuleRequest {
+  expectedActiveVersionId:number;reason:string;confirmed:true
+}
 export interface FaultAlert {
   id:number;alertNo:string;deduplicationKey:string;targetType:'FACILITY'|'REGION';targetId:number;
   targetRegionId:number;targetRegionName:string;facilityCategoryId:number|null;faultCategoryId:number|null;
@@ -439,6 +484,28 @@ export const faultAlerts={
   snapshots:(id:number)=>request<DataEnvelope<FaultAlertSnapshot[]>>('/fault-alerts/'+id+'/snapshots'),
   act:(id:number,body:FaultAlertActionRequest,key:string)=>
     request<DataEnvelope<FaultAlertAction>>('/fault-alerts/'+id+'/actions','POST',body,undefined,false,key),
+}
+export const predictionRuns={
+  list:(limit=50)=>request<DataEnvelope<PredictionRun[]>>('/fault-predictions/runs?limit='+limit),
+  create:(body:CreatePredictionRunRequest,key:string)=>
+    request<DataEnvelope<PredictionRunDetail>>('/fault-predictions/runs','POST',body,undefined,false,key),
+  detail:(id:number)=>request<DataEnvelope<PredictionRunDetail>>('/fault-predictions/runs/'+id),
+  snapshots:(id:number,riskLevel?:string,limit=100)=>{
+    const params=new URLSearchParams({limit:String(limit)})
+    if(riskLevel)params.set('riskLevel',riskLevel)
+    return request<DataEnvelope<PredictionSnapshot[]>>('/fault-predictions/runs/'+id+'/snapshots?'+params.toString())
+  },
+  facility:(id:number,limit=20)=>
+    request<DataEnvelope<FacilityPrediction>>('/fault-predictions/facilities/'+id+'?limit='+limit),
+}
+export const predictionRules={
+  list:(page=1,size=20)=>request<DataEnvelope<PredictionRulePage>>(
+    '/prediction-rule-versions?'+new URLSearchParams({page:String(page),size:String(size)}).toString()),
+  active:()=>request<DataEnvelope<PredictionRuleVersion>>('/prediction-rule-versions/active'),
+  create:(body:CreatePredictionRuleRequest)=>
+    request<DataEnvelope<PredictionRuleVersion>>('/prediction-rule-versions','POST',body),
+  activate:(id:number,body:ActivatePredictionRuleRequest)=>
+    request<DataEnvelope<PredictionRuleVersion>>('/prediction-rule-versions/'+id+'/activations','POST',body),
 }
 
 export const technicianQualifications={
