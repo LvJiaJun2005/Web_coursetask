@@ -98,7 +98,7 @@ run_simulation_prediction() {
     cat "$work/response.json" >&2
     exit 1
   }
-  printf '%s\\n' "$run_id"
+  printf '%s\n' "$run_id"
 }
 
 login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
