@@ -210,5 +210,5 @@ test('business admin prediction center loads run history and active rule', async
   await expect(page.getByRole('heading', { name: '预测中心' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '发起预测' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '规则版本管理' })).toBeVisible()
-  await expect(page.getByText('默认预测规则')).toBeVisible()
+  await expect(page.locator('.active-rule')).toContainText('默认预测规则')
 })
