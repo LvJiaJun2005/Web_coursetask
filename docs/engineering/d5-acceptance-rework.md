@@ -290,3 +290,11 @@ CI 增加了并发组 `CI-PR-14`，同一 PR 有新提交时会取消旧运行�
 - D5 PR #14 当前 head 对应 CI [Run #509](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49236569349)，Backend、Frontend、Database Integration 全部成功（3/3）。
 - 该运行再次确认 D5 24 项后端测试、前端 Lint/TypeScript/Build/Playwright、D1–D4 回归、D5 验收返修真实浏览器/API流程，以及 V17→V19 存量升级链通过。
 - PR #14 仍为 Draft，尚未合并；人工业务验收和 PR 代码审查仍待完成。D6 PR #15 以该 D5 head 为堆叠基线，不应先于 D4/D5 合并。
+
+
+## 17. 2026-12-15 D3/D5 当前验收指针同步
+
+- D5 更换验收人员后，work_order_acceptance_current 与追加式指派历史是当前验收人的唯一权威来源；D3 的 work_orders.current_acceptance_user_id 仅保留原始验收人员快照，不应继续作为当前展示值。
+- 已修复 WorkOrderService.list 和工单详情查询：通过当前指针关联验收指派记录，列表与详情均返回当前验收人员 ID/姓名；原始 D3 字段保持不变，未修改历史迁移。
+- scripts/tests/d5-acceptance.sh 在更换验收人员后新增跨阶段断言，检查工单列表和详情均显示第二位验收人员。
+- 该修复已同步到 D5、D6、D7 累计分支；最新提交的 CI 尚待 Runner 实际执行，人工验收仍单独待办。
