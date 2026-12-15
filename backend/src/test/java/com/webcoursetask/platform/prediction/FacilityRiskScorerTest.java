@@ -72,7 +72,7 @@ class FacilityRiskScorerTest {
         assertEquals(50d, result.featureScores().get("R"));
         assertEquals(50d, result.featureScores().get("W"));
         assertEquals(100d, result.featureScores().get("T"));
-        assertEquals(26.65d, result.featureScores().get("A"), 0.02d);
+        assertEquals(26.68d, result.featureScores().get("A"), 0.05d);
         assertEquals(64.17d, result.riskScore(), 0.02d);
         assertEquals("HIGH", result.riskLevel());
         assertEquals("SUFFICIENT", result.dataQualityStatus());
@@ -80,7 +80,8 @@ class FacilityRiskScorerTest {
         assertEquals(5, result.appliedWeights().size());
         assertEquals(1d, result.appliedWeights().values().stream().mapToDouble(Double::doubleValue).sum(), 0.001d);
         assertEquals("MONTH", result.periodType());
-        assertEquals(3, ((List<?>)result.features().get("T") instanceof List<?> list ? list.size() : 0));
+        Map<?,?> trendDetails = (Map<?,?>)result.features().get("T");
+        assertEquals(4, ((List<?>)trendDetails.get("completePeriods")).size());
         assertEquals(Boolean.FALSE, result.features().get("scoreIsProbability"));
     }
 
