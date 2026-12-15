@@ -15,7 +15,6 @@ public class PredictionAsyncConfiguration {
         executor.setThreadNamePrefix("prediction-run-");
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(30);
-        executor.initialize();
         return executor;
     }
 }

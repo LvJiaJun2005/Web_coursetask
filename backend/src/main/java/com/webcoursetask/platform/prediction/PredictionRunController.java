@@ -49,4 +49,12 @@ public class PredictionRunController {
         @RequestParam(defaultValue = "100") int limit) {
         return Map.of("data", runs.snapshots(actor, runId, riskLevel, limit));
     }
+
+    @GetMapping("/facilities/{facilityId}")
+    @PreAuthorize("hasRole('BUSINESS_ADMIN')")
+    public Object facilityDetails(@AuthenticationPrincipal AppUserPrincipal actor,
+        @PathVariable long facilityId,
+        @RequestParam(defaultValue = "20") int limit) {
+        return Map.of("data", runs.facilityDetails(actor, facilityId, limit));
+    }
 }

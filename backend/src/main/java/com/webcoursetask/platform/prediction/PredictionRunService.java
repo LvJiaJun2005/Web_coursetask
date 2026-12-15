@@ -109,6 +109,63 @@ public class PredictionRunService {
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Map<String,Object> facilityDetails(AppUserPrincipal actor, long facilityId, int limit) {
+        requireReader(actor);
+        if (limit < 1 || limit > 100) throw new IllegalArgumentException("Facility prediction history limit must be between 1 and 100.");
+        List<Long> regions = readableRegions(actor);
+        if (regions.isEmpty()) throw new RunNotFoundException();
+        String array = "ARRAY[" + placeholders(regions.size()) + "]::bigint[]";
+        List<Object> facilityArgs = new ArrayList<>();
+        facilityArgs.add(facilityId);
+        facilityArgs.addAll(regions);
+        Map<String,Object> facility = jdbc.query("""
+            SELECT f.id,h.region_id AS "regionId",h.snapshot->>'facilityNo' AS "facilityNo",
+              h.snapshot->>'name' AS name,(h.snapshot->>'categoryId')::bigint AS "categoryId",
+              h.snapshot->>'status' AS status
+            FROM app.facilities f
+            JOIN LATERAL (
+              SELECT fh.region_id,fh.snapshot,fh.version
+              FROM app.facility_history fh
+              WHERE fh.facility_id=f.id AND fh.recorded_at<=clock_timestamp()
+              ORDER BY fh.version DESC LIMIT 1
+            ) h ON TRUE
+            WHERE f.id=? AND h.region_id IN (%s)
+            """.formatted(array), rs -> {
+                if (!rs.next()) throw new RunNotFoundException();
+                Map<String,Object> value = new LinkedHashMap<>();
+                value.put("facilityId",rs.getLong("id"));
+                value.put("regionId",rs.getLong("regionId"));
+                value.put("facilityNo",rs.getString("facilityNo"));
+                value.put("name",rs.getString("name"));
+                value.put("facilityCategoryId",rs.getLong("categoryId"));
+                value.put("status",rs.getString("status"));
+                return value;
+            }, facilityArgs.toArray());
+        List<Object> snapshotArgs = new ArrayList<>();
+        snapshotArgs.add(facilityId);
+        snapshotArgs.addAll(regions);
+        snapshotArgs.add(limit);
+        List<Map<String,Object>> history = jdbc.query("""
+            SELECT id,target_facility_id AS "facilityId",target_region_id AS "regionId",
+              facility_category_id AS "facilityCategoryId",period_type AS "periodType",
+              period_start AS "periodStart",period_end AS "periodEnd",data_cutoff_at AS "dataCutoffAt",
+              sample_count AS "sampleCount",observation_days AS "observationDays",
+              features::text AS features,feature_scores::text AS "featureScores",
+              weights::text AS weights,missing_features AS "missingFeatures",
+              risk_score AS "riskScore",risk_level AS "riskLevel",
+              data_quality_status AS "dataQualityStatus",rule_version_id AS "ruleVersionId",
+              is_simulation AS "isSimulation",created_at AS "createdAt"
+            FROM app.prediction_snapshots
+            WHERE snapshot_type='FACILITY_RISK' AND target_facility_id=?
+              AND target_region_id IN (%s)
+            ORDER BY data_cutoff_at DESC,id DESC LIMIT ?
+            """.formatted(placeholders(regions.size())), this::mapSnapshot, snapshotArgs.toArray());
+        facility.put("riskHistory",history);
+        facility.put("latestRisk",history.isEmpty() ? null : history.getFirst());
+        return facility;
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Map<String,Object> detail(AppUserPrincipal actor, long runId) {
         requireReader(actor);
         Map<String,Object> result = visibleRun(actor, runId);
