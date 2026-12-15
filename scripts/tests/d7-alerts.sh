@@ -101,6 +101,27 @@ run_simulation_prediction() {
   printf '%s\n' "$run_id"
 }
 
+
+run_region_prediction() {
+  local key="$1" run_id run_status
+  request root POST /api/fault-predictions/runs 202 \
+    '{"runType":"REGION_FORECAST","scopeType":"ALL","simulation":false}' "" "$key"
+  run_id=$(jq -er '.data.id' "$work/response.json")
+  for attempt in $(seq 1 90); do
+    request root GET "/api/fault-predictions/runs/$run_id" 200
+    run_status=$(jq -r '.data.status' "$work/response.json")
+    [[ "$run_status" == "SUCCEEDED" || "$run_status" == "FAILED" ]] && break
+    sleep 1
+  done
+  [[ "$run_status" == "SUCCEEDED" ]] || {
+    echo "D7 region forecast fixture run failed or timed out: $run_status" >&2
+    cat "$work/response.json" >&2
+    exit 1
+  }
+  printf '%s\n' "$run_id"
+}
+
+
 login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
 facility_id=$(sql "SELECT id FROM app.facilities WHERE name='D6 GIS snapshot facility' AND status='ACTIVE' ORDER BY id DESC LIMIT 1")
 acceptor_id=$(sql "SELECT id FROM app.users WHERE username='d6-gis-acceptor' AND role_code='ACCEPTOR' AND status='ACTIVE'")
@@ -262,4 +283,100 @@ request technician GET /api/fault-alerts 403
 request technician POST "/api/fault-alerts/$second_alert_id/actions" 403 \
   '{"actionType":"COMMENT","reason":"A technician must not manage alerts."}' "" d7-alert-technician-0001
 
-echo "D7 fault-alert integration passed: $count HTTP checks; simulation preview isolation, open-alert deduplication, append-only lifecycle, terminal history and confirmed-alert manual review verified (runs $first_run_id, $simulation_run_id, $dedup_run_id, $second_run_id, $third_run_id, $fourth_run_id)."
+
+
+# P04/P10: build six complete historical months with an increasing 1/2/3/4
+# event sequence in the latest four months. All fixtures are isolated CI data.
+root_id=$(sql "SELECT id FROM app.users WHERE username='$BOOTSTRAP_ADMIN_USERNAME' AND role_code='BUSINESS_ADMIN' AND status='ACTIVE' ORDER BY id LIMIT 1")
+region_fixture_marker="D7 CI synthetic regional trend fixture"
+target_start_sql="date_trunc('month',clock_timestamp() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai'"
+sql_migrator "UPDATE app.facilities
+  SET created_at=($target_start_sql)-interval '8 months'
+  WHERE id=$facility_id;
+INSERT INTO app.facility_history(
+  facility_id,version,region_id,action,snapshot,reason,actor_id,recorded_at
+)
+SELECT f.id,
+  COALESCE((SELECT max(h.version)+1 FROM app.facility_history h WHERE h.facility_id=f.id),0),
+  f.region_id,'D7_CI_HISTORICAL_BASELINE',
+  jsonb_build_object('status','ACTIVE','categoryId',f.category_id,'name',f.name),
+  'D7 CI synthetic region forecast history; isolated disposable database.',
+  $root_id,($target_start_sql)-interval '8 months'
+FROM app.facilities f WHERE f.id=$facility_id;
+INSERT INTO app.facility_location_history(
+  facility_id,region_id,point,verification,quality_issue,source,collected_at,
+  accuracy_note,reason,actor_id,recorded_at
+)
+SELECT f.id,f.region_id,NULL,'MISSING',NULL,'D7 synthetic historical forecast fixture',
+  NULL,'No coordinate required for regional count prediction.',
+  'D7 CI synthetic regional forecast history; isolated disposable database.',
+  $root_id,($target_start_sql)-interval '8 months'
+FROM app.facilities f WHERE f.id=$facility_id;
+WITH target AS (SELECT $target_start_sql AS target_start),
+period_counts AS (
+  SELECT target_start-interval '4 months' AS period_start,1::int AS event_count FROM target
+  UNION ALL SELECT target_start-interval '3 months',2 FROM target
+  UNION ALL SELECT target_start-interval '2 months',3 FROM target
+  UNION ALL SELECT target_start-interval '1 month',4 FROM target
+),
+events AS (
+  SELECT p.period_start,g.event_no
+  FROM period_counts p
+  CROSS JOIN LATERAL generate_series(1,p.event_count) AS g(event_no)
+),
+fixture AS (
+  SELECT f.id AS facility_id,f.facility_no,f.name AS facility_name,
+    f.region_id,r.region_name,f.category_id,fc.name AS facility_category_name,
+    b.fault_category_id,b.global_category_version_id,b.region_category_version_id,
+    $root_id::bigint AS admin_id,$acceptor_id::bigint AS acceptor_id
+  FROM app.facilities f
+  JOIN app.regions r ON r.id=f.region_id
+  JOIN app.facility_categories fc ON fc.id=f.category_id
+  JOIN app.work_orders b ON b.id=$existing_work_order_id
+  WHERE f.id=$facility_id
+),
+inserted AS (
+  INSERT INTO app.work_orders(
+    work_order_no,facility_id,facility_no_snapshot,facility_name_snapshot,
+    region_id_snapshot,region_name_snapshot,facility_category_id,
+    facility_category_name_snapshot,fault_category_id,global_category_version_id,
+    region_category_version_id,event_description,priority,status,created_by,
+    current_technician_user_id,current_acceptance_user_id,row_version,created_at,updated_at
+  )
+  SELECT 'WO-'||to_char((e.period_start+interval '5 days'
+      +(e.event_no-1)*interval '1 hour') AT TIME ZONE 'Asia/Shanghai','YYYYMMDD')
+      ||'-'||lpad(nextval('app.work_order_number_seq')::text,8,'0'),
+    f.facility_id,f.facility_no,f.facility_name,f.region_id,f.region_name,
+    f.category_id,f.facility_category_name,f.fault_category_id,
+    f.global_category_version_id,f.region_category_version_id,
+    '$region_fixture_marker','NORMAL','PENDING_DISPATCH',f.admin_id,NULL,
+    f.acceptor_id,0,
+    e.period_start+interval '5 days'+(e.event_no-1)*interval '1 hour',
+    e.period_start+interval '5 days'+(e.event_no-1)*interval '1 hour'
+  FROM events e CROSS JOIN fixture f
+  RETURNING id
+)
+INSERT INTO app.work_order_events(work_order_id,event_code,actor_id,details)
+SELECT id,'WORK_ORDER_CREATED',$root_id,
+  jsonb_build_object('source','D7_CI_REGION_FORECAST_FIXTURE')
+FROM inserted;"
+[[ "$(sql "SELECT count(*) FROM app.work_orders WHERE facility_id=$facility_id AND event_description='$region_fixture_marker' AND status<>'CANCELLED' AND is_demo=FALSE")" == "10" ]]
+
+region_run_id=$(run_region_prediction d7-region-forecast-trend-0001)
+request root GET "/api/fault-predictions/runs/$region_run_id/snapshots?limit=200" 200
+check --argjson r "$region_id" \
+  'any(.data[];.snapshotType=="REGION_FORECAST" and .regionId==$r and .dataQualityStatus=="SUFFICIENT" and .forecastDetails.trendAnomaly==true and .forecastDetails.regionHighRate==true and .forecastDetails.mae!=null and .forecastDetails.baselineMae!=null)'
+request root GET "/api/fault-alerts?status=PENDING_CONFIRMATION&targetType=REGION&alertType=REGION_TREND_ANOMALY&regionId=$region_id&page=1&size=100" 200
+trend_alert_id=$(jq -er --argjson r "$region_id" '.data.items[] | select(.targetId==$r) | .id' "$work/response.json" | head -n1)
+[[ -n "$trend_alert_id" ]]
+request root GET "/api/fault-alerts/$trend_alert_id" 200
+check --argjson r "$region_id" \
+  '.data.targetType=="REGION" and .data.targetId==$r and .data.alertType=="REGION_TREND_ANOMALY" and .data.status=="PENDING_CONFIRMATION" and .data.riskLevel=="HIGH" and .data.riskScore==null and .data.triggerDetails.scoreIsProbability==false and .data.triggerDetails.forecastDetails.trendAnomaly==true'
+request root GET "/api/fault-alerts?status=PENDING_CONFIRMATION&targetType=REGION&alertType=REGION_HIGH_RATE&regionId=$region_id&page=1&size=100" 200
+rate_alert_id=$(jq -er --argjson r "$region_id" '.data.items[] | select(.targetId==$r) | .id' "$work/response.json" | head -n1)
+[[ -n "$rate_alert_id" ]]
+request root GET "/api/fault-alerts/$rate_alert_id" 200
+check --argjson r "$region_id" \
+  '.data.targetType=="REGION" and .data.targetId==$r and .data.alertType=="REGION_HIGH_RATE" and .data.riskLevel=="MEDIUM" and .data.riskScore==null and .data.triggerDetails.forecastDetails.regionHighRate==true'
+
+echo "D7 fault-alert integration passed: $count HTTP checks; simulation isolation, facility alert deduplication/lifecycle, and P04/P10 region trend/high-rate alert persistence verified (runs $first_run_id, $simulation_run_id, $dedup_run_id, $second_run_id, $third_run_id, $fourth_run_id, $region_run_id)."
