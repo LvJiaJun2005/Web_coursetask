@@ -368,90 +368,9 @@ export interface TerminationRequest {
 }
 export interface NotificationItem {
   id:number;categoryCode:'WORK_ORDER_PROGRESS'|'SYSTEM';notificationCode:string;title:string;message:string;
-  resourceType:'WORK_ORDER'|'WORK_ORDER_ASSIGNMENT'|'FAULT_ALERT';resourceId:number;createdAt:string;readAt:string|null;changed?:boolean
+  resourceType:'WORK_ORDER'|'WORK_ORDER_ASSIGNMENT';resourceId:number;createdAt:string;readAt:string|null;changed?:boolean
 }
 export interface NotificationPage {items:NotificationItem[];unreadCount:number;page:number;size:number}
-export type FaultAlertStatus='PENDING_CONFIRMATION'|'CONFIRMED'|'PROCESSING'|'RESOLVED'|'IGNORED'
-export type FaultAlertType='FACILITY_HIGH_RISK'|'FACILITY_REPEAT_FAULT'|'REGION_TREND_ANOMALY'|'REGION_HIGH_RATE'
-export type PredictionRunType = 'FACILITY_RISK'|'REGION_FORECAST'
-export type PredictionScopeType = 'ALL'|'REGION'|'FACILITY_CATEGORY'
-export interface PredictionRun {
-  id:number;runNo:string;runType:PredictionRunType;runSource:'MANUAL'|'SCHEDULED';
-  scopeType:PredictionScopeType;scopeRegionId:number|null;scopeRegionIds:number[];
-  scopeFacilityCategoryId:number|null;dataCutoffAt:string;periodType:'WEEK'|'MONTH';
-  ruleVersionId:number;isSimulation:boolean;status:'QUEUED'|'RUNNING'|'SUCCEEDED'|'FAILED';
-  totalSampleCount:number;processedCount:number;excludedCount:number;elapsedMs:number|null;
-  errorSummary:string|null;createdAt:string;startedAt:string|null;finishedAt:string|null
-}
-export interface PredictionRunDetail extends PredictionRun {
-  snapshotCount:number;riskLevelCounts:Record<string,number>
-}
-export interface PredictionSnapshot {
-  id:number;snapshotType:'FACILITY_RISK'|'REGION_FORECAST';facilityId:number|null;regionId:number|null;
-  facilityCategoryId:number|null;periodType:'WEEK'|'MONTH';periodStart:string;periodEnd:string;
-  dataCutoffAt:string;sampleCount:number;observationDays:number;features:Record<string,unknown>;
-  featureScores:Record<string,unknown>;weights:Record<string,unknown>;missingFeatures:string[];
-  riskScore:number|null;riskLevel:string|null;dataQualityStatus:string;forecastValue:number|null;
-  previousPeriodValue:number|null;mae:number|null;baselineMae:number|null;
-  actualPeriods:Record<string,unknown>[];forecastDetails:Record<string,unknown>;
-  ruleVersionId:number;isSimulation:boolean;createdAt:string
-}
-export interface SimulationAlertPreview {
-  previewId:string;runId:number;snapshotId:number;
-  alertType:'FACILITY_HIGH_RISK'|'FACILITY_REPEAT_FAULT'|'REGION_TREND_ANOMALY'|'REGION_HIGH_RATE';
-  targetType:'FACILITY'|'REGION';targetId:number;targetRegionId:number;
-  facilityCategoryId:number|null;faultCategoryId:number|null;
-  riskLevel:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';riskScore:number|null;ruleVersionId:number;
-  explanation:string;details:Record<string,unknown>;isSimulation:true;persisted:false;notificationsSent:false
-}
-export interface SimulationAlertPreviewResult {
-  isSimulation:true;persisted:false;notificationsSent:false;totalSnapshots:number;
-  truncated:boolean;items:SimulationAlertPreview[];message:string
-}
-export interface FacilityPrediction {
-  facilityId:number;regionId:number;facilityNo:string;name:string;facilityCategoryId:number;
-  status:string;riskHistory:PredictionSnapshot[];latestRisk:PredictionSnapshot|null
-}
-export interface PredictionRuleVersion {
-  id:number;versionNo:number;name:string;description:string|null;ruleConfig:Record<string,unknown>;
-  createdBy:number|null;createdByName:string|null;reason:string;createdAt:string;
-  active:boolean;activatedAt:string|null
-}
-export interface PredictionRulePage {
-  items:PredictionRuleVersion[];total:number;page:number;size:number
-}
-export interface CreatePredictionRunRequest {
-  runType:PredictionRunType;scopeType:PredictionScopeType;regionId?:number|null;
-  facilityCategoryId?:number|null;dataCutoffAt?:string|null;simulation?:boolean
-}
-export interface CreatePredictionRuleRequest {
-  name:string;description?:string|null;ruleConfig:Record<string,unknown>;reason:string
-}
-export interface ActivatePredictionRuleRequest {
-  expectedActiveVersionId:number;reason:string;confirmed:true
-}
-export interface FaultAlert {
-  id:number;alertNo:string;deduplicationKey:string;targetType:'FACILITY'|'REGION';targetId:number;
-  targetRegionId:number;targetRegionName:string;facilityCategoryId:number|null;faultCategoryId:number|null;
-  alertType:FaultAlertType;status:FaultAlertStatus;riskScore:number|null;riskLevel:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';
-  triggerDetails:Record<string,unknown>;ruleVersionId:number;latestSnapshotId:number|null;
-  lastPredictionRunId:number;previousAlertId:number|null;firstTriggeredAt:string;lastTriggeredAt:string;
-  occurrenceCount:number;consecutiveBelowThresholdRuns:number;resolvedAt:string|null;ignoredAt:string|null;
-  createdAt:string;updatedAt:string
-}
-export interface FaultAlertPage {items:FaultAlert[];total:number;page:number;size:number}
-export interface FaultAlertAction {
-  id:number;actionType:string;fromStatus:FaultAlertStatus|null;toStatus:FaultAlertStatus;
-  reason:string;actionNote:string|null;actorId:number|null;actorName:string|null;createdAt:string
-}
-export interface FaultAlertSnapshot {
-  id:number;runId:number;predictionSnapshotId:number|null;riskScore:number|null;riskLevel:string;
-  triggerDetails:Record<string,unknown>;snapshotAt:string
-}
-export interface FaultAlertActionRequest {
-  actionType:'CONFIRM'|'START_PROCESSING'|'RESOLVE'|'IGNORE'|'ESCALATE'|'COMMENT';
-  reason:string;note?:string|null
-}
 export const faultReports={
   regions:()=>request<DataEnvelope<ReportRegion[]>>('/report-options/regions'),
   options:(regionId?:number)=>request<DataEnvelope<FaultCategoryOption[]>>('/fault-categories'+(regionId===undefined?'':'?regionId='+regionId)),
@@ -488,38 +407,6 @@ export const notifications={
     request<DataEnvelope<NotificationPage>>('/notifications?unreadOnly='+unreadOnly+'&page='+page+'&size='+size),
   markRead:(id:number)=>
     request<DataEnvelope<NotificationItem>>('/notifications/'+id+'/read','POST',{}),
-}
-export const faultAlerts={
-  list:(params:URLSearchParams)=>request<DataEnvelope<FaultAlertPage>>('/fault-alerts?'+params.toString()),
-  detail:(id:number)=>request<DataEnvelope<FaultAlert>>('/fault-alerts/'+id),
-  actions:(id:number)=>request<DataEnvelope<FaultAlertAction[]>>('/fault-alerts/'+id+'/actions'),
-  snapshots:(id:number)=>request<DataEnvelope<FaultAlertSnapshot[]>>('/fault-alerts/'+id+'/snapshots'),
-  act:(id:number,body:FaultAlertActionRequest,key:string)=>
-    request<DataEnvelope<FaultAlertAction>>('/fault-alerts/'+id+'/actions','POST',body,undefined,false,key),
-}
-export const predictionRuns={
-  list:(limit=50)=>request<DataEnvelope<PredictionRun[]>>('/fault-predictions/runs?limit='+limit),
-  create:(body:CreatePredictionRunRequest,key:string)=>
-    request<DataEnvelope<PredictionRunDetail>>('/fault-predictions/runs','POST',body,undefined,false,key),
-  detail:(id:number)=>request<DataEnvelope<PredictionRunDetail>>('/fault-predictions/runs/'+id),
-  alertPreviews:(id:number)=>request<DataEnvelope<SimulationAlertPreviewResult>>(
-    '/fault-predictions/runs/'+id+'/alert-previews'),
-  snapshots:(id:number,riskLevel?:string,limit=100)=>{
-    const params=new URLSearchParams({limit:String(limit)})
-    if(riskLevel)params.set('riskLevel',riskLevel)
-    return request<DataEnvelope<PredictionSnapshot[]>>('/fault-predictions/runs/'+id+'/snapshots?'+params.toString())
-  },
-  facility:(id:number,limit=20)=>
-    request<DataEnvelope<FacilityPrediction>>('/fault-predictions/facilities/'+id+'?limit='+limit),
-}
-export const predictionRules={
-  list:(page=1,size=20)=>request<DataEnvelope<PredictionRulePage>>(
-    '/prediction-rule-versions?'+new URLSearchParams({page:String(page),size:String(size)}).toString()),
-  active:()=>request<DataEnvelope<PredictionRuleVersion>>('/prediction-rule-versions/active'),
-  create:(body:CreatePredictionRuleRequest)=>
-    request<DataEnvelope<PredictionRuleVersion>>('/prediction-rule-versions','POST',body),
-  activate:(id:number,body:ActivatePredictionRuleRequest)=>
-    request<DataEnvelope<PredictionRuleVersion>>('/prediction-rule-versions/'+id+'/activations','POST',body),
 }
 
 export const technicianQualifications={
@@ -663,6 +550,9 @@ export interface GisHeatmapRegion {
   coordinateVerifiedCount?: number | null
   coordinateFacilityCount?: number | null
   suppressed: boolean
+  eventCountSuppressed: boolean
+  affectedFacilityCountSuppressed: boolean
+  openWorkOrderCountSuppressed: boolean
   suppressionLabel: string | null
   value: number | null
   heatLevel: string
