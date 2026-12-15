@@ -244,6 +244,15 @@ public class ApiExceptionHandler {
     public ResponseEntity<Map<String,Object>> predictionRulePrecondition() {
         return response(HttpStatus.PRECONDITION_REQUIRED,"PRECONDITION_REQUIRED","Explicit second confirmation and the expected active rule version are required.");
     }
+    @ExceptionHandler(com.webcoursetask.platform.prediction.PredictionRunService.RunNotFoundException.class)
+    public ResponseEntity<Map<String,Object>> predictionRunNotFound() {
+        return response(HttpStatus.NOT_FOUND,"RESOURCE_NOT_FOUND","The requested prediction run is unavailable.");
+    }
+    @ExceptionHandler(com.webcoursetask.platform.prediction.PredictionRunService.RunConflictException.class)
+    public ResponseEntity<Map<String,Object>> predictionRunConflict() {
+        return response(HttpStatus.CONFLICT,"STATE_CONFLICT","The prediction request key or active scope conflicts with an existing run.");
+    }
+
     @ExceptionHandler(com.webcoursetask.platform.prediction.PredictionRuleValidator.InvalidRuleException.class)
     public ResponseEntity<Map<String,Object>> invalidPredictionRule(com.webcoursetask.platform.prediction.PredictionRuleValidator.InvalidRuleException e) {
         return response(HttpStatus.UNPROCESSABLE_ENTITY,"INVALID_PREDICTION_RULE",e.getMessage());

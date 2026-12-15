@@ -1,0 +1,52 @@
+package com.webcoursetask.platform.prediction;
+
+import com.webcoursetask.platform.auth.AppUserPrincipal;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/prediction-runs")
+public class PredictionRunController {
+    private final PredictionRunService runs;
+
+    public PredictionRunController(PredictionRunService runs) {
+        this.runs = runs;
+    }
+
+    @PostMapping
+    @PreAuthorize("hasRole('BUSINESS_ADMIN')")
+    public ResponseEntity<?> create(@AuthenticationPrincipal AppUserPrincipal actor,
+        @RequestHeader("Idempotency-Key") String idempotencyKey,
+        @RequestBody PredictionRunService.CreateRunRequest body) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(Map.of("data", runs.create(actor, idempotencyKey, body)));
+    }
+
+    @GetMapping
+    @PreAuthorize("hasRole('BUSINESS_ADMIN')")
+    public Object list(@AuthenticationPrincipal AppUserPrincipal actor,
+        @RequestParam(defaultValue = "50") int limit) {
+        return Map.of("data", runs.list(actor, limit));
+    }
+
+    @GetMapping("/{runId}")
+    @PreAuthorize("hasRole('BUSINESS_ADMIN')")
+    public Object detail(@AuthenticationPrincipal AppUserPrincipal actor,
+        @PathVariable long runId) {
+        return Map.of("data", runs.detail(actor, runId));
+    }
+
+    @GetMapping("/{runId}/snapshots")
+    @PreAuthorize("hasRole('BUSINESS_ADMIN')")
+    public Object snapshots(@AuthenticationPrincipal AppUserPrincipal actor,
+        @PathVariable long runId,
+        @RequestParam(required = false) String riskLevel,
+        @RequestParam(defaultValue = "100") int limit) {
+        return Map.of("data", runs.snapshots(actor, runId, riskLevel, limit));
+    }
+}
