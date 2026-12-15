@@ -255,3 +255,11 @@ Run #620 是当前最新完整 3/3 CI 结果，已复验 V22 数据迁移、运�
 - 已修正 D6 测试夹具：在新边界发布后创建当前边界内的新核验设施，以 (120.6,30.6) 验证 300 米附近查询；另在旧坐标 (120.5,30.5) 查询并明确断言旧 FAC-6 不得返回。未放宽服务端边界版本匹配或坐标核验规则。
 - 修复已同步到 D6 PR #15 与累计 D7 PR #16，分支继承关系保持 D4→D5→D6→D7。新 CI Run #49572423431（D6）与 #49572478228（D7）已创建，但目前 Job 仍排队；尚无修复通过结论。
 - D4、D5、D6、D7 PR 仍为 Draft，目标分支 develop；未合并、未部署、未修改 main。
+
+
+## 2026-12-15 D6 热力图小样本抑制字段类型修复
+
+- PR #15 Frontend Job 的 vue-tsc 检查发现 GisDashboard.vue 使用 eventCountSuppressed 与 openWorkOrderCountSuppressed，但 GisHeatmapRegion 接口未声明这两个后端响应字段（TS2339）。
+- 已核对 GisService：每个区域响应均写入 eventCountSuppressed、affectedFacilityCountSuppressed、openWorkOrderCountSuppressed 三个布尔字段；这属于前端 API 类型定义遗漏，不是后端接口缺字段。
+- 已在 frontend/src/api.ts 的 GisHeatmapRegion 中补齐三个必需 boolean 字段，并同步到累计 D7 分支。未改动小样本抑制逻辑或后端响应行为。
+- 修复提交后需以新 CI 的 Frontend Lint、vue-tsc、Build、Playwright 结果为准；旧失败 Run 不能作为修复通过证据。
