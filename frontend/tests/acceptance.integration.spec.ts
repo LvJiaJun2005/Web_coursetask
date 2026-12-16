@@ -65,3 +65,39 @@ test('real backend: assigned acceptor reviews evidence and rejects into the rewo
   )
   await expect(page.getByText('目前没有分配给你的待验收任务。')).toBeVisible()
 });
+
+test('real backend: administrator redispatches rejected repair to the original qualified technician', async ({ page }) => {
+  test.setTimeout(90_000)
+  const username=process.env.BOOTSTRAP_ADMIN_USERNAME
+  const password=process.env.BOOTSTRAP_ADMIN_PASSWORD
+  const workOrderNo=process.env.D5_ACCEPTANCE_BROWSER_WORK_ORDER_NO
+  const technicianId=process.env.D5_REWORK_TECHNICIAN_ID
+  if(!username||!password||!workOrderNo||!technicianId)
+    throw new Error('D5 rework browser test requires the administrator, rejected work order and technician.')
+
+  await login(page,username,password)
+  await expect(page).toHaveURL(/\/admin$/)
+  await page.goto('/admin/work-orders')
+  await expect(page.getByRole('heading',{name:'工单管理'})).toBeVisible()
+  await page.getByLabel('工单编号 / 设施编号 / 描述').fill(workOrderNo)
+  await page.getByRole('button',{name:'查询'}).click()
+  const row=page.getByRole('row').filter({hasText:workOrderNo})
+  await expect(row).toBeVisible()
+  await row.getByRole('button',{name:'查看详情'}).click()
+  await expect(page.getByRole('heading',{name:'派单与维修人员确认'})).toBeVisible()
+  const technicianSelect=page.getByLabel('维修人员',{exact:true})
+  await expect(technicianSelect.locator('option[value="'+technicianId+'"]')).toBeEnabled()
+  await technicianSelect.selectOption(technicianId)
+  await page.getByLabel('派单方式').selectOption('NORMAL')
+  await page.getByLabel('派单备注（可选）').fill('D5 返修联调')
+  const reason=page.getByLabel('返修重新派单原因')
+  await expect(reason).toHaveAttribute('required','')
+  await reason.fill('上轮维修未通过验收，需要同一名合格维修人员再次排查。')
+  const dispatchResponsePromise=page.waitForResponse(response =>
+    /\/api\/work-orders\/\d+\/assignments$/.test(new URL(response.url()).pathname)
+      && response.request().method()==='POST')
+  await page.getByRole('button',{name:'创建返修派单',exact:true}).click()
+  const response=await dispatchResponsePromise
+  expect(response.status(),await response.text()).toBe(201)
+  await expect(page.getByRole('status')).toContainText('普通派单已创建')
+})

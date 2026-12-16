@@ -238,3 +238,10 @@ D1-1 至 D1-3 已提供四角色认证、服务端 Session、CSRF、区域授权
 - 已核对 GisService：每个区域响应均写入 eventCountSuppressed、affectedFacilityCountSuppressed、openWorkOrderCountSuppressed 三个布尔字段；这属于前端 API 类型定义遗漏，不是后端接口缺字段。
 - 已在 frontend/src/api.ts 的 GisHeatmapRegion 中补齐三个必需 boolean 字段，并同步到累计 D7 分支。未改动小样本抑制逻辑或后端响应行为。
 - 修复提交后需以新 CI 的 Frontend Lint、vue-tsc、Build、Playwright 结果为准；旧失败 Run 不能作为修复通过证据。
+
+## 2026-12-16 派单幂等与返修回归补强
+
+- 本次修改前的 [Run #712](https://github.com/LvJiaJun2005/Web_coursetask/actions/runs/49573916044) 三个 Job 全部通过，数据库任务日志确认实际业务 HTTP、浏览器流程及迁移测试已执行。
+- 强制派单的请求摘要不再包含服务端动态生成的默认截止时间；新建与幂等回放分别校验，过期后的同键合法回放不会重复指派。补充默认截止时间、冲突请求以及显式截止时间过期后的回放测试。
+- 管理员工单详情已接入 `REWORKING` 返修派单，支持原维修人员重新指派、必填原因和既有资质约束；D5 增加真实浏览器返修派单联调。
+- 历史 CI 通过仅适用于旧提交，本次新增回归测试须等待当前提交 CI；人工验收与最终审查继续待完成，不提前合并。
