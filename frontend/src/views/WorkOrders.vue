@@ -263,7 +263,7 @@ onMounted(async()=>{
       </p>
       <form @submit.prevent="createAssignment">
         <label>维修人员
-          <select v-model="selectedTechnician" required>
+          <select v-model="selectedTechnician" aria-label="维修人员" required>
             <option value="">请选择服务区域内的维修人员</option>
             <option v-for="candidate in dispatchSummary?.candidates||[]" :key="candidate.id"
               :value="String(candidate.id)"
