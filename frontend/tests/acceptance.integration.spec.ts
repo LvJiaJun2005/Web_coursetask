@@ -83,9 +83,20 @@ test('real backend: administrator redispatches rejected repair to the original q
   await page.getByRole('button',{name:'查询'}).click()
   const row=page.getByRole('row').filter({hasText:workOrderNo})
   await expect(row).toBeVisible()
+  const candidatesResponsePromise=page.waitForResponse(response =>
+    /\/api\/work-orders\/\d+\/dispatch-candidates$/.test(new URL(response.url()).pathname)
+      && response.request().method()==='GET')
   await row.getByRole('button',{name:'查看详情'}).click()
   await expect(page.getByRole('heading',{name:'派单与维修人员确认'})).toBeVisible()
+  const candidatesResponse=await candidatesResponsePromise
+  expect(candidatesResponse.status(),await candidatesResponse.text()).toBe(200)
+  const candidates=await candidatesResponse.json()
+  expect(candidates.data.status).toBe('REWORKING')
+  expect(candidates.data.candidates).toContainEqual(expect.objectContaining({
+    id:Number(technicianId),qualificationAssessment:'MATCHED'
+  }))
   const technicianSelect=page.getByLabel('维修人员',{exact:true})
+  await expect(technicianSelect).toBeVisible()
   await expect(technicianSelect.locator('option[value="'+technicianId+'"]')).toBeEnabled()
   await technicianSelect.selectOption(technicianId)
   await page.getByLabel('派单方式').selectOption('NORMAL')
