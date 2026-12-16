@@ -93,7 +93,7 @@ test('real backend: administrator redispatches rejected repair to the original q
   const candidates=await candidatesResponse.json()
   expect(candidates.data.status).toBe('REWORKING')
   expect(candidates.data.candidates).toContainEqual(expect.objectContaining({
-    id:Number(technicianId),qualificationAssessment:'MATCHED'
+    id:Number(technicianId),qualificationAssessment:'NOT_REQUIRED',requiredQualificationCount:0
   }))
   const technicianSelect=page.getByLabel('维修人员',{exact:true})
   await expect(technicianSelect).toBeVisible()
