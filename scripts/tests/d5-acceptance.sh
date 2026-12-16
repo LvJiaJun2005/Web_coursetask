@@ -114,7 +114,7 @@ export D5_ACCEPTANCE_USERNAME=d3-acceptor-a1
 export D5_ACCEPTANCE_PASSWORD="$acceptor_password"
 export D5_ACCEPTANCE_BROWSER_WORK_ORDER_NO="$order_no"
 cd frontend
-if npx playwright test tests/acceptance.integration.spec.ts; then
+if npx playwright test tests/acceptance.integration.spec.ts --grep 'assigned acceptor reviews evidence'; then
   :
 else
   echo "D5 acceptance browser test failed; filtered backend exceptions follow." >&2
@@ -198,12 +198,16 @@ if sql "UPDATE app.work_order_acceptance_current SET status='RESOLVED',updated_b
   echo "FAIL: app_runtime unexpectedly resolved an acceptance pointer without a matching ACCEPT decision." >&2; exit 1
 fi
 
-# Reuse D4 dispatch and repair services for the second round; no parallel D5 repair implementation is allowed.
-version=$(sql "SELECT row_version FROM app.work_orders WHERE id=$order_id")
-dispatch_body=$(jq -nc --argjson t "$tech_id" \
-  '{technicianUserId:$t,assignmentMode:"NORMAL",note:"D5 rework round",reason:"The previous repair was rejected; dispatch the next repair round.",responseDeadline:null}')
-request root POST "/api/work-orders/$order_id/assignments" 201 "$dispatch_body" "$version" d5-rework-dispatch-001
-dispatch_id=$(uid)
+# The authorized administrator must be able to reuse D4 dispatch through the actual
+# work-order UI, including selection of the original qualified technician.
+export D5_REWORK_TECHNICIAN_ID="$tech_id"
+cd frontend
+npx playwright test tests/acceptance.integration.spec.ts --grep 'administrator redispatches rejected'
+cd ..
+dispatch_id=$(sql "SELECT id FROM app.work_order_assignments WHERE work_order_id=$order_id AND status='PENDING_RESPONSE' AND assigned_to=$tech_id")
+[[ -n "$dispatch_id" ]]
+[[ "$(sql "SELECT status FROM app.work_order_assignments WHERE id=$active_assignment_id")" == "REVOKED" ]]
+[[ "$(sql "SELECT status FROM app.work_orders WHERE id=$order_id")" == "DISPATCHED" ]]
 login technician d4-qualification-tech "$technician_password"
 request technician POST "/api/work-orders/$order_id/assignments/$dispatch_id/response" 200 \
   '{"decision":"ACCEPT","reason":null}' "" d5-rework-response-001
@@ -335,4 +339,4 @@ request termination-admin POST "/api/work-order-termination-requests/$terminatio
 [[ "$(sql "SELECT count(*) FROM app.work_order_events WHERE work_order_id=$order_id AND event_code='WORK_ORDER_REWORK_REQUIRED'")" == "1" ]]
 [[ "$(sql "SELECT count(*) FROM app.work_order_events WHERE work_order_id=$order_id AND event_code='WORK_ORDER_ACCEPTED'")" == "1" ]]
 
-printf 'D5 acceptance/rework integration passed: %s HTTP checks plus real-browser rejection, append-only assignment/decision history, second-round dispatch and repair, final acceptance, and independent special-termination approval.\n' "$count"
+printf 'D5 acceptance/rework integration passed: %s HTTP checks plus real-browser rejection and rework dispatch, append-only assignment/decision history, second-round repair, final acceptance, and independent special-termination approval.\n' "$count"

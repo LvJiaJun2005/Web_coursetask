@@ -107,7 +107,7 @@ async function openDetail(id:number){
     }))
     correctionCandidates.value=Object.fromEntries(loaded)
     await loadRepairRounds(id)
-    if(['PENDING_DISPATCH','DISPATCHED'].includes(result.data.status)){
+    if(['PENDING_DISPATCH','DISPATCHED','REWORKING'].includes(result.data.status)){
       selectedTechnician.value=''
       assignmentMode.value='NORMAL'
       assignmentNote.value=''
@@ -157,7 +157,10 @@ async function createAssignment(){
   const technicianUserId=Number(selectedTechnician.value)
   if(!technicianUserId){dispatchError.value='请选择维修人员。';return}
   const reason=assignmentReason.value.trim()
-  if(detail.value.status==='DISPATCHED'&&!reason){dispatchError.value='更换当前维修人员时必须填写原因。';return}
+  if(['DISPATCHED','REWORKING'].includes(detail.value.status)&&!reason){
+    dispatchError.value=detail.value.status==='REWORKING'?'返修重新派单时必须填写原因。':'更换当前维修人员时必须填写原因。'
+    return
+  }
   const body={technicianUserId,assignmentMode:assignmentMode.value,
     note:assignmentNote.value.trim()||null,reason:reason||null,responseDeadline:null}
   const signature=JSON.stringify({workOrderId:detail.value.id,rowVersion:detail.value.rowVersion,body})
@@ -245,7 +248,7 @@ onMounted(async()=>{
       </li><li v-if="!detail.priorityHistory.length">暂无优先级调整记录</li></ul>
     </section>
 
-    <section v-if="['PENDING_DISPATCH','DISPATCHED'].includes(detail.status)" class="editor-inner">
+    <section v-if="['PENDING_DISPATCH','DISPATCHED','REWORKING'].includes(detail.status)" class="editor-inner">
       <h3>派单与维修人员确认</h3>
       <p class="muted">普通派单失败达到 3 次时只提醒管理员考虑强制派单；系统不会自动替管理员作出指派决定。</p>
       <p v-if="dispatchError" class="error" role="alert">{{dispatchError}}</p>
@@ -264,7 +267,7 @@ onMounted(async()=>{
             <option value="">请选择服务区域内的维修人员</option>
             <option v-for="candidate in dispatchSummary?.candidates||[]" :key="candidate.id"
               :value="String(candidate.id)"
-              :disabled="candidate.id===detail.technicianUserId||candidate.qualificationAssessment==='MISSING'">
+              :disabled="(detail.status==='DISPATCHED'&&candidate.id===detail.technicianUserId)||candidate.qualificationAssessment==='MISSING'">
               {{candidate.displayName}} · 活动工单 {{candidate.activeTaskCount}} ·
               {{qualificationName(candidate.qualificationAssessment,candidate.matchedRequiredQualificationCount,candidate.requiredQualificationCount)}} ·
               优先资质 {{candidate.matchedPreferredQualificationCount}}/{{candidate.preferredQualificationCount}}
@@ -279,11 +282,11 @@ onMounted(async()=>{
         </label>
         <p v-if="assignmentMode==='FORCED'" class="muted">强制派单默认确认时限为 15 分钟；超时不会自动视为接单。</p>
         <label>派单备注（可选）<textarea v-model="assignmentNote" maxlength="1000"></textarea></label>
-        <label v-if="detail.status==='DISPATCHED'">更换当前维修人员的原因
-          <textarea v-model="assignmentReason" maxlength="1000" required placeholder="说明原维修人员无法继续承担任务的原因。"></textarea>
+        <label v-if="['DISPATCHED','REWORKING'].includes(detail.status)">{{detail.status==='REWORKING'?'返修重新派单原因':'更换当前维修人员的原因'}}
+          <textarea v-model="assignmentReason" maxlength="1000" required :placeholder="detail.status==='REWORKING'?'说明本轮返修的派单依据，可重新指派原维修人员。':'说明原维修人员无法继续承担任务的原因。'"></textarea>
         </label>
         <button :disabled="dispatchBusy||!dispatchSummary?.candidates.length">
-          {{detail.status==='DISPATCHED'?'撤销当前派单并重新指派':'创建派单'}}
+          {{detail.status==='REWORKING'?'创建返修派单':detail.status==='DISPATCHED'?'撤销当前派单并重新指派':'创建派单'}}
         </button>
         <button type="button" class="secondary" :disabled="dispatchBusy" @click="loadDispatch(detail.id)">刷新派单信息</button>
       </form>
