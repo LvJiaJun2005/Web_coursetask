@@ -137,7 +137,16 @@ check --argjson id "$threshold_notification_id" 'all(.data.items[];.id!=$id)'
 [[ "$(sql "SELECT status FROM app.work_orders WHERE id=$order_id")" == "PENDING_DISPATCH" ]]
 
 # T34: forced assignment defaults to a 15-minute acknowledgement window and can be accepted.
+v4=$(version_of "$order_id")
 a4=$(create_assignment "$tech_two" FORCED d4-assignment-004)
+# A lost response must not regenerate the deadline or create another assignment.
+forced_body=$(jq -nc --argjson t "$tech_two" '{technicianUserId:$t,assignmentMode:"FORCED",note:"D4-1 integration attempt",reason:null,responseDeadline:null}')
+deadline_before=$(sql "SELECT response_deadline::text FROM app.work_order_assignments WHERE id=$a4")
+request root POST "/api/work-orders/$order_id/assignments" 201 "$forced_body" "$v4" d4-assignment-004
+[[ "$(uid)" == "$a4" ]]
+[[ "$(sql "SELECT response_deadline::text FROM app.work_order_assignments WHERE id=$a4")" == "$deadline_before" ]]
+[[ "$(sql "SELECT count(*) FROM app.work_order_assignments WHERE work_order_id=$order_id")" == 4 ]]
+request root POST "/api/work-orders/$order_id/assignments" 409 "$(jq -c '.note="different content"' <<<"$forced_body")" "$v4" d4-assignment-004
 [[ "$(sql "SELECT response_deadline>assigned_at+interval '14 minutes' AND response_deadline<=assigned_at+interval '16 minutes' FROM app.work_order_assignments WHERE id=$a4")" == "t" ]]
 login tech-two d4-technician-two "$fixture_password"
 request tech-two GET /api/technician/assignments 200
@@ -165,8 +174,14 @@ request tech-one POST "/api/work-orders/$another_order_id/assignments/$a5/respon
 
 # T35: a forced response arriving after its deadline expires the attempt; it is never auto-accepted.
 deadline=$(date -u -d '+8 seconds' +%Y-%m-%dT%H:%M:%SZ)
+v6=$(version_of "$order_id")
 a6=$(create_assignment "$tech_two" FORCED d4-assignment-006 "Reassignment for timeout-path integration test." "$deadline")
 sleep 14
+# Deadline validation applies to new requests, not an authorized replay of the old one.
+expired_body=$(jq -nc --argjson t "$tech_two" --arg d "$deadline" '{technicianUserId:$t,assignmentMode:"FORCED",note:"D4-1 integration attempt",reason:"Reassignment for timeout-path integration test.",responseDeadline:$d}')
+request root POST "/api/work-orders/$order_id/assignments" 201 "$expired_body" "$v6" d4-assignment-006
+[[ "$(uid)" == "$a6" ]]
+request root POST "/api/work-orders/$order_id/assignments" 409 "$(jq -c '.responseDeadline=null' <<<"$expired_body")" "$v6" d4-assignment-006
 [[ "$(sql "SELECT status FROM app.work_order_assignments WHERE id=$a6")" == "EXPIRED" ]]
 request root GET /api/notifications 200
 check --argjson id "$a6" 'any(.data.items[];.notificationCode=="ASSIGNMENT_EXPIRED" and .resourceId==$id)'
