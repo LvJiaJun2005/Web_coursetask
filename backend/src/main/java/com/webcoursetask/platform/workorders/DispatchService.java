@@ -204,23 +204,33 @@ public class DispatchService {
         String note = optional(body.note(), 1000);
         String reason = optional(body.reason(), 1000);
         long expectedVersion = version(ifMatch);
-        Instant dbNow = databaseNow();
-        Instant deadline = body.responseDeadline();
-        if ("FORCED".equals(mode) && deadline == null) deadline = dbNow.plus(FORCED_RESPONSE_WINDOW);
-        if (deadline != null && !deadline.isAfter(dbNow))
-            throw new IllegalArgumentException("The response deadline must be in the future.");
-        String digest = fingerprint(List.of(workOrderId, expectedVersion, body.technicianUserId(),
-            mode, deadline == null ? "" : deadline.toString(), note == null ? "" : note,
-            reason == null ? "" : reason));
+        // Fingerprint the client request, not the server-generated deadline.
+        // A new digest version distinguishes explicit deadlines from implicit defaults.
+        Instant requestedDeadline = body.responseDeadline();
+        String digest = fingerprint(List.of("assignment-create-v2", workOrderId,
+            expectedVersion, body.technicianUserId(), mode,
+            requestedDeadline == null ? "" : requestedDeadline.toString(),
+            note == null ? "" : note, reason == null ? "" : reason));
 
         lockIdempotency("work-order-assignment-create:" + actor.id() + ":" + key);
         ExistingRequest previous = findCreateByKey(actor.id(), key);
         if (previous != null) {
-            if (previous.workOrderId() != workOrderId || !previous.digest().equals(digest))
-                throw new DispatchConflictException();
+            if (previous.workOrderId() != workOrderId) throw new DispatchConflictException();
             DispatchOrder priorOrder = order(workOrderId, false);
             requireRegion(actor, priorOrder.regionId(), "WORK_ORDER_READ_SCOPED");
             requireRegion(actor, priorOrder.regionId(), "WORK_ORDER_DISPATCH");
+            if (!previous.digest().equals(digest)) {
+                // Legacy rows used the effective deadline in the digest. Reconstruct it
+                // from the stored assignment only for an omitted forced deadline.
+                Instant legacyDeadline = requestedDeadline;
+                if ("FORCED".equals(mode) && legacyDeadline == null)
+                    legacyDeadline = assignment(previous.id(), false).responseDeadline();
+                String legacyDigest = fingerprint(List.of(workOrderId, expectedVersion,
+                    body.technicianUserId(), mode,
+                    legacyDeadline == null ? "" : legacyDeadline.toString(),
+                    note == null ? "" : note, reason == null ? "" : reason));
+                if (!previous.digest().equals(legacyDigest)) throw new DispatchConflictException();
+            }
             return assignmentResult(previous.id(), priorOrder.rowVersion(), normalFailureCount(workOrderId));
         }
 
@@ -233,6 +243,14 @@ public class DispatchService {
         requireTechnicianInRegion(body.technicianUserId(), current.regionId());
         requireTechnicianQualifications(body.technicianUserId(),current.regionId(),
             current.qualificationRequirementSetId());
+
+        // Only new assignments need a future deadline. A legitimate replay can arrive
+        // after the original deadline, including after the scheduler expires the task.
+        Instant dbNow = databaseNow();
+        Instant deadline = requestedDeadline;
+        if ("FORCED".equals(mode) && deadline == null) deadline = dbNow.plus(FORCED_RESPONSE_WINDOW);
+        if (deadline != null && !deadline.isAfter(dbNow))
+            throw new IllegalArgumentException("The response deadline must be in the future.");
 
         AssignmentRow active = activeAssignment(workOrderId, true);
         if ("PENDING_DISPATCH".equals(current.status())) {
