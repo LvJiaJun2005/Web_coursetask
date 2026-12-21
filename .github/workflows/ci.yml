@@ -1,0 +1,475 @@
+name: CI
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64, web-coursetask-ci]
+    env:
+      GIT_DEFAULT_HASH: sha256
+    steps:
+      - name: Configure Git object format
+        run: git config --global init.defaultObjectFormat sha256
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with: {distribution: temurin, java-version: '21'}
+      - run: mvn -B -pl backend verify
+
+  frontend:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64, web-coursetask-ci]
+    env:
+      GIT_DEFAULT_HASH: sha256
+    steps:
+      - name: Configure Git object format
+        run: git config --global init.defaultObjectFormat sha256
+      - name: Allocate an available isolated Playwright port
+        shell: bash
+        run: |
+          port="$(python3 - <<'PY'
+          import socket
+          for candidate in range(50000, 60000):
+              sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+              try:
+                  sock.bind(("0.0.0.0", candidate))
+              except OSError:
+                  sock.close()
+                  continue
+              sock.close()
+              print(candidate)
+              break
+          else:
+              raise SystemExit("No free Playwright port in 50000-59999.")
+          PY
+          )"
+          echo "PLAYWRIGHT_PORT=$port" >> "$GITHUB_ENV"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22'}
+      - name: Install frontend dependencies
+        run: npm ci --no-audit --no-fund
+        working-directory: frontend
+      - name: Verify D7 OpenAPI 3.1 contract
+        run: npm run test:api-contract
+        working-directory: frontend
+      - name: Lint frontend
+        run: npm run lint
+        working-directory: frontend
+      - name: Type-check frontend
+        run: npm run typecheck
+        working-directory: frontend
+      - name: Build frontend
+        run: npm run build
+        working-directory: frontend
+      - name: Install Chromium
+        run: npx playwright install chromium
+        working-directory: frontend
+      - name: Run browser UI tests
+        run: npm test
+        working-directory: frontend
+
+  database-integration:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64, web-coursetask-ci]
+    env:
+      GIT_DEFAULT_HASH: sha256
+      COMPOSE_PROJECT_NAME: web-coursetask-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      POSTGRES_CONTAINER_NAME: web-coursetask-ci-${{ github.run_id }}-${{ github.run_attempt }}-db
+    steps:
+      - name: Configure Git object format
+        run: git config --global init.defaultObjectFormat sha256
+      - name: Allocate available isolated database integration ports
+        shell: bash
+        run: |
+          find_free_port() {
+            local start="$1" end="$2"
+            python3 - "$start" "$end" <<'PY'
+          import socket
+          import sys
+          start, end = map(int, sys.argv[1:3])
+          for candidate in range(start, end):
+              sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+              try:
+                  sock.bind(("0.0.0.0", candidate))
+              except OSError:
+                  sock.close()
+                  continue
+              sock.close()
+              print(candidate)
+              break
+          else:
+              raise SystemExit(f"No free TCP port in {start}-{end - 1}.")
+          PY
+          }
+          postgres_port="$(find_free_port 20000 30000)"
+          backend_port="$(find_free_port 30000 40000)"
+          playwright_port="$(find_free_port 40000 50000)"
+          echo "POSTGRES_PORT=$postgres_port" >> "$GITHUB_ENV"
+          echo "BACKEND_PORT=$backend_port" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_PORT=$playwright_port" >> "$GITHUB_ENV"
+          echo "VITE_API_PROXY_TARGET=http://127.0.0.1:$backend_port" >> "$GITHUB_ENV"
+          echo "BACKEND_BASE_URL=http://127.0.0.1:$backend_port" >> "$GITHUB_ENV"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165
+        with: {distribution: temurin, java-version: '21'}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: {node-version: '22'}
+      - name: Install frontend integration dependencies
+        run: npm ci --no-audit --no-fund
+        working-directory: frontend
+      - name: Install Chromium for integration
+        run: npx playwright install chromium
+        working-directory: frontend
+      - name: Create ephemeral CI environment
+        shell: bash
+        run: |
+          POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          MIGRATOR_PASSWORD="$(openssl rand -hex 24)"
+          DB_PASSWORD="$(openssl rand -hex 24)"
+          cat > .env <<EOF
+          POSTGRES_DB=campus_ops_db
+          POSTGRES_USER=postgres
+          POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+          POSTGRES_PORT=${POSTGRES_PORT}
+          MIGRATOR_USERNAME=app_migrator
+          MIGRATOR_PASSWORD=${MIGRATOR_PASSWORD}
+          DB_USERNAME=app_runtime
+          DB_PASSWORD=${DB_PASSWORD}
+          DB_HOST=localhost
+          MIGRATION_DB_HOST=127.0.0.1
+          DB_PORT=${POSTGRES_PORT}
+          DB_NAME=campus_ops_db
+          SESSION_IDLE_TIMEOUT=30m
+          SESSION_COOKIE_SECURE=false
+          VITE_API_BASE_URL=/api
+          BOOTSTRAP_ADMIN_ENABLED=true
+          BOOTSTRAP_ADMIN_USERNAME=ci-admin
+          BOOTSTRAP_ADMIN_PASSWORD=BootstrapAdmin-2026-Strong!
+          BOOTSTRAP_ADMIN_DISPLAY_NAME=CI-Bootstrap-Admin
+          ATTACHMENT_STORAGE_ROOT=${GITHUB_WORKSPACE}/var/private-attachments
+          EOF
+      - name: Start PostGIS
+        run: docker compose up -d db
+      - name: Wait for PostGIS
+        shell: bash
+        run: |
+          for attempt in {1..30}; do
+            if docker compose exec -T db pg_isready -U postgres -d campus_ops_db; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs db
+          exit 1
+      - name: Verify host-side PostGIS connectivity
+        shell: bash
+        run: |
+          set -a
+          source .env
+          set +a
+          echo "Published PostGIS endpoint: $(docker compose port db 5432)"
+          export PGPASSWORD="$POSTGRES_PASSWORD"
+          for attempt in {1..30}; do
+            if pg_isready -h 127.0.0.1 -p "$POSTGRES_PORT" -U postgres -d "$DB_NAME" >/dev/null \
+              && psql -X -qAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$POSTGRES_PORT" \
+                -U postgres -d "$DB_NAME" -c 'SELECT 1' | grep -qx '1'; then
+              echo "Host-side PostGIS TCP and authenticated SQL connectivity verified."
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose ps
+          docker compose logs --tail=100 db
+          exit 1
+      - name: Apply Flyway migrations
+        run: bash scripts/db/migrate.sh
+      - name: Verify runtime database permissions
+        shell: bash
+        run: |
+          set -a
+          source .env
+          set +a
+          export PGPASSWORD="$DB_PASSWORD"
+          psql -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" -v ON_ERROR_STOP=1 \
+            -Atc "SELECT metadata_value FROM app.platform_metadata WHERE metadata_key='platform_schema_baseline'" | grep -qx "D0"
+          psql -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" -Atc "SELECT postgis_lib_version()" | grep -q .
+          if psql -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" \
+            -c "CREATE TABLE app.runtime_ddl_probe(id INTEGER)" >/tmp/runtime-ddl.log 2>&1; then
+            echo "ERROR: app_runtime unexpectedly has DDL privileges."
+            exit 1
+          fi
+          echo "Runtime DML access and DDL denial verified."
+      - name: Verify D2-3 taxonomy and report schema invariants
+        shell: bash
+        run: |
+          set -a
+          source .env
+          set +a
+          D2_FAULT_REPORT_CI=1 bash scripts/tests/d2-fault-report-schema.sh
+      - name: Verify D4-1 dispatch schema invariants
+        shell: bash
+        run: |
+          set -a
+          source .env
+          set +a
+          D4_DISPATCH_CI=1 bash scripts/tests/d4-dispatch-schema.sh
+      - name: Verify D4-2 qualification schema invariants
+        shell: bash
+        run: |
+          set -a
+          source .env
+          set +a
+          D4_QUALIFICATIONS_CI=1 bash scripts/tests/d4-qualification-schema.sh
+      - name: Verify D4-3 repair schema invariants
+        shell: bash
+        run: |
+          set -a
+          source .env
+          set +a
+          D4_REPAIR_CI=1 bash scripts/tests/d4-repair-schema.sh
+      - name: Verify Spring Boot authentication and session lifecycle
+        shell: bash
+        run: |
+          set -a
+          source .env
+          set +a
+          export DB_USERNAME=app_runtime
+          export DB_PASSWORD
+          export SERVER_PORT="$BACKEND_PORT"
+          export PREDICTION_SCHEDULER_ENABLED=false
+          mvn -B -pl backend spring-boot:run >/tmp/backend.log 2>&1 &
+          BACKEND_PID=$!
+          trap 'kill "$BACKEND_PID" 2>/dev/null || true' EXIT
+          READY=0
+          for attempt in {1..40}; do
+            if curl -fsS --connect-timeout 2 --max-time 5 http://localhost:${BACKEND_PORT}/api/health >/tmp/health.json; then
+              READY=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$READY" -ne 1 ]; then cat /tmp/backend.log; exit 1; fi
+          grep -q '"database":"UP"' /tmp/health.json
+          grep -q '"currentSchema":"app"' /tmp/health.json
+
+          curl -fsS -c /tmp/cookies.txt -b /tmp/cookies.txt \
+            http://localhost:${BACKEND_PORT}/api/auth/csrf >/tmp/csrf.json
+          CSRF_TOKEN="$(awk '$6=="XSRF-TOKEN" {print $7}' /tmp/cookies.txt | tail -n1)"
+          test -n "$CSRF_TOKEN"
+
+          LOGIN_STATUS="$(curl -sS -o /tmp/login.json -D /tmp/login.headers \
+            -c /tmp/cookies.txt -b /tmp/cookies.txt -w '%{http_code}' \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
+            -d '{"username":"ci-admin","password":"BootstrapAdmin-2026-Strong!"}' \
+            http://localhost:${BACKEND_PORT}/api/auth/login)"
+          test "$LOGIN_STATUS" = "200"
+          grep -q '"roleCode":"BUSINESS_ADMIN"' /tmp/login.json
+          grep -qi '^Set-Cookie: JSESSIONID=' /tmp/login.headers
+
+          curl -fsS -c /tmp/cookies.txt -b /tmp/cookies.txt \
+            http://localhost:${BACKEND_PORT}/api/auth/session >/tmp/session.json
+          grep -q '"authenticated":true' /tmp/session.json
+          grep -q '"roleCode":"BUSINESS_ADMIN"' /tmp/session.json
+
+          export PGPASSWORD="$DB_PASSWORD"
+          psql -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" -v ON_ERROR_STOP=1 -c "
+            INSERT INTO app.regions(region_code,region_name,parent_id)
+            VALUES ('CI_ZONE','CI Zone',(SELECT id FROM app.regions WHERE region_code='CAMPUS_ROOT'));
+            INSERT INTO app.users(username,display_name,password_hash,role_code,status)
+              SELECT 'ci-delegate','CI Delegate',password_hash,'BUSINESS_ADMIN','ACTIVE'
+              FROM app.users WHERE username='ci-admin';
+            INSERT INTO app.users(username,display_name,password_hash,role_code,status)
+              SELECT 'ci-outsider','CI Outsider',password_hash,'BUSINESS_ADMIN','ACTIVE'
+              FROM app.users WHERE username='ci-admin';
+            INSERT INTO app.users(username,display_name,password_hash,role_code,status)
+              SELECT 'ci-technician','CI Technician',password_hash,'TECHNICIAN','ACTIVE'
+              FROM app.users WHERE username='ci-admin';
+          "
+          REGION_ID="$(psql -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" -Atc "SELECT id FROM app.regions WHERE region_code='CI_ZONE'")"
+          DELEGATE_ID="$(psql -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" -Atc "SELECT id FROM app.users WHERE username='ci-delegate'")"
+          OUTSIDER_ID="$(psql -h localhost -p "$DB_PORT" -U app_runtime -d "$DB_NAME" -Atc "SELECT id FROM app.users WHERE username='ci-outsider'")"
+          VALID_FROM="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          GRANT_STATUS="$(curl -sS -o /tmp/grant.json -w '%{http_code}' \
+            -c /tmp/cookies.txt -b /tmp/cookies.txt \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
+            -d "{\"businessAdminUserId\":$DELEGATE_ID,\"regionId\":$REGION_ID,\"validFrom\":\"$VALID_FROM\",\"permissionCodes\":[\"REGION_GRANT_READ\",\"REGION_GRANT_CREATE\",\"REGION_GRANT_REVOKE\"],\"reason\":\"CI delegated scope test\"}" \
+            http://localhost:${BACKEND_PORT}/api/admin/region-grants)"
+          test "$GRANT_STATUS" = "201"
+          GRANT_ID="$(jq -r '.data.id' /tmp/grant.json)"
+
+          curl -fsS -c /tmp/delegate-cookies.txt -b /tmp/delegate-cookies.txt \
+            http://localhost:${BACKEND_PORT}/api/auth/csrf >/tmp/delegate-csrf.json
+          DELEGATE_CSRF="$(awk '$6=="XSRF-TOKEN" {print $7}' /tmp/delegate-cookies.txt | tail -n1)"
+          DELEGATE_LOGIN="$(curl -sS -o /tmp/delegate-login.json -w '%{http_code}' \
+            -c /tmp/delegate-cookies.txt -b /tmp/delegate-cookies.txt \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $DELEGATE_CSRF" \
+            -d '{"username":"ci-delegate","password":"BootstrapAdmin-2026-Strong!"}' \
+            http://localhost:${BACKEND_PORT}/api/auth/login)"
+          test "$DELEGATE_LOGIN" = "200"
+
+          OUT_OF_SCOPE_STATUS="$(curl -sS -o /tmp/out-of-scope.json -w '%{http_code}' \
+            -c /tmp/delegate-cookies.txt -b /tmp/delegate-cookies.txt \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $DELEGATE_CSRF" \
+            -d "{\"businessAdminUserId\":$OUTSIDER_ID,\"regionId\":1,\"validFrom\":\"$VALID_FROM\",\"reason\":\"must not delegate parent region\"}" \
+            http://localhost:${BACKEND_PORT}/api/admin/region-grants)"
+          test "$OUT_OF_SCOPE_STATUS" = "404"
+
+          REVOKE_STATUS="$(curl -sS -o /tmp/revoked-grant.json -w '%{http_code}' \
+            -c /tmp/cookies.txt -b /tmp/cookies.txt -X POST \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
+            -d '{"reason":"CI immediate revocation test"}' \
+            "http://localhost:${BACKEND_PORT}/api/admin/region-grants/$GRANT_ID/revocations")"
+          test "$REVOKE_STATUS" = "200"
+
+          AFTER_REVOKE_STATUS="$(curl -sS -o /tmp/after-revoke.json -w '%{http_code}' \
+            -c /tmp/delegate-cookies.txt -b /tmp/delegate-cookies.txt \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $DELEGATE_CSRF" \
+            -d "{\"businessAdminUserId\":$OUTSIDER_ID,\"regionId\":$REGION_ID,\"validFrom\":\"$VALID_FROM\",\"reason\":\"revoked scope must not be reused\"}" \
+            http://localhost:${BACKEND_PORT}/api/admin/region-grants)"
+          test "$AFTER_REVOKE_STATUS" = "403"
+
+          curl -fsS -c /tmp/tech-cookies.txt -b /tmp/tech-cookies.txt \
+            http://localhost:${BACKEND_PORT}/api/auth/csrf >/tmp/tech-csrf.json
+          TECH_CSRF="$(awk '$6=="XSRF-TOKEN" {print $7}' /tmp/tech-cookies.txt | tail -n1)"
+          TECH_LOGIN="$(curl -sS -o /tmp/tech-login.json -w '%{http_code}' \
+            -c /tmp/tech-cookies.txt -b /tmp/tech-cookies.txt \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $TECH_CSRF" \
+            -d '{"username":"ci-technician","password":"BootstrapAdmin-2026-Strong!"}' \
+            http://localhost:${BACKEND_PORT}/api/auth/login)"
+          test "$TECH_LOGIN" = "200"
+          TECH_ACCESS="$(curl -sS -o /tmp/tech-denied.json -w '%{http_code}' \
+            -c /tmp/tech-cookies.txt -b /tmp/tech-cookies.txt \
+            http://localhost:${BACKEND_PORT}/api/admin/region-grants)"
+          test "$TECH_ACCESS" = "403"
+
+          USER_CREATE_STATUS="$(curl -sS -o /tmp/created-user.json -w '%{http_code}' \
+            -c /tmp/cookies.txt -b /tmp/cookies.txt \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
+            -d "{\"username\":\"ci-managed-tech\",\"displayName\":\"CI Managed Technician\",\"password\":\"ManagedUser-2026-Strong!\",\"roleCode\":\"TECHNICIAN\",\"regionIds\":[$REGION_ID]}" \
+            http://localhost:${BACKEND_PORT}/api/users)"
+          test "$USER_CREATE_STATUS" = "201"
+          MANAGED_USER_ID="$(jq -r '.data.id' /tmp/created-user.json)"
+          grep -q '"roleCode":"TECHNICIAN"' /tmp/created-user.json
+
+          curl -fsS -c /tmp/cookies.txt -b /tmp/cookies.txt \
+            "http://localhost:${BACKEND_PORT}/api/users?regionId=$REGION_ID" >/tmp/user-list.json
+          grep -q 'ci-managed-tech' /tmp/user-list.json
+
+          PATCH_STATUS="$(curl -sS -o /tmp/user-updated.json -D /tmp/user-update.headers -w '%{http_code}' \
+            -c /tmp/cookies.txt -b /tmp/cookies.txt -X PATCH \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" -H 'If-Match: "0"' \
+            -d '{"displayName":"CI Technician Updated"}' \
+            "http://localhost:${BACKEND_PORT}/api/users/$MANAGED_USER_ID")"
+          test "$PATCH_STATUS" = "200"
+          grep -qi '^ETag: "1"' /tmp/user-update.headers
+
+          VERSION_CONFLICT_STATUS="$(curl -sS -o /tmp/user-conflict.json -w '%{http_code}' \
+            -c /tmp/cookies.txt -b /tmp/cookies.txt -X PATCH \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" -H 'If-Match: "0"' \
+            -d '{"displayName":"stale write"}' \
+            "http://localhost:${BACKEND_PORT}/api/users/$MANAGED_USER_ID")"
+          test "$VERSION_CONFLICT_STATUS" = "409"
+
+          curl -fsS -c /tmp/managed-cookies.txt -b /tmp/managed-cookies.txt \
+            http://localhost:${BACKEND_PORT}/api/auth/csrf >/tmp/managed-csrf.json
+          MANAGED_CSRF="$(awk '$6=="XSRF-TOKEN" {print $7}' /tmp/managed-cookies.txt | tail -n1)"
+          MANAGED_LOGIN="$(curl -sS -o /tmp/managed-login.json -w '%{http_code}' \
+            -c /tmp/managed-cookies.txt -b /tmp/managed-cookies.txt \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $MANAGED_CSRF" \
+            -d '{"username":"ci-managed-tech","password":"ManagedUser-2026-Strong!"}' \
+            http://localhost:${BACKEND_PORT}/api/auth/login)"
+          test "$MANAGED_LOGIN" = "200"
+
+          ROLE_CHANGE_STATUS="$(curl -sS -o /tmp/role-change.json -w '%{http_code}' \
+            -c /tmp/cookies.txt -b /tmp/cookies.txt \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
+            -d "{\"newRoleCode\":\"ACCEPTOR\",\"reason\":\"CI single-role replacement test\",\"confirmed\":true,\"regionIds\":[$REGION_ID]}" \
+            "http://localhost:${BACKEND_PORT}/api/users/$MANAGED_USER_ID/role-changes")"
+          test "$ROLE_CHANGE_STATUS" = "200"
+          grep -q '"roleCode":"ACCEPTOR"' /tmp/role-change.json
+
+          curl -fsS -c /tmp/managed-cookies.txt -b /tmp/managed-cookies.txt \
+            http://localhost:${BACKEND_PORT}/api/auth/session >/tmp/managed-session-revoked.json
+          grep -q '"authenticated":false' /tmp/managed-session-revoked.json
+
+          STATUS_CHANGE="$(curl -sS -o /tmp/user-disabled.json -w '%{http_code}' \
+            -c /tmp/cookies.txt -b /tmp/cookies.txt \
+            -H "Content-Type: application/json" -H "X-XSRF-TOKEN: $CSRF_TOKEN" \
+            -d '{"status":"DISABLED","reason":"CI account disable test","confirmed":true}' \
+            "http://localhost:${BACKEND_PORT}/api/users/$MANAGED_USER_ID/status-changes")"
+          test "$STATUS_CHANGE" = "200"
+          grep -q '"status":"DISABLED"' /tmp/user-disabled.json
+
+          LOGOUT_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' \
+            -c /tmp/cookies.txt -b /tmp/cookies.txt -X POST \
+            -H "X-XSRF-TOKEN: $CSRF_TOKEN" http://localhost:${BACKEND_PORT}/api/auth/logout)"
+          test "$LOGOUT_STATUS" = "204"
+          curl -fsS -c /tmp/cookies.txt -b /tmp/cookies.txt \
+            http://localhost:${BACKEND_PORT}/api/auth/session >/tmp/session-after-logout.json
+          grep -q '"authenticated":false' /tmp/session-after-logout.json
+
+          STATUS="$(curl -sS -o /tmp/unauth.json -w '%{http_code}' http://localhost:${BACKEND_PORT}/api/private)"
+          test "$STATUS" = "401"
+          echo "Health, bootstrap, BCrypt login, server session, logout and anonymous session verified."
+          # The legacy user browser test assumes its new account is on page one.
+          # Run it before inserting the larger isolated authorization/catalog fixtures.
+          cd frontend
+          REGION_ID="$REGION_ID" OUTSIDER_ID="$OUTSIDER_ID" npm run test:integration -- --grep "real backend: session, user CRUD"
+          cd ..
+          D1_SECURITY_CI=1 bash scripts/tests/d1-object-authorization.sh
+          D2_CATALOG_CI=1 bash scripts/tests/d2-facility-catalog.sh
+          cd frontend
+          REGION_ID="$REGION_ID" OUTSIDER_ID="$OUTSIDER_ID" npm run test:integration -- --grep "real backend: catalog pages"
+          npx playwright test tests/import.integration.spec.ts
+          cd ..
+          D1_SECURITY_CI=1 bash scripts/tests/d2-import-assertions.sh
+          D2_REPORTS_CI=1 bash scripts/tests/d2-fault-reports.sh
+          D4_DISPATCH_CI=1 bash scripts/tests/d4-dispatch.sh
+          D4_QUALIFICATIONS_CI=1 bash scripts/tests/d4-qualifications.sh
+          D4_REPAIR_CI=1 bash scripts/tests/d4-repair.sh
+          D5_ACCEPTANCE_CI=1 bash scripts/tests/d5-acceptance.sh
+          D6_GIS_CI=1 bash scripts/tests/d6-gis.sh
+          D7_RULES_CI=1 bash scripts/tests/d7-rules.sh
+          D7_RUNS_CI=1 bash scripts/tests/d7-runs.sh
+          D7_ALERTS_CI=1 bash scripts/tests/d7-alerts.sh
+
+      - name: Verify populated V3 to V4 upgrade in separate database
+        run: D1_SECURITY_CI=1 bash scripts/tests/d1-v4-upgrade.sh
+      - name: Verify populated V4 to V5 upgrade in separate database
+        run: D1_SECURITY_CI=1 bash scripts/tests/d2-v5-upgrade.sh
+      - name: Verify populated V5 to V6 upgrade in separate database
+        run: D1_SECURITY_CI=1 bash scripts/tests/d2-v6-upgrade.sh
+      - name: Verify populated V6 to V7 upgrade in separate database
+        run: D1_SECURITY_CI=1 bash scripts/tests/d2-v7-upgrade.sh
+      - name: Verify populated V7 to V17 upgrade chain in separate database
+        run: D1_SECURITY_CI=1 bash scripts/tests/d2-v8-upgrade.sh
+      - name: Verify populated V17 to V19 upgrade chain in separate database
+        run: D1_SECURITY_CI=1 bash scripts/tests/d5-v18-upgrade.sh
+      - name: Verify populated V19 to V20 GIS upgrade in separate database
+        run: D1_SECURITY_CI=1 bash scripts/tests/d6-v20-upgrade.sh
+      - name: Verify populated V20 to V21 prediction and alert upgrade
+        run: D1_SECURITY_CI=1 bash scripts/tests/d7-v21-upgrade.sh
+      - name: Verify populated V21 to V22 prediction scheduling upgrade
+        run: D1_SECURITY_CI=1 bash scripts/tests/d7-v22-upgrade.sh
+      - name: Verify D7 daily scheduler, retries and restart recovery
+        run: D1_SECURITY_CI=1 bash scripts/tests/d7-scheduling.sh
+      - name: Stop PostGIS
+        if: always() && hashFiles('.env') != ''
+        run: docker compose down -v
