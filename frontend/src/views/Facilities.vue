@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "./PageHeading.vue"
 import Pager from "./Pager.vue"
 import HistoryTimeline from "./HistoryTimeline.vue"
 import DetailDialog from "./DetailDialog.vue"
@@ -15,6 +16,8 @@ const form=ref({name:'',categoryId:'',regionId:'',locationText:'',installedOn:''
 let key=''
 const statusText:Record<string,string>={ACTIVE:'在用',DISABLED:'停用',RETIRED:'退役'}
 const verifyText:Record<string,string>={VERIFIED:'已核实',UNVERIFIED:'待核实',MISSING:'待补录'}
+import {useFilters} from '../draft'
+const rememberFilters=useFilters('facilities',[regionFilter,categoryFilter,statusFilter],!!Object.keys(route.query).length)
 async function load(p=1){
   error.value='';items.value=[];total.value=0
   try{
@@ -23,11 +26,11 @@ async function load(p=1){
     if(regionFilter.value)params.set('regionId',regionFilter.value)
     if(categoryFilter.value)params.set('categoryId',categoryFilter.value)
     if(statusFilter.value&&management.value)params.set('status',statusFilter.value)
-    const result=await catalog.facilities(params);items.value=result.items;total.value=result.total;page.value=result.page
+    const result=await catalog.facilities(params);rememberFilters();items.value=result.items;total.value=result.total;page.value=result.page
   }catch(e){error.value=errorMessage(e)}
 }
 async function init(){
-  mode.value=null;history.value=null;regionFilter.value='';categoryFilter.value='';statusFilter.value=''
+  mode.value=null;history.value=null
   regions.value=[];try{categories.value=await catalog.categories()}catch(e){error.value=errorMessage(e)}
   if(management.value)try{regions.value=await catalog.regions()}catch{ /* list is separately authorized */ }
   await load()
@@ -86,11 +89,11 @@ watch(management,init)
 </script>
 <template>
 <section class="panel">
-  <div class="section-head"><div><span class="eyebrow">公共设施</span><h1>{{management?'设施档案':'公开设施查询'}}</h1></div><button v-if="management" @click="open('create')">新增设施</button></div>
+  <div class="section-head"><div><span class="eyebrow">公共设施</span><PageHeading>{{management?'设施档案':'公开设施查询'}}</PageHeading></div><button v-if="management" @click="open('create')">新增设施</button></div>
   <p v-if="error" role="alert" class="error">{{error}}</p><p v-if="notice" role="status" class="notice">{{notice}}</p>
-  <form class="filters" @submit.prevent="load(1)"><label>名称或编号<input v-model="query" maxlength="120"></label><label>设施分类<select v-model="categoryFilter"><option value="">全部</option><option v-for="c in categories" :key="c.id" :value="String(c.id)">{{c.name}}</option></select></label>
+  <form class="filters" @submit.prevent="load(1)"><label>名称或编号<input data-guide-field="query" v-model="query" maxlength="120"></label><label>设施分类<select v-model="categoryFilter"><option value="">全部</option><option v-for="c in categories" :key="c.id" :value="String(c.id)">{{c.name}}</option></select></label>
     <label v-if="management">区域<select v-model="regionFilter"><option value="">全部授权区域</option><option v-for="r in regions" :key="r.id" :value="String(r.id)">{{r.name}}</option></select></label>
-    <label v-if="management">生命周期<select v-model="statusFilter"><option value="">全部</option><option v-for="(name,code) in statusText" :key="code" :value="code">{{name}}</option></select></label><button>查询</button></form>
+    <label v-if="management">生命周期<select v-model="statusFilter"><option value="">全部</option><option v-for="(name,code) in statusText" :key="code" :value="code">{{name}}</option></select></label><button>查询</button><button type="button" class="secondary" @click="categoryFilter=regionFilter=statusFilter=query='';load(1)">重置筛选</button></form>
   <div class="table-wrap"><table><thead><tr><th>编号 / 名称</th><th>分类 / 区域</th><th>位置</th><th>状态</th><th v-if="management">管理信息</th><th v-if="management">操作</th></tr></thead>
     <tbody><tr v-for="f in items" :key="f.id"><td><strong>{{f.facilityNo}}</strong><br>{{f.name}}</td><td>{{f.categoryName}}<br>{{f.regionName}}</td>
       <td>{{f.locationText}}<br><small>{{verifyText[f.verification]??f.verification}}</small><template v-if="f.longitude!==null&&f.latitude!==null"><br><small>{{f.longitude.toFixed(5)}}，{{f.latitude.toFixed(5)}}</small></template><template v-if="management&&f.qualityIssue"><br><small>{{f.qualityIssue}}</small></template></td>
@@ -101,23 +104,23 @@ watch(management,init)
   <DetailDialog v-if="management&&mode" @close="mode=null"><section class="section-head" style="padding:14px 22px"><p class="error" v-if="error">{{error}}</p><button type="button" class="secondary" @click="mode=null">关闭</button></section><section v-if="management&&mode" class="editor"><h2>{{{create:'新增设施',edit:'编辑档案',location:'位置变更',status:'状态变更',replace:'更换设施'}[mode]}}</h2>
     <form @submit.prevent="submit">
       <template v-if="mode==='create'||mode==='edit'||mode==='replace'">
-        <label>设施名称<input v-model="form.name" required maxlength="120"></label>
-        <label>设施分类<select id="facility-category-input" aria-label="设施分类" v-model="form.categoryId" required><option value="">请选择</option><option v-if="selected&&!categories.some(c=>c.id===selected?.categoryId)" :value="String(selected.categoryId)">{{selected.categoryName}}（历史分类）</option><option v-for="c in categories" :key="c.id" :value="String(c.id)">{{c.name}}</option></select></label>
-        <label>安装日期<input v-model="form.installedOn" type="date"></label><label>责任部门<input v-model="form.department" required maxlength="120"></label>
-        <label>内部备注<textarea v-model="form.note" maxlength="1000"></textarea></label><label class="check"><input type="checkbox" v-model="form.publicVisible">允许公开设施信息</label>
+        <label>设施名称<input data-guide-field="form-name" v-model="form.name" required maxlength="120"></label>
+        <label>设施分类<select id="facility-category-input" aria-label="设施分类" data-guide-field="form-categoryId" v-model="form.categoryId" required><option value="">请选择</option><option v-if="selected&&!categories.some(c=>c.id===selected?.categoryId)" :value="String(selected.categoryId)">{{selected.categoryName}}（历史分类）</option><option v-for="c in categories" :key="c.id" :value="String(c.id)">{{c.name}}</option></select></label>
+        <label>安装日期<input data-guide-field="form-installedOn" v-model="form.installedOn" type="date"></label><label>责任部门<input data-guide-field="form-department" v-model="form.department" required maxlength="120"></label>
+        <label>内部备注<textarea v-model="form.note" maxlength="1000"></textarea></label><label class="check"><input type="checkbox" data-guide-field="form-publicVisible" v-model="form.publicVisible">允许公开设施信息</label>
       </template>
       <template v-if="mode!=='status'">
-        <label v-if="mode!=='edit'">管理区域<select id="facility-region-input" aria-label="管理区域" v-model="form.regionId" :disabled="mode==='replace'" required><option value="">请选择末级区域</option><option v-for="r in regions.filter(r=>r.leaf)" :key="r.id" :value="String(r.id)">{{r.name}}</option></select></label>
-        <label>文字位置<input v-model="form.locationText" required maxlength="300"></label>
+        <label v-if="mode!=='edit'">管理区域<select id="facility-region-input" aria-label="管理区域" data-guide-field="form-regionId" v-model="form.regionId" :disabled="mode==='replace'" required><option value="">请选择末级区域</option><option v-for="r in regions.filter(r=>r.leaf)" :key="r.id" :value="String(r.id)">{{r.name}}</option></select></label>
+        <label>文字位置<input data-guide-field="form-locationText" v-model="form.locationText" required maxlength="300"></label>
       </template>
       <template v-if="mode==='create'||mode==='location'||mode==='replace'">
         <p class="muted">坐标可留空，保留待补录状态。核实须满足有效校园及所属区域边界。</p>
-        <label>经度<input v-model="form.longitude" type="number" min="-180" max="180" step="any"></label><label>纬度<input v-model="form.latitude" type="number" min="-90" max="90" step="any"></label>
-        <label>坐标来源<input v-model="form.source" maxlength="200"></label><label>采集时间<input v-model="form.collectedAt" type="datetime-local"></label><label>精度说明<input v-model="form.accuracy" maxlength="300"></label><label class="check"><input type="checkbox" v-model="form.verified">申请核实坐标</label>
+        <label>经度<input data-guide-field="form-longitude" v-model="form.longitude" type="number" min="-180" max="180" step="any"></label><label>纬度<input data-guide-field="form-latitude" v-model="form.latitude" type="number" min="-90" max="90" step="any"></label>
+        <label>坐标来源<input data-guide-field="form-source" v-model="form.source" maxlength="200"></label><label>采集时间<input data-guide-field="form-collectedAt" v-model="form.collectedAt" type="datetime-local"></label><label>精度说明<input data-guide-field="form-accuracy" v-model="form.accuracy" maxlength="300"></label><label class="check"><input type="checkbox" data-guide-field="form-verified" v-model="form.verified">申请核实坐标</label>
       </template>
-      <label v-if="mode==='status'">目标状态<select v-model="form.status"><option v-if="selected?.status==='DISABLED'" value="ACTIVE">恢复在用</option><option v-if="selected?.status==='ACTIVE'" value="DISABLED">停用</option><option value="RETIRED">退役（不可恢复）</option></select></label>
-      <label>变更原因<input v-model="form.reason" maxlength="1000" required></label>
-      <label v-if="mode==='status'||mode==='replace'" class="check"><input type="checkbox" v-model="form.confirmed" required>我确认执行上述变更</label>
+      <label v-if="mode==='status'">目标状态<select data-guide-field="form-status" v-model="form.status"><option v-if="selected?.status==='DISABLED'" value="ACTIVE">恢复在用</option><option v-if="selected?.status==='ACTIVE'" value="DISABLED">停用</option><option value="RETIRED">退役（不可恢复）</option></select></label>
+      <label>变更原因<input data-guide-field="form-reason" v-model="form.reason" maxlength="1000" required></label>
+      <label v-if="mode==='status'||mode==='replace'" class="check"><input type="checkbox" data-guide-field="form-confirmed" v-model="form.confirmed" required>我确认执行上述变更</label>
       <div class="actions"><button :disabled="busy">提交设施操作</button><button type="button" class="secondary" @click="mode=null">取消</button></div>
     </form>
   </section></DetailDialog>

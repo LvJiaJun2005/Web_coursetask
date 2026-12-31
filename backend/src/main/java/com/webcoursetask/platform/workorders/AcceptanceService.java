@@ -241,8 +241,14 @@ public class AcceptanceService {
     public List<Map<String,Object>> eligibleAcceptors(AppUserPrincipal actor,long workOrderId) {
         WorkOrder order=order(workOrderId,false);
         requireAcceptanceManager(actor,order.regionId());
+        if(!"PENDING_ACCEPTANCE".equals(order.status()))return List.of();
         return jdbc.query("""
-            SELECT u.id,u.display_name AS "displayName"
+            SELECT u.id,u.display_name AS "displayName",
+              (SELECT count(*) FROM app.work_order_acceptance_current c
+               JOIN app.work_order_acceptance_assignments a ON a.id=c.assignment_id
+               JOIN app.work_orders w ON w.id=c.work_order_id
+               WHERE c.status='ACTIVE' AND a.acceptor_user_id=u.id AND w.status='PENDING_ACCEPTANCE'
+              ) AS "activeTaskCount"
             FROM app.users u
             WHERE u.role_code='ACCEPTOR' AND u.status='ACTIVE'
               AND EXISTS(SELECT 1 FROM app.user_region_memberships m
@@ -255,10 +261,10 @@ public class AcceptanceService {
                 JOIN app.work_order_acceptance_assignments a
                   ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id
                 WHERE c.work_order_id=? AND c.status='ACTIVE' AND a.acceptor_user_id=u.id)
-            ORDER BY u.display_name,u.id
+            ORDER BY "activeTaskCount",u.display_name,u.id
             """,(rs,row)->{
                 Map<String,Object> item=new LinkedHashMap<>();
-                item.put("id",rs.getLong("id"));item.put("displayName",rs.getString("displayName"));return item;
+                item.put("activeTaskCount",rs.getLong("activeTaskCount"));item.put("id",rs.getLong("id"));item.put("displayName",rs.getString("displayName"));return item;
             },order.regionId(),workOrderId,workOrderId);
     }
 
@@ -289,14 +295,14 @@ public class AcceptanceService {
         WorkOrder current=order(workOrderId,true);
         requireAcceptanceManager(actor,current.regionId());
         if(current.rowVersion()!=expected)throw new AcceptanceConflictException();
-        if(List.of("CLOSED","CANCELLED","TERMINATED").contains(current.status()))
-            throw new AcceptanceBusinessRuleException("A terminal work order cannot change its acceptance assignee.");
+        if(!"PENDING_ACCEPTANCE".equals(current.status()))
+            throw new AcceptanceBusinessRuleException("请在维修结果提交后指派验收人员。");
         if(!eligibleAcceptor(body.acceptanceUserId(),current.regionId(),workOrderId))
             throw new AcceptanceBusinessRuleException("The selected user must be an active regional acceptor who has never repaired this work order.");
         ActiveAssignment active=currentAssignment(workOrderId,true);
-        if(active==null||!List.of("ACTIVE","INACTIVE").contains(active.status()))
+        if(active!=null&&!List.of("ACTIVE","INACTIVE").contains(active.status()))
             throw new AcceptanceConflictException();
-        if("ACTIVE".equals(active.status())&&active.acceptorId()==body.acceptanceUserId())
+        if(active!=null&&"ACTIVE".equals(active.status())&&active.acceptorId()==body.acceptanceUserId())
             throw new AcceptanceBusinessRuleException("The selected user is already the active acceptance assignee.");
         Integer next=jdbc.queryForObject("""
             SELECT COALESCE(max(assignment_no),0)+1
@@ -304,7 +310,9 @@ public class AcceptanceService {
             """,Integer.class,workOrderId);
         Timestamp now=databaseNow();
         Map<String,Object> eventDetails=new LinkedHashMap<>();
-        eventDetails.put("previousAssignmentId",active.id());
+        if(active!=null) eventDetails.put("previousAssignmentId",active.id());
+        eventDetails.put("workOrderId",workOrderId);
+        if(active!=null) eventDetails.put("previousAcceptorId",active.acceptorId());
         eventDetails.put("newAcceptorUserId",body.acceptanceUserId());
         eventDetails.put("assignmentNo",next);
         eventDetails.put("reason",reason);
@@ -314,8 +322,11 @@ public class AcceptanceService {
               work_order_id,assignment_no,acceptor_user_id,assigned_by,reason,
               supersedes_assignment_id,idempotency_key,request_digest
             ) VALUES (?,?,?,?,?,?,?,?) RETURNING id
-            """,Long.class,workOrderId,next,body.acceptanceUserId(),actor.id(),reason,active.id(),key,digest);
-        int pointerChanged=jdbc.update("""
+            """,Long.class,workOrderId,next,body.acceptanceUserId(),actor.id(),reason,active==null?null:active.id(),key,digest);
+        int pointerChanged=active==null?jdbc.update("""
+            INSERT INTO app.work_order_acceptance_current(work_order_id,assignment_id,status,updated_by)
+            VALUES (?,?,'ACTIVE',?)
+            """,workOrderId,assignmentId,actor.id()):jdbc.update("""
             UPDATE app.work_order_acceptance_current
             SET assignment_id=?,status='ACTIVE',updated_by=?,updated_at=clock_timestamp()
             WHERE work_order_id=? AND assignment_id=? AND status IN ('ACTIVE','INACTIVE')
@@ -328,13 +339,12 @@ public class AcceptanceService {
             """,workOrderId,expected);
         if(changed!=1)throw new AcceptanceConflictException();
         audit(actor.id(),"WORK_ORDER_ACCEPTANCE_ASSIGNEE_CHANGE",assignmentId,
-            Map.of("workOrderId",workOrderId,"previousAssignmentId",active.id(),
-                "acceptorUserId",body.acceptanceUserId(),"reason",reason));
-        boolean ready="PENDING_ACCEPTANCE".equals(current.status());
-        notifications.notifyUser(body.acceptanceUserId(),"ACCEPTANCE_ASSIGNED",ready?"请验收已维修的工单":"已预先指定你负责验收",
-            "工单 "+current.workOrderNo()+(ready?" 已提交维修结果，请前往验收确认。":" 尚待维修完成，提交维修结果后可验收。"),"WORK_ORDER",workOrderId,
+            eventDetails);
+
+        notifications.notifyUser(body.acceptanceUserId(),"ACCEPTANCE_ASSIGNED","请验收已维修的工单",
+            "工单 "+current.workOrderNo()+" 已提交维修结果，请前往验收确认。","WORK_ORDER",workOrderId,
             "acceptance-assignment:"+assignmentId+":assigned");
-        notifications.notifyUser(active.acceptorId(),"ACCEPTANCE_ASSIGNED","工单验收责任已变更",
+        if(active!=null) notifications.notifyUser(active.acceptorId(),"ACCEPTANCE_ASSIGNED","工单验收责任已变更",
             "工单 "+current.workOrderNo()+" 的验收责任已转交给其他验收人员。","WORK_ORDER",workOrderId,
             "acceptance-assignment:"+assignmentId+":replaced:"+active.acceptorId());
         return assignmentDetail(assignmentId);
@@ -972,8 +982,8 @@ public class AcceptanceService {
     private void audit(long actorId,String action,long resourceId,Map<String,Object> details) {
         jdbc.update("""
             INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-            VALUES (?,?,'WORK_ORDER_ACCEPTANCE',?,'SUCCESS',?::jsonb)
-            """,actorId,action,Long.toString(resourceId),serialize(details));
+            VALUES (?,?,'WORK_ORDER_ACCEPTANCE',?,'SUCCESS',?::jsonb || ?::jsonb)
+            """,actorId,action,Long.toString(resourceId),serialize(details), com.webcoursetask.platform.auth.AuthAuditService.context());
     }
 
     private void lockIdempotency(String scope) {

@@ -79,6 +79,25 @@ public class QualificationController {
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("data",result));
     }
 
+    @GetMapping("/technician-qualification-records/technicians")
+    @PreAuthorize("hasRole('BUSINESS_ADMIN')")
+    public Object technicians(@AuthenticationPrincipal AppUserPrincipal actor){
+        return Map.of("data",qualifications.technicians(actor));
+    }
+
+    @PostMapping("/technician-qualification-records/grants")
+    @PreAuthorize("hasRole('BUSINESS_ADMIN')")
+    public Object grant(@AuthenticationPrincipal AppUserPrincipal actor,@RequestHeader("Idempotency-Key") String key,
+        @RequestBody QualificationService.Grant body){
+        return Map.of("data",qualifications.grant(actor,key,body));
+    }
+
+    @GetMapping("/technician-qualification-records/verified")
+    @PreAuthorize("hasRole('BUSINESS_ADMIN')")
+    public Object verified(@AuthenticationPrincipal AppUserPrincipal actor){
+        return Map.of("data",qualifications.verifiedDirectory(actor));
+    }
+
     @GetMapping("/technician-qualification-records/pending")
     @PreAuthorize("hasRole('BUSINESS_ADMIN')")
     public Object pendingReviews(@AuthenticationPrincipal AppUserPrincipal actor) {

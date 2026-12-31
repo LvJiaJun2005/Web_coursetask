@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import PageHeading from "./PageHeading.vue"
 import Pager from "./Pager.vue"
-import { computed,onMounted, ref } from 'vue'
+import { computed,onMounted,onBeforeUnmount,ref } from 'vue'
 import { errorMessage, notifications, type NotificationItem } from '../api'
 
 import {useAuth} from '../auth'
@@ -14,19 +15,11 @@ const categories=computed(()=>({
 const items=ref<NotificationItem[]>([])
 const query=ref('')
 const filter=ref('全部')
-function group(code:string){
-  if(auth.session.roleCode==='CAMPUS_USER')return code==='FAULT_REPORT_CREATED'?'故障上报':code==='ACCEPTANCE_COMPLETED'?'处理结果':''
-  if(auth.session.roleCode==='ACCEPTOR'&&['ACCEPTANCE_ASSIGNED','REPAIR_SUBMITTED'].includes(code))return '验收任务'
-  if(code==='FAULT_REPORT_CREATED')return '故障上报'
-  if(code.startsWith('FAULT_ALERT'))return '风险预警'
-  if(/ACCEPTANCE|REWORK|TERMINATION/.test(code))return '验收与返修'
-  return '派单与维修'
-}
-const page=ref(1)
-const matching=computed(()=>items.value.filter(i=>(i.title+i.message).includes(query.value)&&categories.value.includes(group(i.notificationCode))&&(filter.value==='全部'||group(i.notificationCode)===filter.value)))
-const visible=computed(()=>matching.value.slice((page.value-1)*20,page.value*20))
+const page=ref(1),total=ref(0),loaded=ref(false)
+const visible=items
 const unreadCount=ref(0)
-const unreadOnly=ref(false)
+import {useRoute} from 'vue-router'
+const unreadOnly=ref(useRoute().query.unread==='1')
 const busy=ref(false)
 const readingId=ref<number|null>(null)
 const error=ref('')
@@ -45,23 +38,37 @@ const codeNames:Record<string,string>={
 }
 function date(value:string){return new Date(value).toLocaleString()}
 
+let revision=0
+let timer:number|undefined
+function search(){
+  clearTimeout(timer)
+  ++revision
+  page.value=1
+  timer=window.setTimeout(load,250)
+}
+onBeforeUnmount(()=>{clearTimeout(timer);revision++})
+function count(n:number){
+  unreadCount.value=Math.max(0,n)
+  window.dispatchEvent(new CustomEvent('campus-unread',{detail:unreadCount.value}))
+}
 async function load(){
-  if(busy.value)return
+  clearTimeout(timer)
+  const id=++revision
   busy.value=true;error.value=''
   try{
-    const result=await notifications.list(unreadOnly.value,1,50)
-    const collected=[...result.data.items]
-    for(let n=2;collected.length===(n-1)*50;n++){
-      const more=await notifications.list(unreadOnly.value,n,50)
-      if(!more.data.items.length||more.data.items[0].id===collected[collected.length-50].id)break
-      collected.push(...more.data.items)
+    const {data}=await notifications.list(unreadOnly.value,page.value,20,query.value,filter.value==='全部'?'':filter.value)
+    if(id!==revision)return
+    total.value=data.total
+    if(!data.items.length&&page.value>1){
+      page.value=Math.max(1,Math.ceil(data.total/20))
+      await load()
+      return
     }
-    items.value=[...new Map(collected.map(item=>[item.id,item])).values()]
-    page.value=Math.max(1,Math.min(page.value,Math.ceil(matching.value.length/20)))
-    window.dispatchEvent(new CustomEvent('campus-unread',{detail:result.data.unreadCount}))
-    unreadCount.value=result.data.unreadCount
-  }catch(e){error.value=errorMessage(e)}
-  finally{busy.value=false}
+    items.value=data.items
+    loaded.value=true
+    count(data.unreadCount)
+  }catch(e){if(id===revision)error.value=errorMessage(e)}
+  finally{if(id===revision)busy.value=false}
 }
 
 import {useRouter} from 'vue-router'
@@ -88,9 +95,11 @@ async function markRead(item:NotificationItem){
   if(item.readAt||readingId.value!==null)return
   readingId.value=item.id;error.value='';notice.value=''
   try{
-    await notifications.markRead(item.id)
+    const result=await notifications.markRead(item.id)
+    item.readAt=result.data.readAt
+    count(unreadCount.value-1)
     notice.value='已标记为已读。'
-    await load()
+    if(unreadOnly.value||busy.value)await load()
   }catch(e){error.value=errorMessage(e)}
   finally{readingId.value=null}
 }
@@ -102,20 +111,21 @@ onMounted(load)
   <section class="panel">
     <div class="section-head">
       <div>
-        <span class="eyebrow">消息中心 · 工单进度</span>
-        <h1>消息中心</h1>
+
+        <PageHeading>消息中心</PageHeading>
         
       </div>
-      <div class="toolbar"><input type="search" v-model.trim="query" placeholder="搜索消息" @input="page=1"><select v-model="filter" @change="page=1" aria-label="消息分类"><option v-for="label in categories" :key="label">{{label}}</option></select>
-        <label class="filter-label"><input v-model="unreadOnly" type="checkbox" @change="load"> 仅看未读</label>
+      <div class="toolbar"><input type="search" v-model.trim="query" placeholder="搜索消息或对象编号" @input="search"><select v-model="filter" @change="page=1;load()" aria-label="消息分类"><option v-for="label in categories" :key="label">{{label}}</option></select>
+        <label class="filter-label"><input v-model="unreadOnly" type="checkbox"  :disabled="busy" @change="page=1;load()"> 仅看未读</label>
         <button class="secondary" :disabled="busy" @click="load">刷新</button>
       </div>
     </div>
-    <div class="summary">未读消息：<strong>{{unreadCount}}</strong></div>
+    <div v-if="loaded" class="summary">未读消息 <strong>{{unreadCount}}</strong>　筛选结果 {{total}} 条
+    <button class="secondary" :disabled="busy" v-if="query||filter!=='全部'||unreadOnly" @click="query='';filter='全部';page=1;unreadOnly=false;load()">重置筛选</button></div>
     <p v-if="error" class="error" role="alert">{{error}}</p>
     <p v-if="notice" class="notice" role="status">{{notice}}</p>
     <p v-if="busy&&!visible.length" class="muted">正在加载消息…</p>
-    <p v-if="!busy&&!visible.length" class="empty">暂无{{unreadOnly?'未读':''}}消息。</p>
+    <p v-if="loaded&&!busy&&!visible.length" class="empty">暂无{{unreadOnly?'未读':''}}消息。</p>
     <article v-for="item in visible" :key="item.id" class="notification-card" :class="{unread:!item.readAt}">
       <div class="section-head">
         <div>
@@ -137,12 +147,12 @@ onMounted(load)
         </div>
       </footer>
     </article>
-    <Pager :page="page" :total="matching.length" :busy="busy" @change="page=$event" />
+    <Pager :page="page" :total="total" :busy="busy" @change="page=$event;load()" />
   </section>
 </template>
 
 <style scoped>
-.toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.toolbar{display:grid;grid-template-columns:280px 160px auto auto;gap:14px;align-items:center}.summary button{margin-left:16px}.toolbar input[type=checkbox]{width:auto}
 .filter-label{display:flex;align-items:center;gap:7px;white-space:nowrap}
 .summary{padding:10px 0;color:var(--muted,#667085)}
 .notification-card{border:1px solid var(--border,#d7dee8);border-radius:12px;padding:16px;margin-top:12px;background:var(--surface,#fff)}

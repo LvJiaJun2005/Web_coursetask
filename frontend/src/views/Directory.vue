@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "./PageHeading.vue"
 import RecordSearch from "./RecordSearch.vue"
 import HistoryTimeline from "./HistoryTimeline.vue"
 import DetailDialog from "./DetailDialog.vue"
@@ -55,7 +56,7 @@ onMounted(load)
 </script>
 <template>
 <section class="panel">
-  <div class="section-head"><div><span class="eyebrow">基础目录</span><h1>区域与设施分类</h1></div><button @click="open('region')">新增区域</button></div>
+  <div class="section-head"><div><span class="eyebrow">基础目录</span><PageHeading>区域与设施分类</PageHeading></div><button @click="open('region')">新增区域</button></div>
   <p v-if="error" role="alert" class="error">{{error}}</p><p v-if="notice" role="status" class="notice">{{notice}}</p>
   <h2>区域树</h2>
   <div class="table-wrap"><RecordSearch><table><thead><tr><th>区域名称</th><th>编号 / ID</th><th>末级</th><th>操作</th></tr></thead>
@@ -64,12 +65,12 @@ onMounted(load)
   <div class="table-wrap"><RecordSearch><table><thead><tr><th>名称</th><th>编码 / ID</th><th>状态</th><th>操作</th></tr></thead><tbody><tr v-for="c in tree(categories)" :key="c.id"><td :style="{paddingLeft:(12+depth(categories,c)*24)+'px'}">{{c.name}}</td><td>{{c.code}} / {{c.id}}</td><td>{{c.status==='ACTIVE'?'启用':'停用'}}</td><td class="actions"><template v-if="categoryAdmin"><button class="secondary" @click="open('categoryEdit',c)">编辑分类</button><button class="secondary" @click="show('category',c.id)">分类历史</button></template></td></tr></tbody></table></RecordSearch></div>
   <DetailDialog v-if="mode" @close="mode=null"><section class="section-head" style="padding:14px 22px"><p class="error" v-if="error">{{error}}</p><button type="button" class="secondary" @click="mode=null">关闭</button></section><section v-if="mode" class="editor"><h2>{{ {region:'新增区域',rename:'重命名区域',boundary:'发布区域边界',category:'新增分类',categoryEdit:'编辑分类'}[mode] }}</h2>
     <form @submit.prevent="submit">
-      <template v-if="mode==='region'||mode==='category'"><label>编码<input v-model="form.code" required pattern="[A-Z][A-Z0-9_]{1,63}"></label>
-        <label>父级<select v-model="form.parent" :required="mode==='region'"><option value="">{{mode==='region'?'请选择父区域':'一级分类'}}</option><option v-for="x in (mode==='region'?regions:categories)" :key="x.id" :value="String(x.id)">{{x.name}} ({{x.id}})</option></select></label></template>
-      <label v-if="mode!=='boundary'">名称<input v-model="form.name" maxlength="120" required></label>
+      <template v-if="mode==='region'||mode==='category'"><label>编码<input data-guide-field="form-code" v-model="form.code" required pattern="[A-Z][A-Z0-9_]{1,63}"></label>
+        <label>父级<select data-guide-field="form-parent" v-model="form.parent" :required="mode==='region'"><option value="">{{mode==='region'?'请选择父区域':'一级分类'}}</option><option v-for="x in (mode==='region'?regions:categories)" :key="x.id" :value="String(x.id)">{{x.name}} ({{x.id}})</option></select></label></template>
+      <label v-if="mode!=='boundary'">名称<input data-guide-field="form-name" v-model="form.name" maxlength="120" required></label>
       <template v-if="mode==='boundary'"><p class="muted">只接受 WGS84 GeoJSON Polygon / MultiPolygon；不得上传真实敏感边界。边界发布不会自动迁移区域或设施。</p><label>GeoJSON 边界<textarea v-model="form.geometry" required maxlength="100000"></textarea></label><label>数据来源<input v-model="form.source" required maxlength="200"></label></template>
       <label v-if="mode==='categoryEdit'">分类状态<select v-model="form.status"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label>
-      <label>变更原因<input v-model="form.reason" maxlength="1000" required></label>
+      <label>变更原因<input data-guide-field="form-reason" v-model="form.reason" maxlength="1000" required></label>
       <label v-if="mode==='boundary'||mode==='categoryEdit'" class="check"><input v-model="form.confirmed" type="checkbox" required>我确认执行上述变更</label>
       <div class="actions"><button :disabled="busy">提交目录操作</button><button type="button" class="secondary" @click="mode=null">取消</button></div>
     </form>

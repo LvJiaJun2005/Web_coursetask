@@ -1,0 +1,95 @@
+/* Account and review workspaces share the desktop shell palette. */
+.shell .button-row,.review-actions,.user-buttons,.managed-users .actions{
+ display:flex;align-items:center;gap:12px;flex-wrap:wrap
+}
+.button-row button,.review-actions button,.user-buttons button{margin:0;white-space:nowrap}
+.shell .login .switch-auth{margin-top:16px}
+.shell .login form,.invite-controls,.review-body,.account-profile .editor,.application{
+ display:grid;gap:18px;align-content:start
+}
+.shell .login.registering{max-width:710px;margin:4vh auto}
+.shell .registering .editor{
+ background:white;border:none;padding:0;grid-template-columns:1fr 1fr;gap:20px
+}
+.registering .editor>:nth-child(n+5){grid-column:1/-1}
+.shell .login label,.invite-controls label,.account-profile label{margin:0}
+.profile-layout,.invite-layout{
+ display:grid;grid-template-columns:minmax(330px,2fr) 3fr;gap:36px;align-items:start;margin:24px 0
+}
+.profile-layout aside,.invite-overview{padding:24px;background:#f0f7f5;border-radius:12px}
+.profile-layout details+details{margin-top:14px;border-top:1px solid var(--line)}
+.profile-layout .editor,.shell .role-center .application{max-width:none;margin:0;padding:22px}
+.profile-layout h2,.profile-layout p,.review-body p{margin:0}
+.invite-layout{grid-template-columns:1.15fr 1fr;max-width:1150px;gap:40px}
+.invite-code{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:26px 0;padding:16px;background:white;border-radius:8px}
+.invite-code strong{font:600 19px Consolas,monospace;color:var(--ink);letter-spacing:.05em}
+.invite-controls .button-row{padding-top:6px;gap:16px}
+.role-center .request-filters{display:grid;grid-template-columns:minmax(300px,420px) 190px auto;gap:16px;justify-content:start;margin:24px 0 18px}
+.area-options{display:flex;gap:18px;flex-wrap:wrap}
+.area-options label,.region-choice{display:flex;align-items:center;margin:0}
+.application button,.review-body>button{justify-self:start}
+.review-body{padding:32px;grid-template-columns:repeat(2,1fr);gap:16px 24px}
+.review-body>:not(.region-choice){grid-column:1/-1}
+.review-body p{line-height:1.7;overflow-wrap:anywhere}
+.review-actions{border-top:1px solid var(--line);padding-top:22px;margin-top:4px}
+.review-actions button:nth-last-child(2){margin-left:auto;color:#982e35;border-color:#e4bec0}
+.review-body .review-close{position:absolute;top:24px;right:28px}
+.review-body h2{padding-right:100px;margin:0}
+.role-center .record-modal,.audit-view .record-modal{max-width:800px}
+.shell .managed-users .user-buttons{gap:10px 12px}
+.managed-users td:last-child{width:50%}
+.shell .managed-users .user-buttons button{font-size:14px;padding:8px 13px}
+.shell .managed-users .user-buttons button:last-child{color:#9b3940;border-color:#eacacb}
+.audit-view .result-count{display:flex;justify-content:space-between;align-items:center;margin:20px 0 12px}
+.audit-view .result-count label{display:flex;align-items:center;gap:10px;margin:0}
+.audit-view td small{display:block;margin-top:5px;color:#536d7d}
+.audit-view td{font-variant-numeric:tabular-nums}
+.audit-view form input,.audit-view form select{min-width:0}
+.audit-view form .button-row{flex-wrap:nowrap}
+.audit-view article p{display:flex;gap:18px;line-height:1.7;padding:10px 0;border-bottom:1px solid var(--line)}
+.audit-view article button{display:block;margin:24px 0 0 auto}
+.shell .report-create .actions,.shell .assignment-card .actions{gap:14px}
+.profile-layout .start-rename{margin:18px 0 0}
+.profile-layout .button-row{justify-content:flex-end;gap:16px;padding-top:6px}
+.shell .actions:has(>button+button){gap:16px;row-gap:12px}
+.shell .actions:has(>button.danger){border-top:1px solid var(--line);padding-top:18px;margin-top:16px}
+.shell .actions button.danger{border-color:#e2b7b9;color:#993339}
+.shell .assignment-card .actions{margin-top:16px}
+.shell .editor form:has(>.password-field){display:grid;gap:16px}
+.shell .profile-layout aside .editor{margin-top:16px}
+
+.role-center :is(th,td){vertical-align:middle}
+.role-center :is(th,td):last-child,.role-center :is(th,td):nth-last-child(2){text-align:center}
+.role-center td mark,.role-center td button{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;margin:0;white-space:nowrap}
+.role-center .request-filters :is(input,select,button){height:42px;margin:0}
+.signed .nav > a,.signed .nav > details > summary{
+ font-size:15px;font-weight:600;line-height:24px;padding:11px 12px;color:#fff
+}
+.signed .nav > a{gap:9px}
+.signed .nav > a::before{width:7px;height:7px}
+.shell:not(.signed) .main:has(.campus-login){display:grid;align-content:center;width:min(92vw,1540px);margin:32px auto}
+.campus-login{
+ display:grid;grid-template-columns:minmax(0,1fr) clamp(390px,32vw,480px);align-items:stretch;
+ background:white;border-radius:22px;overflow:hidden;box-shadow:0 18px 55px #12334218;border:1px solid #d5e2e1;
+ min-height:clamp(530px,68vh,740px)
+}
+.campus-login.signup{grid-template-columns:minmax(0,1fr) clamp(590px,48vw,740px)}
+.campus-photo{
+ display:flex;align-items:end;position:relative;isolation:isolate;
+ background:#164754 url('/campus-courtyard-hd.png') 50% 50% / cover no-repeat;
+}
+.campus-photo::after{
+ content:'';position:absolute;inset:0;z-index:-1;
+ background:linear-gradient(0deg,#082b36fa 0%,#082e3bc9 19%,#06283533 49%,transparent 76%)
+}
+.campus-caption{color:white;padding:clamp(32px,4vw,74px)}
+.campus-name{font-size:18px;font-weight:600;letter-spacing:.14em;display:flex;align-items:center;gap:16px}
+.campus-name::before{content:'';width:38px;height:3px;background:#91e5d5}
+.campus-title{font-size:clamp(36px,3.5vw,60px);font-weight:700;letter-spacing:.055em;margin:10px 0 16px}
+.campus-line{font-size:15px;color:#e0f7f2}
+.shell .campus-login .login{margin:0;max-width:none;display:flex;flex-direction:column;justify-content:center;padding:clamp(32px,3.3vw,60px);border:0;box-shadow:none;border-radius:0}
+.campus-login .login h1{font-size:29px;margin:10px 0 0}
+.campus-login .login .muted{margin:8px 0 26px}
+.campus-login .login form{margin-top:12px}
+.campus-login .login form input:not([type=checkbox]){height:44px}
+.shell .campus-login .login button.reveal{min-height:32px;width:34px}

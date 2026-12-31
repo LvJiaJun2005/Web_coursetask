@@ -101,7 +101,7 @@ public class WorkOrderService {
             throw new RegionAuthorizationService.RegionScopeDeniedException();
         if (!campus && scope.isEmpty()) return new Page(List.of(), 0, page, size);
         if (status != null && !status.isBlank() && !List.of(
-            "PENDING_DISPATCH","DISPATCHED","IN_PROGRESS","PENDING_ACCEPTANCE","REWORKING","CLOSED","CANCELLED","TERMINATED"
+            "PENDING_DISPATCH","DISPATCHED","IN_PROGRESS","PENDING_ACCEPTANCE","REWORKING","CLOSED","CANCELLED","TERMINATED","TERMINATION_SCOPE","HISTORY","TODO_DISPATCH","TODO_ACCEPT","UNASSIGNED"
         ).contains(status)) throw new IllegalArgumentException("Invalid work-order status.");
         if (priority != null && !priority.isBlank() && !List.of("NORMAL","HIGH","URGENT").contains(priority))
             throw new IllegalArgumentException("Invalid work-order priority.");
@@ -110,12 +110,25 @@ public class WorkOrderService {
         List<Object> args = new ArrayList<>();
         if (!campus) appendIn(where, args, "w.region_id_snapshot", scope);
         if (regionId != null) { where.append(" AND w.region_id_snapshot=?"); args.add(regionId); }
-        if (status != null && !status.isBlank()) { where.append(" AND w.status=?"); args.add(status); }
+        if ("TODO_DISPATCH".equals(status)) {
+            where.append(" AND w.status IN ('PENDING_DISPATCH','REWORKING') AND w.region_id_snapshot IN (SELECT a.region_id FROM app.effective_region_permissions p JOIN app.active_region_ancestry a ON p.region_id IS NULL OR p.region_id=a.ancestor_id WHERE p.user_id=? AND p.permission_code= 'WORK_ORDER_DISPATCH')");
+            args.add(actor.id());
+        } else if ("TODO_ACCEPT".equals(status)||"UNASSIGNED".equals(status)) {
+            where.append(" AND ((w.status='PENDING_ACCEPTANCE' AND NOT EXISTS(SELECT FROM app.work_order_acceptance_current c WHERE c.work_order_id=w.id AND c.status='ACTIVE') AND w.region_id_snapshot IN (SELECT a.region_id FROM app.effective_region_permissions p JOIN app.active_region_ancestry a ON p.region_id IS NULL OR p.region_id=a.ancestor_id WHERE p.user_id=? AND p.permission_code= 'WORK_ORDER_ACCEPTANCE_MANAGE'))");
+            args.add(actor.id());
+            if ("TODO_ACCEPT".equals(status)) {
+                where.append(" OR (EXISTS(SELECT FROM app.work_order_termination_requests t WHERE t.work_order_id=w.id AND t.status='PENDING' AND t.requested_by<>?) AND w.region_id_snapshot IN (SELECT a.region_id FROM app.effective_region_permissions p JOIN app.active_region_ancestry a ON p.region_id IS NULL OR p.region_id=a.ancestor_id WHERE p.user_id=? AND p.permission_code= 'WORK_ORDER_DISPATCH'))");
+                args.add(actor.id()); args.add(actor.id());
+            }
+            where.append(")");
+        } else if ("TERMINATION_SCOPE".equals(status)) where.append(" AND w.status IN ('PENDING_DISPATCH','DISPATCHED','PENDING_ACCEPTANCE','REWORKING')");
+        else if ("HISTORY".equals(status)) where.append(" AND w.status IN ('CLOSED','CANCELLED','TERMINATED')");
+        else if (status != null && !status.isBlank()) { where.append(" AND w.status=?"); args.add(status); }
         if (priority != null && !priority.isBlank()) { where.append(" AND w.priority=?"); args.add(priority); }
         if (q != null && !q.isBlank()) {
             String search = required(q, 120);
-            where.append(" AND (strpos(lower(w.work_order_no),lower(?))>0 OR strpos(lower(w.event_description),lower(?))>0 OR strpos(lower(w.facility_no_snapshot),lower(?))>0)");
-            args.add(search); args.add(search); args.add(search);
+            where.append(" AND (strpos(lower(w.work_order_no),lower(?))>0 OR strpos(lower(w.event_description),lower(?))>0 OR strpos(lower(w.facility_no_snapshot),lower(?))>0 OR strpos(lower(w.facility_name_snapshot),lower(?))>0 OR strpos(lower(w.region_name_snapshot),lower(?))>0)");
+            for(int i=0;i<5;i++) args.add(search);
         }
         String from = """
             FROM app.work_orders w
@@ -138,7 +151,7 @@ public class WorkOrderService {
               w.priority,w.status,COALESCE(aa.acceptor_user_id,w.current_acceptance_user_id) AS "acceptanceUserId",
               (SELECT count(*) FROM app.work_order_report_links l WHERE l.work_order_id=w.id AND l.status='ACTIVE') AS "linkedReportCount",
               app.business_time('order',w.id,w.created_at) AS "createdAt",w.updated_at AS "updatedAt",w.row_version AS "rowVersion"
-            """ + from + " ORDER BY app.business_time('order',w.id,w.created_at) DESC,w.id DESC LIMIT ? OFFSET ?", queryArgs.toArray());
+            """ + from + " ORDER BY " + ("PENDING_ACCEPTANCE".equals(status)?"(ac.status IS DISTINCT FROM 'ACTIVE') DESC,":"") + "app.business_time('order',w.id,w.created_at) DESC,w.id DESC LIMIT ? OFFSET ?", queryArgs.toArray());
         return new Page(items, total == null ? 0 : total, page, size);
     }
 
@@ -170,7 +183,7 @@ public class WorkOrderService {
             LEFT JOIN app.work_order_acceptance_current ac ON ac.work_order_id=w.id
             LEFT JOIN app.work_order_acceptance_assignments aa
               ON aa.work_order_id=ac.work_order_id AND aa.id=ac.assignment_id
-            JOIN app.users acceptor
+            LEFT JOIN app.users acceptor
               ON acceptor.id=COALESCE(aa.acceptor_user_id,w.current_acceptance_user_id)
             WHERE w.id=?
             """, rs -> {
@@ -246,14 +259,14 @@ public class WorkOrderService {
         authorization.assertCurrentActor(actor);
         requirePermission(actor, "WORK_ORDER_CREATE");
         requirePermission(actor, "FAULT_REPORT_REVIEW");
-        if (body == null || body.reportId() == null || body.acceptanceUserId() == null)
-            throw new IllegalArgumentException("A report and acceptance user are required.");
+        if (body == null || body.reportId() == null || body.acceptanceUserId() != null)
+            throw new IllegalArgumentException("请提供报告，维修完成后才能指派验收人员。");
         String key = clientKey(idempotencyKey);
         String reason = required(body.reason(), 1000);
         String priority = priority(body.priority());
         long expected = version(ifMatch);
         String storedKey = "D3C:" + key;
-        String digest = fingerprint(List.of(body.reportId(), expected, priority, body.acceptanceUserId(), reason,
+        String digest = fingerprint(List.of(body.reportId(), expected, priority, reason,
             canonicalIds(body.reviewedCandidateIds())));
         lockIdempotency("work-order-create:" + actor.id() + ":" + key);
         Existing previous = findLinkByKey(actor.id(), storedKey);
@@ -274,7 +287,6 @@ public class WorkOrderService {
         if (!"UNDER_REVIEW".equals(report.status()) || report.facilityId() == null)
             throw new WorkOrderBusinessRuleException();
         if (report.rowVersion() != expected) throw new CatalogAccess.CatalogConflictException();
-        requireAcceptor(body.acceptanceUserId(), report.regionId());
 
         lockCandidateScope(report.facilityId(), report.regionId(), report.facilityCategoryId(),
             reportFaultCategory(report.globalVersionId()));
@@ -295,13 +307,13 @@ public class WorkOrderService {
             """, Long.class, workOrderNo, report.facilityId(), facility.facilityNo(), facility.facilityName(),
             report.regionId(), facility.regionName(), report.facilityCategoryId(), facility.facilityCategoryName(),
             faultCategoryId, report.globalVersionId(), report.regionVersionId(), qualificationSetId,
-            report.description(), priority, actor.id(), body.acceptanceUserId());
+            report.description(), priority, actor.id(), (Long)null);
 
         Long linkId = insertLink(workOrderId, report.id(), "INITIAL", actor.id(), reason, storedKey, digest);
         transitionReportToLinked(actor.id(), report, workOrderId, "CREATE_WORK_ORDER", reason, "D3R:" + key, digest);
         event(workOrderId, "WORK_ORDER_CREATED", actor.id(), Map.of(
             "workOrderNo", workOrderNo, "reportId", report.id(), "priority", priority,
-            "acceptanceUserId", body.acceptanceUserId(), "initialLinkId", linkId));
+            "initialLinkId", linkId));
         event(workOrderId, "REPORT_LINKED", actor.id(), Map.of("reportId", report.id(), "linkType", "INITIAL"));
         audit(actor.id(), "WORK_ORDER_CREATE", workOrderId, Map.of(
             "workOrderNo", workOrderNo, "reportId", report.id(), "priority", priority, "reason", reason));
@@ -650,8 +662,8 @@ public class WorkOrderService {
     private void audit(long actorId, String action, long resourceId, Map<String,Object> details) {
         jdbc.update("""
             INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-            VALUES (?,?,'WORK_ORDER',?,'SUCCESS',?::jsonb)
-            """, actorId, action, Long.toString(resourceId), serialize(details));
+            VALUES (?,?,'WORK_ORDER',?,'SUCCESS',?::jsonb || ?::jsonb)
+            """, actorId, action, Long.toString(resourceId), serialize(details), com.webcoursetask.platform.auth.AuthAuditService.context());
     }
 
     private void authorize(AppUserPrincipal actor, String permission) {

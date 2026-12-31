@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "./PageHeading.vue"
 import RecordSearch from "./RecordSearch.vue"
 import DetailDialog from "./DetailDialog.vue"
 import { computed, onMounted, ref, watch } from 'vue'
@@ -72,7 +73,7 @@ watch(regionId,()=>{if(regions.value.length)void loadRegional()})
 <template>
 <section class="panel">
   <div class="section-head">
-    <div><span class="eyebrow">故障分类 · 版本管理</span><h1>故障分类管理</h1>
+    <div><span class="eyebrow">故障分类 · 版本管理</span><PageHeading>故障分类管理</PageHeading>
       
     </div>
     <button :disabled="busy" @click="load">刷新目录</button>
@@ -105,20 +106,20 @@ watch(regionId,()=>{if(regions.value.length)void loadRegional()})
     <h2>{{mode==='globalCreate'?'新增全局分类':mode==='globalVersion'?'发布全局分类版本':mode==='regionalCreate'?'新增区域分类':'发布区域分类版本'}}{{selected?' · '+selected.code:''}}</h2>
     <form @submit.prevent="submit">
       <template v-if="mode==='globalCreate'||mode==='regionalCreate'">
-        <label>分类编码<input v-model="form.code" required pattern="[A-Z][A-Z0-9_]{1,63}" maxlength="64"></label>
-        <label>父级分类<select v-model="form.parentId"><option value="">一级分类</option>
+        <label>分类编码<input data-guide-field="form-code" v-model="form.code" required pattern="[A-Z][A-Z0-9_]{1,63}" maxlength="64"></label>
+        <label>父级分类<select data-guide-field="form-parentId" v-model="form.parentId"><option value="">一级分类</option>
           <option v-for="x in (mode==='globalCreate'?globalOptions.filter(x=>x.level===1):regionalItems.filter(x=>x.level<3&&x.status==='ACTIVE'))" :key="x.id" :value="String(x.id)">{{x.name}} · {{x.code}}</option>
         </select></label>
       </template>
-      <label>分类名称<input v-model="form.name" required maxlength="120"></label>
-      <label v-if="mode==='globalCreate'||mode==='globalVersion'">严重程度参考<input v-model="form.severityReference" maxlength="40"></label>
+      <label>分类名称<input data-guide-field="form-name" v-model="form.name" required maxlength="120"></label>
+      <label v-if="mode==='globalCreate'||mode==='globalVersion'">严重程度参考<input data-guide-field="form-severityReference" v-model="form.severityReference" maxlength="40"></label>
       <label v-if="mode==='regionalCreate'||mode==='regionalVersion'">映射的全局分类版本<select v-model="form.globalCategoryVersionId" required>
         <option value="">请选择当前启用的全局版本</option>
         <option v-for="x in globalOptions" :key="x.categoryVersionId" :value="String(x.categoryVersionId)">{{x.name}} · {{x.code}} · v{{x.version}}</option>
       </select></label>
       <label v-if="mode==='globalVersion'||mode==='regionalVersion'">版本状态<select v-model="form.status"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label>
       <label v-if="(mode==='globalVersion'||mode==='regionalVersion')&&form.status==='DISABLED'" class="check"><input v-model="form.confirmed" type="checkbox" required>我确认停用该分类版本，并理解相关上报入口可能受到影响</label>
-      <label>变更原因<textarea v-model="form.reason" required maxlength="1000"></textarea></label>
+      <label>变更原因<textarea data-guide-field="form-reason" v-model="form.reason" required maxlength="1000"></textarea></label>
       
       <div class="actions"><button :disabled="busy">提交分类变更</button><button type="button" class="secondary" :disabled="busy" @click="close">取消</button></div>
     </form>

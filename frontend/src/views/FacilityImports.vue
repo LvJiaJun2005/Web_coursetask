@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "./PageHeading.vue"
 import Pager from "./Pager.vue"
 import RecordSearch from "./RecordSearch.vue"
 import DetailDialog from "./DetailDialog.vue"
@@ -78,7 +79,7 @@ onMounted(()=>run(()=>load()))
 
 <template>
 <section class="panel import-panel">
-  <div class="section-head"><div><span class="eyebrow">设施档案 · 数据维护</span><h1>设施档案批量导入</h1></div>
+  <div class="section-head"><div><span class="eyebrow">设施档案 · 数据维护</span><PageHeading>设施档案批量导入</PageHeading></div>
     <button :disabled="busy" @click="download">下载 Excel 模板</button></div>
   <p v-if="error" class="error" role="alert">{{error}}</p>
   <p v-if="notice" class="notice" role="status">{{notice}}</p>
@@ -114,9 +115,9 @@ onMounted(()=>run(()=>load()))
     <p v-if="selected.batch.status==='INVALID'" class="error">存在阻断错误：不能提交本批次。请修正 Excel 后重新上传。</p>
     <form v-if="selected.batch.status==='READY'" class="confirmation" @submit.prevent="commit">
       
-      <label>导入原因<input v-model="reason" maxlength="900" required></label>
-      <label v-if="selected.batch.warningCount>0" class="check"><input v-model="warningsAccepted" type="checkbox" required>我已核对并接受全部非阻断警告</label>
-      <label class="check"><input v-model="confirmed" type="checkbox" required>我确认提交本批次并新增设施档案</label>
+      <label>导入原因<input data-guide-field="reason" v-model="reason" maxlength="900" required></label>
+      <label v-if="selected.batch.warningCount>0" class="check"><input data-guide-field="warningsAccepted" v-model="warningsAccepted" type="checkbox" required>我已核对并接受全部非阻断警告</label>
+      <label class="check"><input data-guide-field="confirmed" v-model="confirmed" type="checkbox" required>我确认提交本批次并新增设施档案</label>
       <button :disabled="busy||!confirmed||!reason.trim()||(selected.batch.warningCount>0&&!warningsAccepted)">确认整批导入</button>
     </form>
     <template v-if="selected.batch.status==='COMMITTED'">

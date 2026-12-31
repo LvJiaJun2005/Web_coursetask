@@ -50,7 +50,7 @@ test('real backend: facility import authorization, validation, idempotency and b
   const adminPassword=process.env.BOOTSTRAP_ADMIN_PASSWORD
   if(!adminPassword)throw new Error('Isolated integration fixture environment required.')
   const fixturePassword='CI-Only-Import-2026!'
-  await login(page,'ci-admin',adminPassword)
+  await login(page,process.env.BOOTSTRAP_ADMIN_USERNAME!,adminPassword)
   const regions=await json(await page.request.get('/api/regions'))
   const a=regions.find((r:{code:string})=>r.code==='D2_A').id as number
   const b=regions.find((r:{code:string})=>r.code==='D2_B').id as number

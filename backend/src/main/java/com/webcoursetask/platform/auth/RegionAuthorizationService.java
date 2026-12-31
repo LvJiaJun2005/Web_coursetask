@@ -172,8 +172,8 @@ public class RegionAuthorizationService {
         jdbc.update("""
             INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
             VALUES(?,'REGION_GRANT_CREATE','REGION_GRANT',?,'SUCCESS',
-              jsonb_build_object('granteeAdminUserId',?,'regionId',?,'permissionCount',?,'parentGrantId',?))
-            """,grantorId,id.toString(),granteeId,regionId,codes.length,parents.getFirst());
+              jsonb_build_object('granteeAdminUserId',?,'regionId',?,'permissionCount',?,'parentGrantId',?,'reason',?,'permissions',?::text,'validFrom',?::text,'validUntil',?::text) || ?::jsonb)
+            """,grantorId,id.toString(),granteeId,regionId,codes.length,parents.getFirst(),reason.trim(),String.join("、",codes),from.toString(),to==null?null:to.toString(), com.webcoursetask.platform.auth.AuthAuditService.context());
         return findGrant(id);
     }
 
@@ -200,8 +200,8 @@ public class RegionAuthorizationService {
         jdbc.update("""
             INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
             VALUES(?,'REGION_GRANT_REVOKE','REGION_GRANT',?,'SUCCESS',
-              jsonb_build_object('granteeAdminUserId',?,'regionId',?,'reason',?))
-            """,actor.id(),Long.toString(grantId),grant.granteeAdminUserId(),grant.regionId(),reason.trim());
+              jsonb_build_object('granteeAdminUserId',?,'regionId',?,'reason',?) || ?::jsonb)
+            """,actor.id(),Long.toString(grantId),grant.granteeAdminUserId(),grant.regionId(),reason.trim(), com.webcoursetask.platform.auth.AuthAuditService.context());
         return findGrant(grantId);
     }
 

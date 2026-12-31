@@ -27,7 +27,7 @@ DECLARE
  report_id BIGINT;
  attachment_id BIGINT;
 BEGIN
- SELECT id INTO actor FROM app.users WHERE username='ci-admin';
+ SELECT grantee_admin_user_id INTO actor FROM app.region_grants WHERE is_bootstrap_grant AND scope_type='CAMPUS';
  IF actor IS NULL THEN
    INSERT INTO app.users(username,display_name,password_hash,role_code,status)
    VALUES('d2-fault-schema-ci','D2-3 schema test actor','not-used-for-authentication','BUSINESS_ADMIN','ACTIVE')

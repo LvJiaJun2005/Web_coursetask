@@ -23,8 +23,8 @@ public class FactorController {
  boolean enabled(long id){
   return Boolean.TRUE.equals(db.queryForObject("select exists(select from app.admin_totp where user_id=?)",Boolean.class,id));
  }
- private boolean core(AppUserPrincipal p){
-  return p.roleCode()==RoleCode.BUSINESS_ADMIN && "campus-admin".equals(p.username()) && regions.isBootstrapAdmin(p.id());
+ boolean core(AppUserPrincipal p){
+  return p.roleCode()==RoleCode.BUSINESS_ADMIN && regions.isBootstrapAdmin(p.id());
  }
  @GetMapping
  public Map<String,Boolean> status(@AuthenticationPrincipal AppUserPrincipal p){
@@ -82,7 +82,7 @@ public class FactorController {
   return ResponseEntity.ok(Map.of("done",true));
  }
  private void audit(long actor,long id,String action){
-  db.update("insert into app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome) values(?,?,'USER',?,'SUCCESS')",actor,"SECURITY_"+action.toUpperCase(Locale.ROOT),Long.toString(id));
+  db.update("insert into app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details) values(?,?,'USER',?,'SUCCESS',?::jsonb)",actor,"SECURITY_"+action.toUpperCase(Locale.ROOT),Long.toString(id), com.webcoursetask.platform.auth.AuthAuditService.context());
  }
  private void invalidate(long id){
   db.update("update app.users set credential_version=credential_version+1,row_version=row_version+1,updated_at=now() where id=?",id);

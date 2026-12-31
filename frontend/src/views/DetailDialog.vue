@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref, onActivated, onDeactivated, onMounted, onBeforeUnmount } from 'vue'
 defineEmits(['close'])
 const modal=ref<HTMLDialogElement>()
-onMounted(()=>modal.value?.showModal())
+function open(){if(modal.value?.isConnected&&!modal.value.open)modal.value.showModal()}
+onMounted(open)
+onActivated(open)
+onDeactivated(()=>modal.value?.close())
 onBeforeUnmount(()=>modal.value?.close())
 </script>
 <template>

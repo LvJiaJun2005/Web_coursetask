@@ -63,6 +63,8 @@ public class RepairService {
         return jdbc.query("""
             SELECT w.id AS "workOrderId",w.work_order_no AS "workOrderNo",w.status AS "workOrderStatus",
               w.row_version AS "workOrderRowVersion",w.priority,w.event_description AS "eventDescription",
+              (SELECT d.rejection_reason FROM app.work_order_acceptance_decisions d
+               WHERE d.work_order_id=w.id AND d.rejection_reason IS NOT NULL ORDER BY d.id DESC LIMIT 1) AS "reworkReason",
               w.facility_no_snapshot AS "facilityNo",w.facility_name_snapshot AS "facilityName",
               w.region_name_snapshot AS "regionName",
               r.id AS "repairRoundId",r.round_no AS "roundNo",r.status AS "roundStatus",
@@ -81,7 +83,7 @@ public class RepairService {
                 Map<String,Object> item=new LinkedHashMap<>();
                 item.put("workOrderId",rs.getLong("workOrderId"));item.put("workOrderNo",rs.getString("workOrderNo"));
                 item.put("workOrderStatus",rs.getString("workOrderStatus"));item.put("workOrderRowVersion",rs.getLong("workOrderRowVersion"));
-                item.put("priority",rs.getString("priority"));item.put("eventDescription",rs.getString("eventDescription"));
+                item.put("reworkReason",rs.getString("reworkReason"));item.put("priority",rs.getString("priority"));item.put("eventDescription",rs.getString("eventDescription"));
                 item.put("facilityNo",rs.getString("facilityNo"));item.put("facilityName",rs.getString("facilityName"));
                 item.put("regionName",rs.getString("regionName"));item.put("repairRoundId",rs.getLong("repairRoundId"));
                 item.put("roundNo",rs.getInt("roundNo"));item.put("roundStatus",rs.getString("roundStatus"));
@@ -338,9 +340,9 @@ public class RepairService {
         Map<String,Object> acceptance=jdbc.query("""
             SELECT w.work_order_no AS "workOrderNo",a.acceptor_user_id AS "acceptanceUserId"
             FROM app.work_orders w
-            JOIN app.work_order_acceptance_current c
+            LEFT JOIN app.work_order_acceptance_current c
               ON c.work_order_id=w.id AND c.status='ACTIVE'
-            JOIN app.work_order_acceptance_assignments a
+            LEFT JOIN app.work_order_acceptance_assignments a
               ON a.work_order_id=c.work_order_id AND a.id=c.assignment_id
             WHERE w.id=? AND w.status='PENDING_ACCEPTANCE'
             """,rs->{
@@ -351,10 +353,10 @@ public class RepairService {
         long acceptanceUserId=((Number)acceptance.get("acceptanceUserId")).longValue();
         String workOrderNo=(String)acceptance.get("workOrderNo");
         String message="工单 "+workOrderNo+" 第 "+round.roundNo()+" 轮维修已提交结果，请进入待验收流程。";
-        notifications.notifyUser(acceptanceUserId,"REPAIR_SUBMITTED","维修结果已提交，等待验收",
+        if(acceptanceUserId>0) notifications.notifyUser(acceptanceUserId,"REPAIR_SUBMITTED","维修结果已提交，等待验收",
             message,"WORK_ORDER",round.workOrderId(),"repair-round:"+roundId+":submitted:acceptor");
         notifications.notifyDispatchAdmins(round.regionId(),"REPAIR_SUBMITTED",
-            "工单维修结果已提交",message,"WORK_ORDER",round.workOrderId(),
+            "工单维修结果已提交",acceptanceUserId>0?message:"工单 "+workOrderNo+" 已完成维修，请指派验收人员。","WORK_ORDER",round.workOrderId(),
             "repair-round:"+roundId+":submitted");
         audit(actor.id(),"WORK_ORDER_REPAIR_SUBMIT",submissionId,Map.of(
             "workOrderId",round.workOrderId(),"repairRoundId",roundId,"evidenceCount",evidence));
@@ -723,8 +725,8 @@ public class RepairService {
     private void audit(long actorId,String action,long resourceId,Map<String,Object> details) {
         jdbc.update("""
             INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-            VALUES (?,?,'WORK_ORDER_REPAIR',?,'SUCCESS',?::jsonb)
-            """,actorId,action,Long.toString(resourceId),serialize(details));
+            VALUES (?,?,'WORK_ORDER_REPAIR',?,'SUCCESS',?::jsonb || ?::jsonb)
+            """,actorId,action,Long.toString(resourceId),serialize(details), com.webcoursetask.platform.auth.AuthAuditService.context());
     }
 
     private void lockIdempotency(String scope) {

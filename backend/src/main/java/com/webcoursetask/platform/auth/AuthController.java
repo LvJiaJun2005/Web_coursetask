@@ -85,11 +85,13 @@ public class AuthController {
     ) {
         String ip = request.getRemoteAddr();
         if (loginAttemptService.isBlocked(body.username(), ip)) {
-            auditService.record(null, "AUTH_LOGIN", "DENIED", ip);
+            request.setAttribute("auditMethod","登录频率受限");
+            auditService.unsuccessfulLogin(body.username(), "DENIED", ip);
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                     .body(error("RATE_LIMITED", "Login temporarily unavailable. Try again later."));
         }
 
+        boolean invalidFactor=false;
         try {
             Authentication authentication = authenticationManager.authenticate(
                     org.springframework.security.authentication.UsernamePasswordAuthenticationToken
@@ -116,8 +118,10 @@ public class AuthController {
                     return ResponseEntity.status(401).body(error("OTP_REQUIRED","Verification required"));
                 if(body.code().length()==32 && factors.recover(user,body.code()))
                     return ResponseEntity.status(409).body(error("OTP_RECOVERED","Sign in again"));
-                if(!factors.verify(user.id(),body.code()))
+                if(!factors.verify(user.id(),body.code())) {
+                    invalidFactor=true;
                     throw new org.springframework.security.authentication.BadCredentialsException("Verification failed");
+                }
             }
             loginAttemptService.recordSuccess(body.username(), ip);
 
@@ -144,13 +148,15 @@ public class AuthController {
                     digest(value),principal.id(),principal.credentialVersion(),principal.roleCode().name());
                 writeDevice(request,response,value,2592000);
             }
+            request.setAttribute("auditMethod",bound?"密码与动态验证码":"密码验证");
             auditService.record(principal.id(), "AUTH_LOGIN", "SUCCESS", ip);
             return ResponseEntity.ok(toSessionView(principal, true, csrfToken.getToken()));
         } catch (AuthenticationException ex) {
             loginAttemptService.recordFailure(body.username(), ip);
-            auditService.record(null, "AUTH_LOGIN", "FAILURE", ip);
+            request.setAttribute("auditMethod",invalidFactor?"动态验证未通过":"账号或密码验证未通过");
+            auditService.unsuccessfulLogin(body.username(), "FAILURE", ip);
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(error("AUTHENTICATION_FAILED", "Invalid username or password."));
+                    .body(error(invalidFactor?"OTP_INVALID":"AUTHENTICATION_FAILED", "Invalid username or password."));
         }
     }
 
@@ -172,6 +178,7 @@ public class AuthController {
                 context.setAuthentication(authentication);
                 SecurityContextHolder.setContext(context);
                 securityContextRepository.saveContext(context,request,response);
+                request.setAttribute("auditMethod","已记住的设备自动登录");
                 auditService.record(user.id(),"AUTH_LOGIN","SUCCESS",request.getRemoteAddr());
             }else forget(request,response);
         }

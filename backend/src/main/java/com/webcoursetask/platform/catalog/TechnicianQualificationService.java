@@ -231,8 +231,8 @@ public class TechnicianQualificationService {
         jdbc.update("""
             INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
             VALUES (?,'TECHNICIAN_QUALIFICATION_SUBMIT','TECHNICIAN_QUALIFICATION_RECORD',?,'SUCCESS',
-              jsonb_build_object('qualificationId',?,'regionId',?))
-            """,actor.id(),Long.toString(id),qualificationId,regionId);
+              jsonb_build_object('qualificationId',?,'regionId',?) || ?::jsonb)
+            """,actor.id(),Long.toString(id),qualificationId,regionId, com.webcoursetask.platform.auth.AuthAuditService.context());
         return record(id);
     }
 
@@ -285,8 +285,8 @@ public class TechnicianQualificationService {
         jdbc.update("""
             INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
             VALUES (?,'TECHNICIAN_QUALIFICATION_REVIEW','TECHNICIAN_QUALIFICATION_RECORD',?,'SUCCESS',
-              jsonb_build_object('decision',?,'reason',?))
-            """,actor.id(),Long.toString(recordId),decision,reason);
+              jsonb_build_object('decision',?,'reason',?) || ?::jsonb)
+            """,actor.id(),Long.toString(recordId),decision,reason, com.webcoursetask.platform.auth.AuthAuditService.context());
         return record(recordId);
     }
 

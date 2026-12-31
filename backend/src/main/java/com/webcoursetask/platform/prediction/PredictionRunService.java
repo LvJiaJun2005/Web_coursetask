@@ -1334,8 +1334,8 @@ public class PredictionRunService {
     private void audit(Long actorId, long runId, String actionCode, Map<String,Object> details) {
         jdbc.update("""
             INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-            VALUES(?, ?, 'PREDICTION_RUN', ?, 'SUCCESS', ?::jsonb)
-            """, actorId, actionCode, Long.toString(runId), serialize(details));
+            VALUES(?, ?, 'PREDICTION_RUN', ?, 'SUCCESS', ?::jsonb || ?::jsonb)
+            """, actorId, actionCode, Long.toString(runId), serialize(details), com.webcoursetask.platform.auth.AuthAuditService.context());
     }
 
     private String serialize(Object value) {

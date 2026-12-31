@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import {useDraft,bindDraft} from '../draft'
+import PageHeading from "./PageHeading.vue"
 import AttachmentPreview from "./AttachmentPreview.vue"
 import RecordSearch from "./RecordSearch.vue"
 import { computed, onMounted, ref, watch } from 'vue'
@@ -18,9 +20,14 @@ const latestSafetyAssessment=ref<SafetyAssessment|null>(null)
 const safetyAnswers=ref<Record<string,{outcome:SafetyOutcome;explanation:string}>>({})
 const busy=ref(false),saving=ref(false),uploading=ref(false)
 const error=ref(''),notice=ref('')
-const recordForm=ref({recordType:'INSPECTION',content:'',correctsRecordId:'',correctionReason:''})
-const arrivalExplanation=ref('')
-const submission=ref({diagnosis:'',actionTaken:'',resultSummary:''})
+const recordsByTask=ref<Record<string,{recordType:string;content:string;correctsRecordId:string;correctionReason:string}>>({})
+const recordForm=computed({
+ get:()=>recordsByTask.value[selectedWorkOrderId.value]??={recordType:'INSPECTION',content:'',correctsRecordId:'',correctionReason:''},
+ set:v=>{recordsByTask.value[selectedWorkOrderId.value]=v}
+})
+const arrivalExplanation=useDraft('arrival',()=>selectedWorkOrderId.value)
+const drafts=ref<Record<string,{diagnosis:string;actionTaken:string;resultSummary:string}>>({})
+const submission=computed(()=>drafts.value[selectedWorkOrderId.value]??={diagnosis:'',actionTaken:'',resultSummary:''})
 const pendingIdempotency=ref<Record<string,string>>({})
 function commandSlot(scope:string,payload:unknown){
   return `${scope}:${JSON.stringify(payload)}`
@@ -73,6 +80,8 @@ async function load(){
     else if(!selectedWorkOrderId.value||!tasks.value.some(x=>String(x.workOrderId)===selectedWorkOrderId.value)
       &&!assignments.value.some(x=>String(x.workOrderId)===selectedWorkOrderId.value))
       selectedWorkOrderId.value=String(tasks.value[0]?.workOrderId??assignments.value.find(x=>x.assignmentStatus==='ACCEPTED')?.workOrderId??'')
+    if(todo.value && !assignments.value.some(x=>x.assignmentStatus==='ACCEPTED'&&String(x.workOrderId)===selectedWorkOrderId.value)&&!tasks.value.some(t=>t.workOrderStatus==='IN_PROGRESS'&&String(t.workOrderId)===selectedWorkOrderId.value))
+      selectedWorkOrderId.value=String(tasks.value.find(t=>t.workOrderStatus==='IN_PROGRESS')?.workOrderId??assignments.value.find(x=>x.assignmentStatus==='ACCEPTED')?.workOrderId??'')
     await loadSelected()
   }catch(e){error.value=localError(e)}
   finally{busy.value=false}
@@ -81,11 +90,14 @@ async function load(){
 async function loadSelected(){
   rounds.value=[];attachments.value=[];safetyItems.value=[];latestSafetyAssessment.value=null;safetyAnswers.value={}
   if(!selectedWorkOrderId.value)return
-  const result=await repairs.rounds(Number(selectedWorkOrderId.value))
+  const id=selectedWorkOrderId.value
+  const result=await repairs.rounds(Number(id))
+  if(id!==selectedWorkOrderId.value)return
   rounds.value=result.data.items
   const round=rounds.value.find(x=>x.status==='IN_PROGRESS')||rounds.value.find(x=>x.status==='SUBMITTED')
   if(round){
     const [evidence,safety]=await Promise.all([repairs.attachments(round.id),repairs.safetyChecklist(round.id)])
+    if(id!==selectedWorkOrderId.value)return
     attachments.value=evidence.data
     safetyItems.value=safety.data.items
     latestSafetyAssessment.value=safety.data.latestAssessment
@@ -223,8 +235,10 @@ async function submitRepair(){
   const key=commandKey(scope,payload)
   saving.value=true;error.value='';notice.value=''
   try{
+    const submittedId=selectedWorkOrderId.value
     await repairs.submit(currentRound.value.id,currentRound.value.rowVersion,body,key)
     clearCommandKey(scope,payload)
+    delete drafts.value[submittedId]
     notice.value='维修结果已提交，工单已进入待验收状态。'
     await load()
   }catch(e){error.value=localError(e)}
@@ -233,6 +247,22 @@ async function submitRepair(){
 
 watch(selectedWorkOrderId,async()=>{if(!busy.value)try{await loadSelected()}catch(e){error.value=localError(e)}})
 onMounted(load)
+function jump(i:number){
+ const blocks=document.querySelectorAll<HTMLElement>('.task-card .subsection')
+ const target=[...blocks].find(x=>x.querySelector('h3')?.textContent?.includes(['到场确认','安全','追加维修','维修后','提交维修结果'][i]))
+ const photo=document.querySelector<HTMLElement>('.task-card input[type=file]:not([aria-label*=到场])')
+ ;(i===3?photo||target:target)?.scrollIntoView({block:'center',behavior:'smooth'})
+}
+const todo=ref(!!route.query.todo)
+watch(todo,()=>void load())
+function preventDraftLoss(e:BeforeUnloadEvent){
+ if(Object.values(drafts.value).some(x=>x.actionTaken||x.diagnosis||x.resultSummary)||Object.values(recordsByTask.value).some(x=>x.content)){
+   e.preventDefault();e.returnValue=true
+ }
+}
+import {onBeforeUnmount} from 'vue'
+onMounted(()=>window.addEventListener('beforeunload',preventDraftLoss))
+onBeforeUnmount(()=>window.removeEventListener('beforeunload',preventDraftLoss))
 const taskSearch=ref('')
 function matchesTask(t:{workOrderNo:string;facilityName:string;regionName:string}){
  return [t.workOrderNo,t.facilityName,t.regionName].join().toLowerCase().includes(taskSearch.value.toLowerCase())
@@ -242,7 +272,7 @@ function matchesTask(t:{workOrderNo:string;facilityName:string;regionName:string
 <template>
   <section class="panel">
     <div class="section-head">
-      <div><span class="eyebrow">维修执行工作台</span><h1>我的维修任务</h1>
+      <div><span class="eyebrow">维修执行工作台</span><PageHeading>我的维修任务</PageHeading>
         
       </div>
       <button class="secondary" :disabled="busy" @click="load">刷新</button>
@@ -253,11 +283,12 @@ function matchesTask(t:{workOrderNo:string;facilityName:string;regionName:string
     <div v-if="!busy&&!tasks.length&&!assignments.some(x=>x.assignmentStatus==='ACCEPTED')" class="empty">
       当前没有已接收或正在执行的维修任务。请先在“我的派单”中确认接收。
     </div>
-    <input type="search" v-model.trim="taskSearch" placeholder="筛选工单、设施或校区">
+    <label><input type="checkbox" v-model="todo" style="width:auto"> 仅看待维修</label>
+    <input type="search" v-model.trim="taskSearch"  placeholder="筛选工单、设施或校区">
     <label v-if="tasks.length||assignments.some(x=>x.assignmentStatus==='ACCEPTED')" class="task-picker">
       当前任务
-      <select v-model="selectedWorkOrderId">
-        <option v-for="task in tasks.filter(matchesTask)" :key="'r'+task.workOrderId" :value="String(task.workOrderId)">
+      <select data-guide-field="selectedWorkOrderId" v-model="selectedWorkOrderId" :disabled="saving||uploading">
+        <option v-for="task in tasks.filter(matchesTask).filter(t=>!todo||t.workOrderStatus==='IN_PROGRESS')" :key="'r'+task.workOrderId" :value="String(task.workOrderId)">
           {{task.workOrderNo}} · 第 {{task.roundNo}} 轮 · {{task.workOrderStatus==='IN_PROGRESS'?'维修中':'待验收'}}
         </option>
         <option v-for="task in assignments.filter(matchesTask).filter(x=>x.assignmentStatus==='ACCEPTED')" :key="'a'+task.workOrderId"
@@ -273,7 +304,11 @@ function matchesTask(t:{workOrderNo:string;facilityName:string;regionName:string
           <h2>{{currentTask.workOrderNo}}</h2></div>
         <span class="tag" :data-state="currentTask.workOrderStatus">{{currentTask.workOrderStatus==='IN_PROGRESS'?'维修中':currentTask.workOrderStatus==='PENDING_ACCEPTANCE'?'待验收':'已接收'}}</span>
       </div>
+      <p v-if="currentTask.reworkReason" class="rework-note"><b>上轮返修原因</b>　{{currentTask.reworkReason}}</p>
       <p class="description">{{currentTask.eventDescription}}</p>
+      <div class="step-track" v-if="isInProgress">
+        <button type="button" v-for="(step,i) in ['到场确认','安全检查','维修记录','结果照片','提交结果']" :key="step" class="secondary" @click="jump(i)" :class="{complete:[hasArrival,safetyCleared,false,resultAttachments.length>0,false][i]}">{{i+1}}　{{step}}</button>
+      </div>
       <div v-if="'assignmentId' in currentTask" class="actions">
         <button :disabled="saving" @click="startRepair">{{saving?'提交中…':'开始维修并创建维修轮次'}}</button>
       </div>
@@ -295,7 +330,7 @@ function matchesTask(t:{workOrderNo:string;facilityName:string;regionName:string
           <section class="subsection">
             <h3>到场确认</h3>
             <p class="muted">当前版本采用人工到场确认；GPS 辅助验证尚未接入。确认到场前必须先上传现场照片并填写说明。</p>
-            <label>现场说明<textarea v-model="arrivalExplanation" maxlength="1000" placeholder="例如：已到达设施现场，完成现场位置和设备外观核对。"></textarea></label>
+            <label>现场说明<textarea data-guide-field="arrivalExplanation" v-model="arrivalExplanation" maxlength="1000" placeholder="例如：已到达设施现场，完成现场位置和设备外观核对。"></textarea></label>
             <label class="file-field">到场现场照片
               <input aria-label="到场现场照片" type="file" accept="image/jpeg,image/png" :disabled="uploading||hasArrival" @change="event=>uploadEvidence(event,'ARRIVAL')">
             </label>
@@ -334,19 +369,19 @@ function matchesTask(t:{workOrderNo:string;facilityName:string;regionName:string
             <p v-if="!safetyCleared" class="muted">完成并通过安全检查后，才能追加检查、测量和维修过程记录。</p>
             <template v-else>
               <div class="editor-grid">
-                <label>记录类型<select v-model="recordForm.recordType">
+                <label>记录类型<select data-guide-field="recordForm-recordType" v-model="recordForm.recordType">
                   <option value="INSPECTION">现场检查</option><option value="MEASURE">测量记录</option>
                   <option value="NOTE">维修备注</option><option value="CORRECTION">更正原记录</option>
                 </select></label>
-                <label>记录内容<textarea v-model="recordForm.content" maxlength="4000" placeholder="记录检查情况、测量数据或维修过程。"></textarea></label>
+                <label>记录内容<textarea data-guide-field="recordForm-content" v-model="recordForm.content" maxlength="4000" placeholder="记录检查情况、测量数据或维修过程。"></textarea></label>
                 <template v-if="recordForm.recordType==='CORRECTION'">
-                  <label>原记录<select v-model="recordForm.correctsRecordId">
+                  <label>原记录<select data-correct-record v-model="recordForm.correctsRecordId">
                     <option value="">请选择原记录</option>
                     <option v-for="record in currentRound.records.filter(x=>!['CORRECTION','TASK_ACCEPTED','STARTED'].includes(x.recordType))" :key="record.id" :value="String(record.id)">
                       #{{record.id}} · {{recordNames[record.recordType]||record.recordType}}
                     </option>
                   </select></label>
-                  <label>更正原因<textarea v-model="recordForm.correctionReason" maxlength="1000"></textarea></label>
+                  <label>更正原因<textarea data-correct-reason v-model="recordForm.correctionReason" maxlength="1000"></textarea></label>
                 </template>
               </div>
               <button :disabled="saving" @click="addTimelineRecord">追加记录</button>
@@ -368,13 +403,17 @@ function matchesTask(t:{workOrderNo:string;facilityName:string;regionName:string
 
           <section class="subsection">
             <h3>提交维修结果</h3>
-            <p class="muted">必须通过安全检查并附维修后图片。提交后工单进入待验收；维修人员不能直接结单。</p>
-            <div class="editor-grid">
-              <label>故障诊断<textarea v-model="submission.diagnosis" maxlength="2000"></textarea></label>
-              <label>处理措施<textarea v-model="submission.actionTaken" maxlength="3000"></textarea></label>
-              <label>结果说明<textarea v-model="submission.resultSummary" maxlength="2000"></textarea></label>
+            <div class="result-fields">
+              <label>故障诊断<textarea data-guide-field="submission-diagnosis" v-model="submission.diagnosis" maxlength="2000" placeholder="故障发生在哪里？排查出了什么原因？"></textarea></label>
+              <label>处理措施<textarea data-guide-field="submission-actionTaken" v-model="submission.actionTaken" maxlength="3000" placeholder="填写维修步骤，也可点击下方常用措施"></textarea></label>
+              <div class="result-shortcuts"><div class="quick-terms"><button type="button" class="secondary" v-for="t in ['更换配件','线路检修','重新固定','清理异物']" :key="t" @click="submission.actionTaken+=(submission.actionTaken?'，':'')+t">{{t}}</button></div></div>
+              <label class="result-summary">结果说明<textarea data-guide-field="submission-resultSummary" v-model="submission.resultSummary" maxlength="2000" placeholder="说明修复后的运行情况和复测结果"></textarea></label>
             </div>
+            <div class="result-footer">
+            <p class="muted" v-if="!safetyCleared||!resultAttachments.length">{{!hasArrival?'请先确认到场':!safetyCleared?'请先完成安全检查':'请上传维修后照片'}}　<button type="button" class="secondary" @click="jump(!hasArrival?0:!safetyCleared?1:3)">前往处理</button></p>
+              <p v-else class="muted">提交后，工单将进入待验收状态。</p>
             <button :disabled="saving||!safetyCleared||!resultAttachments.length" @click="submitRepair">{{saving?'提交中…':'提交维修结果'}}</button>
+            </div>
           </section>
         </template>
         <section v-else-if="currentRound.submission" class="subsection">
@@ -415,4 +454,16 @@ function matchesTask(t:{workOrderNo:string;facilityName:string;regionName:string
 .attachment-list{margin:10px 0}
 .empty{padding:22px;text-align:center;color:var(--muted,#667085)}
 @media(max-width:650px){.task-card{padding:13px}.editor-grid{grid-template-columns:1fr}}
+
+.result-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 22px;margin:20px 0}
+.result-fields label{display:grid;gap:9px;font-weight:600}
+.result-fields textarea{min-height:116px;font-weight:400;box-sizing:border-box}
+.result-shortcuts{grid-column:2}
+.result-shortcuts .quick-terms{display:flex;gap:10px;margin:0;flex-wrap:wrap}
+.result-shortcuts button{margin:0;padding:6px 12px;font-size:13px}
+.result-summary{grid-column:1/-1}
+.result-summary textarea{min-height:88px}
+.result-footer{display:flex;align-items:center;justify-content:space-between;gap:20px;border-top:1px solid var(--line);padding-top:18px}
+.result-footer p{margin:0}
+.result-footer>button{min-width:154px}
 </style>

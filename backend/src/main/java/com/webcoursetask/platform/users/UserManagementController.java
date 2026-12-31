@@ -42,9 +42,10 @@ public class UserManagementController {
             Authentication authentication,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size,
-            @RequestParam(required = false) Long regionId
+            @RequestParam(required = false) Long regionId,
+            @RequestParam(required=false) RoleCode role
     ) {
-        return users.listUsers((AppUserPrincipal) authentication.getPrincipal(), page, size, regionId);
+        return users.listUsers((AppUserPrincipal) authentication.getPrincipal(), page, size, regionId, role);
     }
 
     @PostMapping

@@ -48,7 +48,7 @@ public class GisController {
         @RequestParam(defaultValue="30d") String period,
         @RequestParam(required=false) String from,
         @RequestParam(required=false) String to,
-        @RequestParam(defaultValue="EVENT_COUNT") String metric) {
+        @RequestParam(defaultValue="MONTHLY_PER_100") String metric) {
         var filter = new GisService.HeatmapFilter(regionId,facilityCategoryId,faultCategoryId,
             workOrderStatus,period,from,to,metric);
         return Map.of("data",gis.heatmap(actor,filter));
@@ -63,7 +63,7 @@ public class GisController {
         @RequestParam(defaultValue="30d") String period,
         @RequestParam(required=false) String from,
         @RequestParam(required=false) String to,
-        @RequestParam(defaultValue="EVENT_COUNT") String metric) {
+        @RequestParam(defaultValue="MONTHLY_PER_100") String metric) {
         var filter = new GisService.HeatmapFilter(regionId,facilityCategoryId,faultCategoryId,
             workOrderStatus,period,from,to,metric);
         return Map.of("data",gis.heatmap(actor,filter));

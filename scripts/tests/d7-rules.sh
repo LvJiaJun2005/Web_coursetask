@@ -66,6 +66,6 @@ stale_body=$(jq -nc --argjson active "$active_id" '{expectedActiveVersionId:$act
 request root POST "/api/prediction-rule-versions/$second_draft_id/activations" 409 "$stale_body"
 request root GET /api/prediction-rule-versions/active 200
 check --argjson id "$draft_id" '.data.id==$id'
-login technician ci-technician 'BootstrapAdmin-2026-Strong!'
+login technician ci-technician "$BOOTSTRAP_ADMIN_PASSWORD"
 request technician GET "/api/prediction-rule-versions?page=1&size=20" 403
 echo "D7 rule-version API integration passed: $count HTTP checks; campus activation, second confirmation, stale-version conflict and technician denial verified."

@@ -267,8 +267,8 @@ public class RepairAttachmentService {
         try{
             jdbc.update("""
                 INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-                VALUES (?,?,'WORK_ORDER_REPAIR_ATTACHMENT',?,'SUCCESS',?::jsonb)
-                """,actorId,action,Long.toString(resourceId),json.writeValueAsString(details));
+                VALUES (?,?,'WORK_ORDER_REPAIR_ATTACHMENT',?,'SUCCESS',?::jsonb || ?::jsonb)
+                """,actorId,action,Long.toString(resourceId),json.writeValueAsString(details), com.webcoursetask.platform.auth.AuthAuditService.context());
         }catch(Exception ex){throw new IllegalStateException("Could not record repair evidence audit event.",ex);}
     }
 

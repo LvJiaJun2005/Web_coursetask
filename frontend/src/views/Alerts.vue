@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import Pager from "./Pager.vue"
+import {catalog,type RegionEntry} from "../api"
+import PageHeading from "./PageHeading.vue"
 import RecordSearch from "./RecordSearch.vue"
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -13,7 +16,7 @@ const items = ref<FaultAlert[]>([])
 const selected = ref<FaultAlert | null>(null)
 const actions = ref<FaultAlertAction[]>([])
 const snapshots = ref<FaultAlertSnapshot[]>([])
-const statusFilter = ref('')
+const statusFilter = ref(route.query.todo?'TODO':'')
 const typeFilter = ref('')
 const regionFilter = ref('')
 const actionType = ref('CONFIRM')
@@ -66,17 +69,21 @@ function routeAlertId() {
   return Number.isSafeInteger(id) && id > 0 ? id : null
 }
 
-async function loadList() {
+const listPanel=ref<HTMLElement|null>(null)
+const regions=ref<RegionEntry[]>([])
+const page=ref(1), total=ref(0)
+async function loadList(next=page.value) {
   if (busy.value) return
   busy.value = true
   error.value = ''
-  const params = new URLSearchParams({page:'1',size:'50'})
+  const params = new URLSearchParams({page:String(next),size:'20'})
   if (statusFilter.value) params.set('status',statusFilter.value)
   if (typeFilter.value) params.set('alertType',typeFilter.value)
   if (regionFilter.value.trim()) params.set('regionId',regionFilter.value.trim())
   try {
     const result = await faultAlerts.list(params)
     items.value = result.data.items
+    listPanel.value?.scrollTo(0,0);page.value=result.data.page;total.value=result.data.total
   } catch (e) { error.value = errorMessage(e) }
   finally { busy.value = false }
 }
@@ -124,7 +131,7 @@ async function submitAction() {
     },crypto.randomUUID())
     reason.value = ''
     note.value = ''
-    notice.value = '处置动作已记录，历史记录不会被覆盖。'
+    notice.value = '已保存处置结果。'
     await loadDetail(alertId)
     await loadList()
   } catch (e) { error.value = errorMessage(e) }
@@ -141,6 +148,7 @@ watch(()=>route.query.alertId,()=>{
   else { selected.value=null;actions.value=[];snapshots.value=[] }
 })
 onMounted(async()=>{
+  void catalog.regions().then(data=>regions.value=data).catch(e=>error.value=errorMessage(e))
   await loadList()
   const id = routeAlertId()
   if (id) await loadDetail(id)
@@ -160,8 +168,8 @@ function alertReason(reason:string,note?:string|null){
   <section class="panel alert-page">
     <div class="section-head">
       <div>
-        <span class="eyebrow">风险识别与处置闭环</span>
-        <h1>故障预警中心</h1>
+
+        <PageHeading>故障预警中心</PageHeading>
         
       </div>
       <button class="secondary" :disabled="busy||detailBusy" @click="refresh">刷新</button>
@@ -173,9 +181,9 @@ function alertReason(reason:string,note?:string|null){
     <p v-if="notice" class="notice" role="status">{{notice}}</p>
 
     <div class="alert-layout">
-      <div class="alert-list">    <form class="filters" @submit.prevent="loadList">
+      <div ref="listPanel" class="alert-list">    <form class="filters" @submit.prevent="loadList(1)">
       <label>处置状态
-        <select v-model="statusFilter">
+        <select v-model="statusFilter"><option value="TODO">待处理预警</option>
           <option value="">全部状态</option>
           <option value="PENDING_CONFIRMATION">待确认</option>
           <option value="CONFIRMED">已确认</option>
@@ -193,12 +201,12 @@ function alertReason(reason:string,note?:string|null){
           <option value="REGION_HIGH_RATE">区域高故障率</option>
         </select>
       </label>
-      <label>区域 ID
-        <input v-model="regionFilter" inputmode="numeric" placeholder="可选区域编号">
+      <label>校区
+        <select v-model="regionFilter"><option value="">全部校区</option><option v-for="r in regions" :key="r.id" :value="String(r.id)">{{r.name}}</option></select>
       </label>
       <button class="primary" type="submit" :disabled="busy">查询</button>
     </form>
-        <div class="list-head"><strong>预警记录</strong><span>{{items.length}} 条（最多显示 50 条）</span></div>
+        <div class="list-head"><strong>预警记录</strong><span>{{total+" 条"}}</span></div>
         <p v-if="busy&&!items.length" class="muted">正在加载预警…</p>
         <p v-else-if="!items.length" class="empty">当前筛选条件下没有预警。</p>
         <button v-for="item in items" :key="item.id" class="alert-row"
@@ -208,10 +216,11 @@ function alertReason(reason:string,note?:string|null){
           <span><span class="tag" :data-state="item.status">{{statusName(item.status)}}</span> · 触发 {{item.occurrenceCount}} 次</span>
           <time>{{date(item.lastTriggeredAt)}}</time>
         </button>
+        <Pager compact v-if="total" :page="page" :size="20" :total="total" :busy="busy" @change="loadList($event)" />
       </div>
 
       <div class="alert-detail">
-        <p v-if="!selected&&!detailBusy" class="empty">选择一条预警查看详情、处置历史和预测依据。</p>
+        <p v-if="!selected&&!detailBusy" class="empty">请选择预警</p>
         <p v-if="detailBusy" class="muted">正在加载预警详情…</p>
         <template v-if="selected">
           <div class="detail-head">
@@ -257,9 +266,9 @@ function alertReason(reason:string,note?:string|null){
 
           <section class="subsection">
             <h3>预警依据</h3>
-            <details open><summary>最新触发详情</summary><p>{{pretty(selected.triggerDetails)}}</p></details>
+            <details><summary>最新触发详情</summary><p>{{pretty(selected.triggerDetails)}}</p></details>
             <RecordSearch><div v-for="snapshot in snapshots" :key="snapshot.id" class="history-card">
-              <strong>预测批次 #{{snapshot.runId}} · {{snapshot.riskLevel}}</strong>
+              <strong>预测批次 #{{snapshot.runId}} · {{riskName(snapshot.riskLevel)}}</strong>
               <span>分数：{{snapshot.riskScore===null?'—':snapshot.riskScore}} · {{date(snapshot.snapshotAt)}}</span>
               <details><summary>查看该次依据</summary><p>{{pretty(snapshot.triggerDetails)}}</p></details>
             </div></RecordSearch>

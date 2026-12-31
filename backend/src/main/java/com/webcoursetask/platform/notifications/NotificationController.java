@@ -21,8 +21,10 @@ public class NotificationController {
     public Object list(@AuthenticationPrincipal AppUserPrincipal actor,
         @RequestParam(defaultValue="false") boolean unreadOnly,
         @RequestParam(defaultValue="1") int page,
-        @RequestParam(defaultValue="20") int size) {
-        return Map.of("data", notifications.list(actor, unreadOnly, page, size));
+        @RequestParam(defaultValue="20") int size,
+        @RequestParam(defaultValue="") String search,
+        @RequestParam(defaultValue="") String category) {
+        return Map.of("data", notifications.list(actor, unreadOnly, page, size, search, category));
     }
 
     @PostMapping("/{id}/read")

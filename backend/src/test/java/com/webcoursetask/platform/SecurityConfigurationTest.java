@@ -16,6 +16,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(CsrfController.class)
 @Import({SecurityConfiguration.class, ApiAuthenticationEntryPoint.class, ApiAccessDeniedHandler.class})
 class SecurityConfigurationTest {
+ @org.springframework.test.context.bean.override.mockito.MockitoBean
+ private org.springframework.jdbc.core.JdbcTemplate auditDatabase;
  @Autowired private MockMvc mockMvc;
  @Test void csrfEndpointIssuesReadableCookieForSpa() throws Exception {
   mockMvc.perform(get("/api/auth/csrf")).andExpect(status().isOk()).andExpect(cookie().exists("XSRF-TOKEN")).andExpect(jsonPath("$.data").value(true));

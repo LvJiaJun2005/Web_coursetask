@@ -28,3 +28,20 @@ Thumbs.db
 __pycache__/
 *.pyc
 /var/
+
+# Local datasets, backups and credentials
+/scripts/seed/
+/docs/d8/
+**/D8LocalSeed.java
+*.bundle
+*.bak
+*.sql.gz
+*.p12
+*.pfx
+*.jks
+*.sqlite*
+*.db
+*.csv
+*.xls
+/frontend/public/campus-aerial.png
+/frontend/public/campus-courtyard.png

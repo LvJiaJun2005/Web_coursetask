@@ -54,7 +54,7 @@ public class FaultReportService {
         ofac.name AS "originalFacilityName",s.verified_facility_id AS "verifiedFacilityId",
         vfac.facility_no AS "verifiedFacilityNo",vfac.name AS "verifiedFacilityName",
         r.facility_category_id AS "facilityCategoryId",fc.name AS "facilityCategoryName",
-        r.original_global_category_version_id AS "globalCategoryVersionId",gv.name AS "globalCategoryName",
+        r.original_global_category_version_id AS "globalCategoryVersionId",gv.name AS "globalCategoryName",gv.severity_reference AS "severityReference",
         r.original_region_category_version_id AS "regionCategoryVersionId",rv.name AS "regionCategoryName",
         r.location_text AS "locationText",r.component_text AS "componentText",r.description,
         (SELECT l.link_type FROM app.work_order_report_links l WHERE l.report_id=r.id AND l.status='ACTIVE' LIMIT 1) AS "linkType",
@@ -150,6 +150,20 @@ public class FaultReportService {
     }
 
     @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
+    public List<Long> related(AppUserPrincipal actor,long facilityId) {
+        authorization.assertCurrentActor(actor);
+        requireCampusPermission(actor, "FAULT_REPORT_READ_OWN");
+        return jdbc.queryForList("""
+            SELECT r.id FROM app.fault_reports r JOIN app.fault_report_state s ON s.report_id=r.id
+            WHERE r.reporter_user_id=? AND coalesce(s.verified_facility_id,r.original_facility_id)=?
+              AND (s.status IN ('PENDING_REVIEW','UNDER_REVIEW','PENDING_FACILITY_VERIFICATION') OR EXISTS(
+                SELECT FROM app.work_order_report_links l JOIN app.work_orders w ON w.id=l.work_order_id
+                WHERE l.report_id=r.id AND l.status='ACTIVE' AND w.status NOT IN ('CANCELLED','CLOSED','TERMINATED')))
+            ORDER BY r.id DESC LIMIT 1
+            """,Long.class,actor.id(),facilityId);
+    }
+
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
     public Page list(AppUserPrincipal actor, Long regionId, String status, String q, int page, int size) {
         authorization.assertCurrentActor(actor);
         if (page < 1 || page > 10000 || size < 1 || size > 100) throw new IllegalArgumentException("Invalid pagination.");
@@ -172,7 +186,10 @@ public class FaultReportService {
             where.append(" AND EXISTS(SELECT 1 FROM app.active_region_ancestry a WHERE a.region_id=r.original_region_id AND a.ancestor_id=?)");
             args.add(regionId);
         }
-        if ("INDEPENDENT".equals(status)||"ADDITIONAL".equals(status)){
+        if ("TODO".equals(status) && actor.roleCode()==RoleCode.BUSINESS_ADMIN) {
+            where.append(" AND s.status IN ('PENDING_REVIEW','UNDER_REVIEW','PENDING_FACILITY_VERIFICATION') AND r.original_region_id IN (SELECT a.region_id FROM app.effective_region_permissions p JOIN app.active_region_ancestry a ON p.region_id IS NULL OR p.region_id=a.ancestor_id WHERE p.user_id=? AND p.permission_code= 'FAULT_REPORT_REVIEW') AND coalesce(s.verified_region_id,r.original_region_id) IN (SELECT a.region_id FROM app.effective_region_permissions p JOIN app.active_region_ancestry a ON p.region_id IS NULL OR p.region_id=a.ancestor_id WHERE p.user_id=? AND p.permission_code= 'FAULT_REPORT_REVIEW')");
+            args.add(actor.id()); args.add(actor.id());
+        } else if ("INDEPENDENT".equals(status)||"ADDITIONAL".equals(status)){
             where.append(" AND s.status='LINKED_TO_WORK_ORDER' AND EXISTS (SELECT 1 FROM app.work_order_report_links l WHERE l.report_id=r.id AND l.status='ACTIVE' AND (l.link_type='INITIAL')=?)");
             args.add("INDEPENDENT".equals(status));
         } else if (status != null && !status.isBlank()) {
@@ -361,7 +378,7 @@ public class FaultReportService {
             VALUES (?,?,?,?,?,?,?,?,?::jsonb,?::jsonb,?,?) RETURNING id
             """, Long.class, reportId, actor.id(), decision, current.status(), nextStatus, reason,
             internalNote, publicReason, serialize(before), serialize(after), key, digest);
-        audit(actor.id(), "FAULT_REPORT_REVIEW", reportId, Map.of("decision", decision, "newStatus", nextStatus));
+        audit(actor.id(), "FAULT_REPORT_REVIEW", reportId, Map.of("decision", decision, "newStatus", nextStatus,"fromStatus",current.status(),"reviewId",reviewId,"reason",java.util.Objects.toString(reason,""),"verifiedFacilityId",java.util.Objects.toString(verifiedFacility,""),"rejectReason",java.util.Objects.toString(publicReason,"")));
         return Map.of("id", reviewId, "status", nextStatus, "rowVersion", current.rowVersion() + 1);
     }
 
@@ -599,7 +616,7 @@ public class FaultReportService {
     private void audit(long actorId, String action, long reportId, Map<String,Object> details) {
         jdbc.update("""
             INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-            VALUES (?,?,'FAULT_REPORT',?,'SUCCESS',?::jsonb)
-            """, actorId, action, Long.toString(reportId), serialize(details));
+            VALUES (?,?,'FAULT_REPORT',?,'SUCCESS',?::jsonb || ?::jsonb)
+            """, actorId, action, Long.toString(reportId), serialize(details), com.webcoursetask.platform.auth.AuthAuditService.context());
     }
 }

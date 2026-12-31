@@ -37,6 +37,54 @@ public class QualificationService {
         String description, Boolean requiresExpiry) {}
     public record SubmitRecordRequest(Long regionId, String qualificationCode, String credentialNumber,
         String validFrom, String validUntil, String evidenceDescription) {}
+    public record Grant(long technicianId,long regionId,long qualificationId,String credentialNumber,String validUntil,String reason) {}
+
+    @Transactional(readOnly=true)
+    public List<Map<String,Object>> technicians(AppUserPrincipal actor){
+        authorization.assertCurrentActor(actor);
+        requireRole(actor,RoleCode.BUSINESS_ADMIN);
+        List<Long> regions=authorization.accessibleRegionIds(actor.id(),"TECHNICIAN_QUALIFICATION_REVIEW");
+        if(regions.isEmpty())return List.of();
+        return jdbc.queryForList("""
+            SELECT u.id,u.display_name AS "name",r.id AS "regionId",r.region_name AS "regionName"
+            FROM app.users u JOIN app.user_region_memberships m ON m.user_id=u.id
+            JOIN app.regions r ON r.id=m.region_id
+            WHERE u.role_code='TECHNICIAN' AND u.status='ACTIVE' AND m.membership_type='SERVICE_AREA'
+              AND r.status='ACTIVE' AND r.id IN (""" + String.join(",",java.util.Collections.nCopies(regions.size(),"?"))
+              + ") ORDER BY u.display_name,r.region_name",regions.toArray());
+    }
+
+    @Transactional
+    public Map<String,Object> grant(AppUserPrincipal actor,String requestKey,Grant g){
+        authorization.lockIdentityWrites();
+        authorizeReviewer(actor,g.regionId());
+        String reason=required(g.reason(),1000);
+        String credential=optional(g.credentialNumber(),120);
+        LocalDate until=g.validUntil()==null||g.validUntil().isBlank()?null:date(g.validUntil(),null);
+        String key=fingerprint(List.of("grant",actor.id(),clientKey(requestKey)));
+        String digest=fingerprint(java.util.Arrays.asList(g.technicianId(),g.regionId(),g.qualificationId(),credential,g.validUntil(),reason));
+        Long previous=jdbc.query("SELECT id,request_digest FROM app.technician_qualification_records WHERE technician_user_id=? AND idempotency_key=?",
+            rs->{if(!rs.next())return null;if(!digest.equals(rs.getString(2)))throw new QualificationConflictException();return rs.getLong(1);},g.technicianId(),key);
+        if(previous!=null)return recordDetail(previous);
+        if(!Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS(SELECT 1 FROM app.users u JOIN app.user_region_memberships m ON m.user_id=u.id
+              JOIN app.regions r ON r.id=m.region_id AND r.status='ACTIVE'
+              JOIN app.technician_qualifications t ON t.id=? AND t.status='ACTIVE'
+              WHERE u.id=? AND u.role_code='TECHNICIAN' AND u.status='ACTIVE' AND m.region_id=?
+                AND m.membership_type='SERVICE_AREA' AND (NOT t.requires_expiry OR ?::date IS NOT NULL)
+                AND (t.qualification_type<>'CERTIFICATE' OR ?::text IS NOT NULL)
+                AND (?::date IS NULL OR ?::date>CURRENT_DATE))
+            """,Boolean.class,g.qualificationId(),g.technicianId(),g.regionId(),until,credential,until,until)))
+            throw new QualificationBusinessRuleException("请检查人员服务区域、资质、证书编号及有效期。");
+        Long id=jdbc.query("""
+            INSERT INTO app.technician_qualification_records(technician_user_id,qualification_id,region_id,
+              credential_number,valid_from,valid_until,evidence_description,idempotency_key,request_digest)
+            VALUES(?,?,?,?,CURRENT_DATE,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id
+            """,rs->rs.next()?rs.getLong(1):null,g.technicianId(),g.qualificationId(),g.regionId(),credential,until,reason,key,digest);
+        if(id==null)throw new QualificationBusinessRuleException("该区域已存在相同资质或待审核申请。");
+        return review(actor,id,"\"0\"",key,new ReviewRequest("APPROVE",reason));
+    }
+
     public record ReviewRequest(String decision, String reason) {}
     public record RequirementInput(String qualificationCode, String requirementLevel) {}
     public record PublishRequirementSetRequest(String reason, List<RequirementInput> requirements) {}
@@ -255,6 +303,25 @@ public class QualificationService {
     }
 
     @Transactional(readOnly = true)
+    public List<Map<String,Object>> verifiedDirectory(AppUserPrincipal actor) {
+        authorization.assertCurrentActor(actor);
+        requireRole(actor,RoleCode.BUSINESS_ADMIN);
+        List<Long> regions=authorization.accessibleRegionIds(actor.id(),"TECHNICIAN_QUALIFICATION_REVIEW");
+        if(regions.isEmpty())return List.of();
+        return jdbc.queryForList("""
+            SELECT q.id,q.row_version AS "rowVersion",q.region_id AS "regionId",q.qualification_id AS "qualificationId",u.display_name AS "technicianName",t.name AS "qualificationName",
+              r.region_name AS "regionName",q.valid_until AS "validUntil",u.id AS "technicianUserId"
+            FROM app.technician_qualification_records q
+            JOIN app.users u ON u.id=q.technician_user_id
+            JOIN app.technician_qualifications t ON t.id=q.qualification_id
+            JOIN app.regions r ON r.id=q.region_id
+            WHERE u.status='ACTIVE' AND u.role_code='TECHNICIAN' AND q.status='VERIFIED'
+              AND q.valid_from<=CURRENT_DATE AND (q.valid_until IS NULL OR q.valid_until>=CURRENT_DATE)
+              AND q.region_id IN (""" + String.join(",",java.util.Collections.nCopies(regions.size(),"?"))
+              + ") ORDER BY u.display_name,r.region_name,t.name",regions.toArray());
+    }
+
+    @Transactional(readOnly=true)
     public List<Map<String,Object>> reviewQueueAll(AppUserPrincipal actor) {
         authorization.assertCurrentActor(actor);
         requireRole(actor,RoleCode.BUSINESS_ADMIN);
@@ -581,8 +648,8 @@ public class QualificationService {
     private void audit(long actor,String action,long resource,Map<String,Object> details) {
         jdbc.update("""
             INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-            VALUES (?,?,'TECHNICIAN_QUALIFICATION',?,'SUCCESS',?::jsonb)
-            """,actor,action,Long.toString(resource),serialize(details));
+            VALUES (?,?,'TECHNICIAN_QUALIFICATION',?,'SUCCESS',?::jsonb || ?::jsonb)
+            """,actor,action,Long.toString(resource),serialize(details), com.webcoursetask.platform.auth.AuthAuditService.context());
     }
 
     private void lockIdempotency(String scope) {

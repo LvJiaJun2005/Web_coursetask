@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {ref, onBeforeUnmount} from 'vue'
 import {faultReports, repairs, errorMessage} from '../api'
-const props=defineProps<{file:{id:number;fileName:string};reportId?:number;roundId?:number}>()
+const props=defineProps<{file:{id:number;fileName:string};reportId?:number;roundId?:number; thumbnail?:boolean}>()
 const dialog=ref<HTMLDialogElement>()
 const url=ref('')
 const error=ref('')
@@ -26,10 +26,20 @@ async function open(){
     url.value=URL.createObjectURL(blob)
   }catch(e){if(request===generation)error.value=errorMessage(e)}
 }
-onBeforeUnmount(reset)
+import {onMounted} from 'vue'
+const thumb=ref('')
+onMounted(async()=>{
+ if(!props.thumbnail||!props.roundId)return
+ const key=generation
+ try{
+ const blob=await repairs.downloadAttachment(props.roundId,props.file.id)
+ if(key===generation&&['image/jpeg','image/png'].includes(blob.type))thumb.value=URL.createObjectURL(blob)
+ }catch{ /* Original preview remains available. */ }
+})
+onBeforeUnmount(()=>{reset();if(thumb.value)URL.revokeObjectURL(thumb.value)})
 </script>
 <template>
-  <button type="button" class="secondary" @click="open">在线预览</button>
+  <button type="button" class="secondary" @click="open"><img v-if="thumb" :src="thumb" alt="" style="display:block;width:150px;height:100px;object-fit:cover;margin-bottom:8px">在线预览</button>
   <Teleport to="body">
     <dialog ref="dialog" class="attachment-preview" aria-label="附件预览" @close="reset" @click.self="dialog?.close()">
       <div class="preview-header">

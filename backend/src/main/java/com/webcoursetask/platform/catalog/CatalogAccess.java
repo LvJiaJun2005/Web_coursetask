@@ -45,8 +45,18 @@ public class CatalogAccess {
     void audit(AppUserPrincipal actor,String action,String type,long id,String reason) {
         jdbc.update("""
           INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-          VALUES (?,?,?,?,'SUCCESS',jsonb_build_object('reason',?))
-          """,actor.id(),action,type,Long.toString(id),reason);
+          VALUES (?,?,?,?,'SUCCESS',jsonb_build_object('reason',?) || ?::jsonb || coalesce(
+           case ?::text
+            when 'FACILITY' then (select jsonb_build_object('facility',facility_no||' · '||name,'status',status,'regionId',region_id,'location',location_text) ||
+               coalesce((select jsonb_build_object('oldName',snapshot->>'name','oldLocation',snapshot->>'locationText','oldStatus',snapshot->>'status','oldRegion',snapshot->>'regionId')
+                 from app.facility_history where facility_id=f.id and version<f.row_version order by version desc limit 1),'{}'::jsonb)
+               from app.facilities f where f.id=?)
+            when 'REGION' then (select jsonb_build_object('area',region_name,'code',region_code,'status',status) from app.regions where id=?)
+            when 'FACILITY_CATEGORY' then (select jsonb_build_object('category',name,'code',code,'status',status) from app.facility_categories where id=?)
+            when 'FAULT_CATEGORY' then (select jsonb_build_object('category',name,'versionNo',version,'status',status) from app.fault_category_versions where category_id=? order by version desc limit 1)
+            when 'REGION_FAULT_CATEGORY' then (select jsonb_build_object('code',code,'regionId',region_id,'versionNo',current_version) from app.region_fault_categories where id=?)
+           end,'{}'::jsonb))
+          """,actor.id(),action,type,Long.toString(id),reason, com.webcoursetask.platform.auth.AuthAuditService.context(),type,id,id,id,id,id);
     }
 
     boolean exists(String sql,Object... args) {

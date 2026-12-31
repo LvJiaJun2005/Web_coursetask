@@ -30,7 +30,7 @@ function csrfCookie() {
   const raw = document.cookie.split(';').map(s => s.trim()).find(s => s.startsWith('XSRF-TOKEN='))
   return raw ? decodeURIComponent(raw.slice('XSRF-TOKEN='.length)) : ''
 }
-async function request<T>(path: string, method = 'GET', body?: unknown, version?: number, anonymous = false, key?: string): Promise<T> {
+export async function request<T>(path: string, method = 'GET', body?: unknown, version?: number, anonymous = false, key?: string): Promise<T> {
   const headers = new Headers({ Accept: 'application/json' })
   if (method !== 'GET') {
     let token = csrfCookie()
@@ -51,7 +51,8 @@ async function request<T>(path: string, method = 'GET', body?: unknown, version?
     if (response.status === 401 && !anonymous) onUnauthorized()
     throw new ApiError(response.status, data?.error?.code || 'HTTP_ERROR', data?.error?.message)
   }
-  if (response.status === 204) return undefined as T
+  if(method!=='GET'&&!path.startsWith('/auth/')&&!path.startsWith('/notifications/'))window.dispatchEvent(new Event('campus-tasks'))
+  if (response.status === 204 || response.headers.get("content-length")==="0") return undefined as T
   return JSON.parse(await response.text(), (k,v)=>['name','regionName','originalRegionName','verifiedRegionName','targetRegionName','region'].includes(k)&&v==='军工路北校区（演示区）'?'军工路北校区':v) as T
 }
 export const api = {
@@ -64,7 +65,7 @@ export const api = {
   session: () => request<Session>('/auth/session', 'GET', undefined, undefined, true),
   login: (username: string, password: string, remember=false,code="") => request<Session>('/auth/login', 'POST', { username, password, ...(code?{code}:{}), ...(remember?{remember}: {}) }, undefined, true),
   logout: () => request<void>('/auth/logout', 'POST'),
-  users: (page: number, region?: number) => request<UserPage>('/users?' + new URLSearchParams({ page: String(page), size: '20', ...(region ? { regionId: String(region) } : {}) })),
+  users: (page: number, region?: number,role?:Role|'') => request<UserPage>('/users?' + new URLSearchParams({ page: String(page), size: '20', ...(role?{role}:{}), ...(region ? { regionId: String(region) } : {}) })),
   createUser: (body: unknown) => request<{data: User}>('/users', 'POST', body),
   updateUser: (id: number, version: number, body: unknown) => request<{data: User}>('/users/' + id, 'PATCH', body, version),
   status: (id: number, body: unknown) => request<{data: User}>('/users/' + id + '/status-changes', 'POST', body),
@@ -79,6 +80,7 @@ export const api = {
 export function errorMessage(error: unknown, login = false): string {
   if (!(error instanceof ApiError)) return '服务连接失败，请检查网络或后端运行状态后重试。'
   if(error.status===429)return '尝试过多，请在 15 分钟后重试。'
+  if(error.code==='OTP_INVALID')return '动态码无效，请核对后重试。'
   if(error.code==='OTP_REQUIRED')return '此账号已启用双重验证，请填写动态码。'
   if(error.code==='OTP_RECOVERED')return '恢复码已使用，请重新登录并绑定验证器。'
   if (error.status === 401) return login ? '账号或密码错误。' : '登录状态已失效，请重新登录。'
@@ -209,6 +211,7 @@ export interface FaultReportAttachment {
   id:number;fileName:string;mediaType:'image/jpeg'|'image/png';byteSize:number;width:number;height:number;createdAt:string
 }
 export interface FaultReportDetail extends FaultReportSummary {
+  severityReference?:string|null;
   reporterDisplayName?:string;
   supplements:{id:number;content:string;createdAt:string;actorDisplayName?:string}[];
   reviews:{id:number;decision:string;oldStatus?:string;newStatus:string;reason?:string;internalNote?:string;
@@ -234,7 +237,7 @@ export interface WorkOrderPage {
   items:{id:number;workOrderNo:string;facilityId:number;facilityNo:string;facilityName:string;
     regionId:number;regionName:string;facilityCategoryId:number;facilityCategoryName:string;
     faultCategoryId:number;faultCategoryCode:string;faultCategoryName:string;
-    priority:'NORMAL'|'HIGH'|'URGENT';status:string;acceptanceUserId:number;
+    priority:'NORMAL'|'HIGH'|'URGENT';status:string;acceptanceUserId:number|null;
     linkedReportCount:number;createdAt:string;updatedAt:string;rowVersion:number}[];
   total:number;page:number;size:number
 }
@@ -250,21 +253,23 @@ export interface WorkOrderDetail {
   faultCategoryCode:string;faultCategoryName:string;globalCategoryVersionId:number;
   regionCategoryVersionId:number|null;eventDescription:string;priority:'NORMAL'|'HIGH'|'URGENT';
   status:string;createdBy:number;createdByName:string;technicianUserId:number|null;technicianName:string|null;
-  acceptanceUserId:number;acceptanceName:string;createdAt:string;updatedAt:string;rowVersion:number;
+  acceptanceUserId:number|null;acceptanceName:string|null;createdAt:string;updatedAt:string;rowVersion:number;
   reportLinks:WorkOrderLinkView[];
   priorityHistory:{id:number;oldPriority:string;newPriority:string;reason:string;createdAt:string;actorName:string}[];
   linkCorrections:{id:number;reportId:number;reportNo:string;sourceWorkOrderId:number;sourceWorkOrderNo:string;
     targetWorkOrderId:number;targetWorkOrderNo:string;reason:string;createdAt:string;actorName:string}[];
   events:{id:number;eventCode:string;details:Record<string,unknown>;createdAt:string;actorName:string}[]
 }
-export interface AcceptanceAssignee {id:number;displayName:string}
+export interface AcceptanceAssignee {activeTaskCount:number;id:number;displayName:string}
 export interface DispatchCandidate {
+  qualifications:string|null;missing:string|null;
   id:number;username:string;displayName:string;status:'ACTIVE';activeTaskCount:number;
   qualificationAssessment:'NOT_REQUIRED'|'MATCHED'|'MISSING'|'NOT_CONFIGURED'|string;
   requiredQualificationCount:number;matchedRequiredQualificationCount:number;
   preferredQualificationCount:number;matchedPreferredQualificationCount:number
 }
 export interface DispatchCandidateResult {
+  requirements:{name:string;level:string}[];
   workOrderId:number;workOrderNo:string;status:string;normalFailureCount:number;
   forceDispatchRecommended:boolean;qualificationAssessmentConfigured:boolean;qualificationRequirementSetId:number|null;candidates:DispatchCandidate[]
 }
@@ -277,6 +282,7 @@ export interface WorkOrderAssignmentHistory {
   workOrderId:number;normalFailureCount:number;forceDispatchRecommended:boolean;items:WorkOrderAssignment[]
 }
 export interface TechnicianAssignment {
+  reworkReason?:string|null;
   assignmentId:number;workOrderId:number;workOrderRowVersion:number;assignmentNo:number;assignmentMode:'NORMAL'|'FORCED';
   assignmentStatus:'PENDING_RESPONSE'|'ACCEPTED';assignedAt:string;responseDeadline:string|null;note:string|null;
   workOrderNo:string;workOrderStatus:string;priority:'NORMAL'|'HIGH'|'URGENT';eventDescription:string;
@@ -309,6 +315,7 @@ export interface QualificationRequirementSet {
   status:'CURRENT'|'RETIRED';reason:string;createdAt:string;requirements:QualificationRequirement[]
 }
 export interface TechnicianRepairTask {
+  reworkReason?:string|null;
   workOrderId:number;workOrderNo:string;workOrderStatus:'IN_PROGRESS'|'PENDING_ACCEPTANCE';workOrderRowVersion:number;
   priority:'NORMAL'|'HIGH'|'URGENT';eventDescription:string;facilityNo:string;facilityName:string;regionName:string;
   repairRoundId:number;roundNo:number;roundStatus:'IN_PROGRESS'|'SUBMITTED';roundRowVersion:number;
@@ -384,7 +391,7 @@ export interface NotificationItem {
   id:number;categoryCode:'WORK_ORDER_PROGRESS'|'SYSTEM';notificationCode:string;title:string;message:string;
   resourceType:'WORK_ORDER'|'WORK_ORDER_ASSIGNMENT'|'FAULT_ALERT'|'FAULT_REPORT';resourceId:number;createdAt:string;readAt:string|null;changed?:boolean
 }
-export interface NotificationPage {items:NotificationItem[];unreadCount:number;page:number;size:number}
+export interface NotificationPage {total:number;items:NotificationItem[];unreadCount:number;page:number;size:number}
 export const faultReports={
   regions:()=>request<DataEnvelope<ReportRegion[]>>('/report-options/regions'),
   options:(regionId?:number)=>request<DataEnvelope<FaultCategoryOption[]>>('/fault-categories'+(regionId===undefined?'':'?regionId='+regionId)),
@@ -417,8 +424,8 @@ export const faultReports={
   publishRegional:(regionId:number,id:number,version:number,body:unknown,key:string)=>request<DataEnvelope<{id:number}>>('/admin/regions/'+regionId+'/fault-categories/'+id+'/versions','POST',body,version,false,key),
 }
 export const notifications={
-  list:(unreadOnly=false,page=1,size=20)=>
-    request<DataEnvelope<NotificationPage>>('/notifications?unreadOnly='+unreadOnly+'&page='+page+'&size='+size),
+  list:(unreadOnly=false,page=1,size=20,search='',category='')=>
+    request<DataEnvelope<NotificationPage>>('/notifications?unreadOnly='+unreadOnly+'&page='+page+'&size='+size+'&search='+encodeURIComponent(search)+'&category='+encodeURIComponent(category)),
   markRead:(id:number)=>
     request<DataEnvelope<NotificationItem>>('/notifications/'+id+'/read','POST',{}),
 }
@@ -433,6 +440,9 @@ export const technicianQualifications={
   records:(technicianId:number)=>request<DataEnvelope<TechnicianQualificationRecord[]>>('/technicians/'+technicianId+'/qualifications'),
   submit:(technicianId:number,body:{qualificationId:number;regionId:number;credentialNumber:string|null;validFrom:string;validUntil:string|null;evidenceDescription:string},key:string)=>
     request<DataEnvelope<TechnicianQualificationRecord>>('/technicians/'+technicianId+'/qualifications','POST',body,undefined,false,key),
+  technicians:()=>request<DataEnvelope<{id:number;name:string;regionId:number;regionName:string}[]>>('/technician-qualification-records/technicians'),
+  grant:(body:{technicianId:number;qualificationId:number;regionId:number;credentialNumber:string;reason:string;validUntil:string},key:string)=>request('/technician-qualification-records/grants','POST',body,undefined,false,key),
+  verified:()=>request<DataEnvelope<Pick<TechnicianQualificationReviewRecord,'id'|'rowVersion'|'regionId'|'technicianName'|'technicianUserId'|'regionName'|'qualificationName'|'validUntil'>[]>>('/technician-qualification-records/verified'),
   pending:()=>request<DataEnvelope<TechnicianQualificationReviewRecord[]>>('/technician-qualification-records/pending'),
   review:(id:number,version:number,body:{decision:'APPROVE'|'REJECT'|'REVOKE';reason:string},key:string)=>
     request<DataEnvelope<TechnicianQualificationRecord>>('/technician-qualification-records/'+id+'/reviews','POST',body,version,false,key),
@@ -494,7 +504,7 @@ export const workOrders={
   acceptors:(regionId:number)=>request<DataEnvelope<AcceptanceAssignee[]>>('/work-order-assignees?regionId='+regionId),
   list:(params:URLSearchParams)=>request<DataEnvelope<WorkOrderPage>>('/work-orders?'+params.toString()),
   detail:(id:number)=>request<DataEnvelope<WorkOrderDetail>>('/work-orders/'+id),
-  create:(body:{reportId:number;priority:string;acceptanceUserId:number;reason:string;reviewedCandidateIds:number[]},version:number,key:string)=>
+  create:(body:{reportId:number;priority:string;reason:string;reviewedCandidateIds:number[]},version:number,key:string)=>
     request<DataEnvelope<WorkOrderDetail>>('/work-orders','POST',body,version,false,key),
   linkExisting:(workOrderId:number,body:{reportId:number;reason:string},version:number,key:string)=>
     request<DataEnvelope<{id:number;workOrderId:number;reportId:number}>>('/work-orders/'+workOrderId+'/report-links','POST',body,version,false,key),
@@ -559,6 +569,7 @@ export interface GisHeatmapRegion {
   affectedFacilityCount: number | null
   inServiceFacilityCount: number | null
   eventRatePer100Facilities: number | null
+  monthlyPer100: number | null
   openWorkOrderCount: number | null
   coordinateCoveragePercent?: number | null
   coordinateVerifiedCount?: number | null

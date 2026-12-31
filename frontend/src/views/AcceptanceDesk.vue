@@ -1,4 +1,8 @@
 <script setup lang="ts">
+const recordNames:Record<string,string>={TASK_ACCEPTED:'确认接收派单',STARTED:'开始维修',ARRIVAL_CONFIRMED:'到场确认',INSPECTION:'现场检查',MEASURE:'测量记录',NOTE:'维修备注',CORRECTION:'记录更正'}
+const outcomeNames:Record<string,string>={PASS:'符合要求',FAIL:'未通过',NOT_APPLICABLE:'不适用'}
+import {useDraft,bindDraft} from '../draft'
+import PageHeading from "./PageHeading.vue"
 import AttachmentPreview from "./AttachmentPreview.vue"
 import { computed, onMounted, ref } from 'vue'
 import { acceptance, repairs } from '../api'
@@ -10,8 +14,8 @@ const detail=ref<AcceptanceDetail|null>(null)
 const rounds=ref<RepairRound[]>([])
 const attachments=ref<RepairAttachment[]>([])
 const checks=ref<AcceptanceCheckAnswer[]>([])
-const opinion=ref('已核对维修结果、现场证据及安全记录。')
-const rejectionReason=ref('')
+const opinion=useDraft('opinion',()=>detail.value?.latestRound?.id)
+const rejectionReason=useDraft('reject',()=>detail.value?.latestRound?.id)
 const loading=ref(false)
 const submitting=ref(false)
 const error=ref('')
@@ -88,8 +92,8 @@ async function loadDetail(id:number) {
     checks.value=detailResult.data.checkItems.map(item=>({
       itemCode:item.itemCode,result:'PASS',note:null
     }))
-    opinion.value='已核对维修结果、现场证据及安全记录。'
-    rejectionReason.value=''
+
+
   } catch(e) {if(selectedId.value!==id)return;error.value=explainError(e);detail.value=null;rounds.value=[];attachments.value=[]}
 }
 
@@ -130,6 +134,7 @@ async function submitDecision(value:'ACCEPT'|'REJECT') {
     const key=commandKey(scope,payload)
     await acceptance.decide(selectedId.value,detail.value.rowVersion,body,key)
     clearCommandKey(scope,payload)
+    opinion.value=rejectionReason.value=''
     notice.value=value==='ACCEPT'?'验收通过，工单已关闭。':'验收未通过，工单已进入返修流程。'
     await loadPending()
     if(!tasks.value.length)detail.value=null
@@ -146,7 +151,7 @@ const queryText=ref('')
     <div class="section-head">
       <div>
         <span class="eyebrow">专业验收</span>
-        <h1>我的待验收工单</h1>
+        <PageHeading>我的待验收工单</PageHeading>
         
       </div>
       <button class="secondary" :disabled="loading" @click="loadPending()">刷新任务</button>
@@ -157,10 +162,10 @@ const queryText=ref('')
     <div class="acceptance-layout">
       <aside class="panel task-list">
         <div class="middle-search"><div class="section-head"><h2>待验收列表</h2><span class="count">{{tasks.length}}</span></div>
-        <input v-model.trim="queryText" placeholder="工单、设施、校区或维修人员"></div>
+        <input data-guide-field="queryText" v-model.trim="queryText" placeholder="工单、设施、校区或维修人员"></div>
         <button v-for="task in tasks.filter(x=>[x.workOrderNo,x.facilityName,x.facilityNo,x.regionName,x.technicianName].join().toLowerCase().includes(queryText.toLowerCase()))" :key="task.workOrderId" type="button"
           class="task-item" :class="{selected:selectedId===task.workOrderId}"
-          @click="selectTask(task.workOrderId)">
+          data-tip="inspect" @click="selectTask(task.workOrderId)">
           <strong>{{task.workOrderNo}}</strong>
           <span>{{task.facilityName}} · {{task.facilityNo}}</span>
           <span>{{task.regionName}} · 第 {{task.roundNo}} 轮</span>
@@ -199,7 +204,7 @@ const queryText=ref('')
         <section v-if="selectedRound" class="editor">
           <h3>维修过程与安全记录</h3>
           <div v-for="record in selectedRound.records" :key="record.id" class="timeline-entry">
-            <strong>{{record.recordType}}</strong><span>{{new Date(record.createdAt).toLocaleString()}}</span>
+            <strong>{{recordNames[record.recordType] || '维修记录'}}</strong><span>{{new Date(record.createdAt).toLocaleString()}}</span>
             <p>{{record.content}}</p>
           </div>
           <p v-if="selectedRound.safetyAssessment" class="notice">
@@ -207,19 +212,23 @@ const queryText=ref('')
           </p>
           <ul v-if="selectedRound.safetyAssessment" class="safety-list">
             <li v-for="item in selectedRound.safetyAssessment.checks" :key="item.itemCode">
-              {{item.label}}：{{item.outcome}}<small v-if="item.explanation">（{{item.explanation}}）</small>
+              {{item.label}}：{{outcomeNames[item.outcome] || '待核实'}}<small v-if="item.explanation">（{{item.explanation}}）</small>
             </li>
           </ul>
         </section>
 
         <section class="editor">
           <h3>维修证据</h3>
-          <ul v-if="attachments.length" class="evidence-list">
-            <li v-for="item in attachments" :key="item.id">
-              <span>{{item.fileName}} · {{item.evidenceType==='ARRIVAL'?'到场照片':'维修结果照片'}}</span>
-              <AttachmentPreview :file="item" :round-id="item.repairRoundId" />
-            </li>
-          </ul>
+          <div v-if="attachments.length" class="evidence-compare">
+            <div v-for="kind in ['ARRIVAL','REPAIR_RESULT']" :key="kind">
+              <h4>{{kind==='ARRIVAL'?'到场现场':'维修完成后'}}</h4>
+              <p v-if="!attachments.some(a=>a.evidenceType===kind)">暂无照片</p>
+              <div v-for="item in attachments.filter(a=>a.evidenceType===kind)" :key="item.id">
+                <AttachmentPreview thumbnail :file="item" :round-id="item.repairRoundId" />
+                <small>{{item.fileName}}</small>
+              </div>
+            </div>
+          </div>
           <p v-else class="muted">当前轮次没有可查看的已发布证据。</p>
         </section>
 
@@ -242,11 +251,13 @@ const queryText=ref('')
               placeholder="填写原因或证据说明"
               @input="setCheckNote(checkFor(item.itemCode),($event.target as HTMLTextAreaElement).value)" />
           </div>
-          <label>验收意见<textarea v-model="opinion" maxlength="2000" required /></label>
-          <label>返修原因（验收不通过时必填）<textarea v-model="rejectionReason" maxlength="1000" /></label>
+          <button type="button" class="secondary" v-if="!failedCount&&!opinion" @click="opinion='已核对维修结果、现场证据及安全记录。'">填入常用核对意见</button>
+          <label>验收意见<textarea data-guide-field="opinion" v-model="opinion" maxlength="2000" required /></label>
+          <template v-if="failedCount"><div class="quick-terms"><button type="button" class="secondary" v-for="t in ['故障仍存在','维修质量不达标','存在安全隐患','结果与现场不符']" :key="t" @click="rejectionReason+=(rejectionReason?'，':'')+t">{{t}}</button></div><label>返修原因（必填）<textarea data-guide-field="rejectionReason" v-model="rejectionReason" maxlength="1000" /></label></template>
+          <p v-if="!opinion.trim()||(!canAccept&&!canReject)" class="muted">{{!opinion.trim()?'请填写验收意见':failedCount&&!rejectionReason.trim()?'请说明返修原因':'请补全未通过或不适用项目的说明'}}</p>
           <div class="actions">
             <button :disabled="submitting||!canAccept||!opinion.trim()" @click="submitDecision('ACCEPT')">验收通过并关闭工单</button>
-            <button class="secondary danger" :disabled="submitting||!canReject||!opinion.trim()" @click="submitDecision('REJECT')">验收不通过，退回返修</button>
+            <button v-if="failedCount" class="secondary danger" :disabled="submitting||!canReject||!opinion.trim()" @click="submitDecision('REJECT')">验收不通过，退回返修</button>
           </div>
         </section>
       </main>

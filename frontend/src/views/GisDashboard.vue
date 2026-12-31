@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import PageHeading from "./PageHeading.vue"
 import campusReference from "./campusReference.json"
 import RecordSearch from "./RecordSearch.vue"
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import {useRouter} from 'vue-router'
+import {useRouter,onBeforeRouteLeave} from 'vue-router'
 import * as L from 'leaflet'
 import type * as GeoJSON from 'geojson'
 import * as echarts from 'echarts/core'
@@ -35,7 +36,17 @@ type MapListItem = {
 
 const auth = useAuth()
 const period = ref('30d')
-const metric = ref('EVENT_COUNT')
+const metric = ref('MONTHLY_PER_100')
+import {catalog as optionsApi, faultReports as faultApi, type RegionEntry,type FaultCategoryOption} from '../api'
+const areas=ref<{id:number;name:string}[]>([])
+const kinds=ref<RegionEntry[]>([])
+const faults=ref<FaultCategoryOption[]>([])
+onMounted(async()=>{
+ const [a,k,f]=await Promise.allSettled([optionsApi.regions(),optionsApi.categories(),faultApi.options()])
+ if(a.status==='fulfilled')areas.value=a.value.filter(x=>x.status==='ACTIVE')
+ if(k.status==='fulfilled')kinds.value=k.value.filter(x=>x.status==='ACTIVE')
+ if(f.status==='fulfilled')faults.value=f.value.data
+})
 const regionId = ref('')
 const fromDate = ref('')
 const toDate = ref('')
@@ -68,8 +79,15 @@ const facilityQuery = ref('')
 const facilityCategory = ref('')
 const facilityKinds = computed(() => [...new Set((mapData.value?.facilities.features ?? [])
   .map(f => String(f.properties?.categoryName || '未分类')))].sort((a,b) => a.localeCompare(b,'zh-CN')))
+const showMine=ref(false)
 const featureList = computed<MapListItem[]>(() => {
   if (!mapData.value) return []
+  if(showMine.value && auth.session.roleCode==='CAMPUS_USER'){
+    return mapData.value.workOrders.features.map(feature=>({
+      key:'order-'+feature.id,kind:'工单',title:String(feature.properties?.workOrderNo),
+      subtitle:String(feature.properties?.facilityName)+' · '+translated('status',feature.properties?.status),feature
+    }))
+  }
   const facilities = mapData.value.facilities.features.map(feature => ({
     key: 'facility-' + String(feature.id),
     kind: '设施',
@@ -104,18 +122,9 @@ const heatLabels:Record<string,string> = {
   LOW:'低热度', GUARDED:'较低热度', ELEVATED:'中等热度', HIGH:'高热度', CRITICAL:'极高热度',
   SUPPRESSED:'样本不足', NO_DATA:'暂无数据'
 }
-const heatColors: Record<string, string> = {
-  LOW: '#2563eb',
-  GUARDED: '#14b8a6',
-  ELEVATED: '#fac533',
-  HIGH: '#f97316',
-  CRITICAL: '#be123c',
-  SUPPRESSED: '#e5e7eb',
-  NO_DATA: '#e5e7eb',
-}
 const orderColors: Record<string, string> = {
   PENDING_DISPATCH: '#f59e0b',
-  DISPATCHED: '#3b82f6',
+  DISPATCHED: '#ffe31a',
   IN_PROGRESS: '#0d9488',
   PENDING_ACCEPTANCE: '#8b5cf6',
   REWORKING: '#ea580c',
@@ -305,7 +314,7 @@ function ensureMap() {
   map.on('click',e=>{if(picking.value)void pick(e.latlng)})
   map.on('popupclose',()=>{highlight?.remove();activeKey.value=''})
   map.createPane('campus').style.zIndex = '250'
-  void loadCampus()
+  initialCampus = loadCampus()
   L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(map)
   const keys: LayerKey[] = ['boundaries', 'heatmap', 'facilities', 'workOrders', 'quality', 'risk', 'alerts']
   for (const key of keys) layerGroups[key] = L.layerGroup()
@@ -369,7 +378,7 @@ function addFeatureCollection(
 function addHeatmapLayer() {
   if (!heatmapData.value) return
   const counts=heatmapData.value.density
-  if(counts && heatmapData.value.metric!=='EVENT_RATE_PER_100'){
+  if(counts){
     const density=counts.map(a=>counts.reduce((n,b)=>n+b.weight*Math.exp(-Math.pow(L.latLng(a.lat,a.lng).distanceTo([b.lat,b.lng])/75,2)),0))
     const peak=Math.max(1,...density)
     counts.forEach((a,i)=>{
@@ -381,36 +390,7 @@ function addHeatmapLayer() {
     })
     return
   }
-  const features: GeoJSON.Feature[] = heatmapData.value.regions
-    .filter(region => region.geometry !== null)
-    .map(region => ({
-      type: 'Feature',
-      id: `${region.regionId}:${region.boundaryVersionId ?? 'none'}`,
-      geometry: region.geometry as unknown as GeoJSON.Geometry,
-      properties: region as unknown as GeoJSON.GeoJsonProperties,
-    }))
-  const collection: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features }
-  addGeoJson('heatmap', collection, {
-    style: feature => {
-      const properties = (feature?.properties ?? {}) as Record<string, unknown>
-      const level = String(properties.heatLevel ?? 'NO_DATA').toUpperCase()
-      return {
-        color: '#475569',
-        weight: properties.currentBoundaryVersion === true ? 2 : 1.5,
-        fillColor: heatColors[level] ?? heatColors.NO_DATA,
-        fillOpacity: properties.currentBoundaryVersion === true ? 0.68 : 0.42,
-        dashArray: properties.currentBoundaryVersion === true ? undefined : '6 4',
-      }
-    },
-    onEachFeature: (feature, layer) => {
-      layer.on('click', (e:L.LeafletMouseEvent) => {
-        if(picking.value){void pick(e.latlng);return}
-        L.DomEvent.stopPropagation(e.originalEvent)
-        onFeatureClick(feature)
-        showPoint(e.latlng,featureProperties(feature))
-      })
-    },
-  })
+
 }
 
 function addPointCollection(
@@ -422,10 +402,16 @@ function addPointCollection(
     pointToLayer: (feature, latlng) => {
       const properties = (feature.properties ?? {}) as Record<string, unknown>
       const color = colorFor(properties)
+      if(key==='workOrders' && properties.status==='DISPATCHED'){
+        return L.marker(latlng,{bubblingMouseEvents:false,title:'已派单',icon:L.divIcon({
+          className:'dispatch-pin',iconSize:[20,20],
+          html:'<span style="display:block;width:14px;height:14px;margin:3px;transform:rotate(45deg);background:'+color+';border:2px solid #674b05;box-shadow:0 0 0 2px white"></span>'
+        })})
+      }
       return L.circleMarker(latlng, {
         bubblingMouseEvents:false,
         radius: key === 'quality' ? 8 : key === 'workOrders' ? 7 : 6,
-        color,
+        color:key==='workOrders'?'#fff':color,
         fillColor: color,
         fillOpacity: 0.9,
         weight: 2,
@@ -577,10 +563,10 @@ function focusFeature(item: MapListItem) {
 function selectedTimeRange(): { from: string; to: string } {
   if (period.value === 'custom') {
     if (!fromDate.value || !toDate.value) {
-      throw new Error('自定义统计周期必须填写开始日期和结束日期（结束日期不含）。')
+      throw new Error('自定义统计周期必须填写开始日期和结束日期。')
     }
     const from = new Date(fromDate.value + 'T00:00:00+08:00')
-    const to = new Date(toDate.value + 'T00:00:00+08:00')
+    const to = new Date(Date.parse(toDate.value + 'T00:00:00+08:00')+86400000)
     if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || from >= to) {
       throw new Error('自定义统计周期无效，请检查日期范围。')
     }
@@ -658,26 +644,42 @@ function renderCharts() {
   if (trendElement.value && !trendChart) trendChart = echarts.init(trendElement.value)
   if (categoryElement.value && !categoryChart) categoryChart = echarts.init(categoryElement.value)
 
-  const trend = heatmapData.value.trend
+  const {trend,period}=heatmapData.value
+  // SQL groups by local calendar day; absent groups have no events. Explicit nulls are suppressed.
+  const fmt=new Intl.DateTimeFormat('sv-SE',{timeZone:period.timeZone,year:'numeric',month:'2-digit',day:'2-digit'})
+  const day=(date:string)=>Date.parse(fmt.format(new Date(date))+'T00:00:00Z')
+  const counts=new Map(trend.map(r=>[day(r.bucket),r.eventCount]))
+  const labels:string[]=[],values:(number|null)[]=[]
+  const last=day(new Date(Date.parse(period.to)-1).toISOString())
+  if(trend.length)for(let d=day(period.from);d<=last;d+=86400000){
+    labels.push(new Date(d).toISOString().slice(0,10))
+    values.push(counts.has(d)?counts.get(d)!:0)
+  }
   trendChart?.setOption({
     animationDuration: 250,
-    tooltip: { trigger: 'axis' },
+    tooltip: { trigger: 'axis',formatter:(params:unknown)=>{
+      const i=(params as {dataIndex:number}[])[0]?.dataIndex
+      return i===undefined?'':labels[i]+'<br>故障事件　'+(values[i]===null?'未公开':values[i]+' 起')
+    } },
     grid: { left: 42, right: 18, top: 22, bottom: 48, containLabel: true },
     xAxis: {
       type: 'category',
-      data: trend.map(row => String(row.bucket).slice(5, 10)),
+      data: labels.map(date=>date.slice(5)),
       axisLabel: { color: '#64748b', rotate: 25 },
       boundaryGap: false,
     },
     yAxis: { type: 'value', min: 0, minInterval: 1, axisLabel: { color: '#64748b' } },
     series: [{
+      type:'line',connectNulls:true,silent:true,showSymbol:false,z:1,
+      lineStyle:{type:'dashed',width:2,color:'#5382bb'},data:values,
+    },{
       name: '故障事件',
       type: 'line',
-      smooth: true,
+      smooth: false,
       connectNulls: false,
       showSymbol: true,
-      symbolSize: 7,
-      data: trend.map(row => row.eventCount),
+      symbolSize: values.length>60?3:6,
+      data: values,
       lineStyle: { width: 3, color: '#2563eb' },
       itemStyle: { color: '#2563eb' },
       areaStyle: { opacity: 0.1, color: '#60a5fa' },
@@ -712,7 +714,26 @@ function renderCharts() {
 
 watch(layerVisibility, () => applyLayerVisibility(), { deep: true })
 
+let initialCampus: Promise<void> | undefined
+onBeforeRouteLeave(()=>{
+  if(!map||history.state?.current!==router.currentRoute.value.fullPath)return
+  const {lat,lng}=map.getCenter()
+  history.replaceState({...history.state,atlas:{
+    user:auth.session.userId,lat,lng,zoom:map.getZoom(),site:campus.value,
+    query:facilityQuery.value,category:facilityCategory.value,collapsed:collapsed.value,
+    layers:{...layerVisibility.value},scroll:window.scrollY
+  }},'')
+})
 onMounted(async () => {
+  const saved=history.state?.atlas
+  const restore=saved && saved.user===auth.session.userId
+  if(restore){
+    campus.value=saved.site
+    collapsed.value=saved.collapsed
+    facilityQuery.value=saved.query
+    facilityCategory.value=saved.category
+    Object.assign(layerVisibility.value,saved.layers)
+  }
   await nextTick()
   ensureMap()
   resizeObserver = new ResizeObserver(() => {
@@ -723,7 +744,11 @@ onMounted(async () => {
   if (mapElement.value) resizeObserver.observe(mapElement.value)
   if (trendElement.value) resizeObserver.observe(trendElement.value)
   if (categoryElement.value) resizeObserver.observe(categoryElement.value)
-  void load()
+  await Promise.all([initialCampus,load()])
+  if(restore&&map){
+    map.setView([saved.lat,saved.lng],saved.zoom,{animate:false})
+    window.scrollTo(0,saved.scroll)
+  }
 })
 
 onBeforeUnmount(() => {
@@ -742,7 +767,7 @@ onBeforeUnmount(() => {
     <section class="panel gis-intro">
       <div>
         
-        <h1>GIS 地图与区域热力分析</h1>
+        <PageHeading>GIS 地图与区域热力分析</PageHeading>
         
       </div>
       <button :disabled="busy" @click="load">{{ busy ? '正在加载…' : '刷新空间数据' }}</button>
@@ -763,28 +788,25 @@ onBeforeUnmount(() => {
       <label v-if="canHeatmap && period === 'custom'">开始日期
         <input v-model="fromDate" type="date">
       </label>
-      <label v-if="canHeatmap && period === 'custom'">结束日期（不含）
+      <label v-if="canHeatmap && period === 'custom'">结束日期（含当天）
         <input v-model="toDate" type="date">
       </label>
       <label v-if="canHeatmap">热力指标
         <select v-model="metric">
+          <option value="MONTHLY_PER_100">月均每百台故障次数</option>
           <option value="EVENT_COUNT">故障事件总量</option>
-          <option value="EVENT_RATE_PER_100">每百台设施故障率</option>
+          <option value="EVENT_RATE_PER_100">周期内每百台故障次数</option>
           <option value="OPEN_WORK_ORDERS">未完成工单数</option>
         </select>
       </label>
-      <label>区域 ID
-        <input v-model="regionId" inputmode="numeric" maxlength="19" placeholder="全部授权区域">
-      </label>
-      <label>设施分类 ID
-        <input v-model="facilityCategoryId" inputmode="numeric" placeholder="全部分类">
-      </label>
-      <label>故障分类 ID
-        <input v-model="faultCategoryId" inputmode="numeric" placeholder="全部分类">
-      </label>
+      <label>区域<select v-model="regionId"><option value="">全部授权区域</option>
+        <option v-for="r in areas.length?areas:heatmapData?.regions.map(r=>({id:r.regionId,name:r.regionName}))" :key="r.id" :value="String(r.id)">{{r.name}}</option>
+      </select></label>
+      <label v-if="kinds.length">设施分类<select v-model="facilityCategoryId"><option value="">全部分类</option><option v-for="c in kinds" :key="c.id" :value="String(c.id)">{{c.name}}</option></select></label>
+      <label v-if="faults.length">故障分类<select v-model="faultCategoryId"><option value="">全部分类</option><option v-for="c in faults" :key="c.id" :value="String(c.id)">{{c.name}}</option></select></label>
       <label>工单状态
         <select v-model="workOrderStatus">
-          <option value="">默认状态</option>
+          <option value="">未完结工单</option>
           <option value="PENDING_DISPATCH">待派单</option>
           <option value="DISPATCHED">已派单</option>
           <option value="IN_PROGRESS">维修中</option>
@@ -804,6 +826,7 @@ onBeforeUnmount(() => {
         </select>
       </label>
       <button :disabled="busy" @click="load">应用筛选</button>
+      <button class="secondary" :disabled="busy" @click="regionId=facilityCategoryId=faultCategoryId=workOrderStatus=facilityStatus=facilityQuery=facilityCategory='';period='30d';metric='MONTHLY_PER_100';load()">重置筛选</button>
     </section>
 
     <section v-if="mapData" class="gis-summary">
@@ -816,10 +839,12 @@ onBeforeUnmount(() => {
 
     <section class="gis-layout" :class="{collapsed}">
       <section class="panel gis-map-panel">
-        <div class="section-head">
+        <div class="map-title-row">
           <h2>校园空间分布</h2>
           <button v-if="(isAdmin&&auth.session.permissions?.includes('FACILITY_CREATE'))||auth.session.roleCode==='CAMPUS_USER'" @click="picking=!picking">{{picking?'请点选地图位置（取消）':isAdmin?'选点新增设施':'地图报修'}}</button>
           <button class="secondary-button" :aria-expanded="!collapsed" @click="collapsed=!collapsed">{{collapsed?'展开列表':'收起列表'}}</button>
+          </div>
+        <div class="map-position" role="group" aria-label="校区定位">
           <label class="site-picker">校区
             <select v-model="campus" aria-label="选择校区" @change="campusExtents.size ? frameCampus() : loadCampus()">
               <option value="main">军工路 · 南北校区（516、334 号）</option>
@@ -828,13 +853,13 @@ onBeforeUnmount(() => {
             </select>
           </label>
           <button type="button" class="secondary-button" @click="frameCampus">校区全景</button>
-          <button type="button" class="secondary-button" @click="fitVisibleBounds">定位全部业务数据</button>
+          <button type="button" class="secondary-button" @click="fitVisibleBounds" title="定位全部业务数据">定位全部点位</button>
         </div>
-        <div class="map-layer-controls" aria-label="地图图层控制">
+        <div class="map-layer-controls" aria-label="地图图层控制"><strong>图层</strong>
           <label><input v-model="layerVisibility.boundaries" type="checkbox"> 区域边界</label>
           <label v-if="canHeatmap"><input v-model="layerVisibility.heatmap" type="checkbox"> 区域热力</label>
           <label><input v-model="layerVisibility.facilities" type="checkbox"> 设施点位</label>
-          <label v-if="mapData?.workOrders.features.length"><input v-model="layerVisibility.workOrders" type="checkbox"> 未结单工单</label>
+          <label v-if="mapData?.workOrders.features.length"><input v-model="layerVisibility.workOrders" type="checkbox"> {{auth.session.roleCode==='CAMPUS_USER'?'我的工单':'工单'}}（{{mapData.workOrders.features.length}}）</label>
           <label v-if="isAdmin && mapData?.dataQualityIssues.features.length"><input v-model="layerVisibility.quality" type="checkbox"> 坐标质量问题</label>
           <template v-if="isAdmin">
             <label><input v-model="layerVisibility.risk" type="checkbox" :disabled="!riskPoints.length" :aria-label="riskPoints.length ? '风险设施' : '风险设施（待接入）'">风险设施（{{ riskPoints.length }}）</label>
@@ -857,18 +882,20 @@ onBeforeUnmount(() => {
         <div class="map-legend dots">
           <span><i style="background:#2563eb"></i>设施</span>
           <template v-if="layerVisibility.workOrders && mapData?.workOrders.features.length">
-            <strong>工单</strong><span v-for="(color,key) in orderColors" :key="key"><i :style="{background:color}"></i>{{zh[key]}}</span>
+            <strong>工单</strong><span v-for="(color,key) in orderColors" :key="key"><i :style="{background:color}" :class="{diamond:key==='DISPATCHED'}"></i>{{zh[key]}}</span>
           </template>
-          <span v-if="layerVisibility.heatmap">故障少 <em class="ramp"></em> 故障多</span>
+          <span v-if="layerVisibility.heatmap">{{ heatmapData?.density?.length ? '故障密度' : '当前范围内暂无可展示的密度数据' }} <template v-if="heatmapData?.density?.length">低 <em class="ramp"></em> 高</template></span>
         </div>
         <p v-if="!hasMapFeatures" class="muted map-empty">当前没有可绘制的空间要素。可切换校区浏览底图。</p>
         <p v-if="!hasMapFeatures" class="muted">地图仅使用本地 GeoJSON 和 Leaflet 矢量图层。</p>
       </section>
       <aside v-show="!collapsed" class="panel gis-selection">
         <div class="facility-toolbar">
-          <h3>设施列表 · {{ featureList.length }} 项</h3>
-          <input v-model="facilityQuery" type="search" aria-label="搜索设施" placeholder="搜索设施名称、编号或校区">
-          <select v-model="facilityCategory" aria-label="设施种类">
+          <button v-if="auth.session.roleCode==='CAMPUS_USER'" class="secondary" @click="showMine=!showMine;if(showMine)layerVisibility.workOrders=true">{{showMine?'返回设施列表':'我的工单（'+(mapData?.workOrders.features.length??0)+'）'}}</button>
+          <div class="list-heading"><h3>{{showMine?'我的工单':'设施列表'}} · {{ featureList.length }} 项</h3>
+          <button class="secondary" v-if="facilityQuery||facilityCategory" @click="facilityQuery='';facilityCategory=''">清除筛选</button></div>
+          <input v-if="!showMine" v-model="facilityQuery" type="search" aria-label="搜索设施" placeholder="仅筛选列表 · 名称、编号或校区">
+          <select v-if="!showMine" v-model="facilityCategory" aria-label="设施种类">
             <option value="">全部设施种类</option>
             <option v-for="kind in facilityKinds" :key="kind" :value="kind">{{ kind }}</option>
           </select>
@@ -876,7 +903,7 @@ onBeforeUnmount(() => {
         <div class="facility-results">
         <div class="feature-list">
 
-          <p v-if="!featureList.length" class="muted">没有符合条件的设施。</p>
+          <p v-if="!featureList.length" class="muted">{{showMine?'当前筛选范围内暂无与你上报的故障相关的工单。':'没有符合条件的设施。'}}</p>
           <button v-for="item in featureList" :key="item.key" class="feature-list-item" :class="{chosen:activeKey===item.key}" @click="focusFeature(item)">
             <span class="feature-kind">{{ item.kind }}</span>
             <strong>{{ item.title }}</strong>
@@ -896,16 +923,18 @@ onBeforeUnmount(() => {
 
     <template v-if="canHeatmap && heatmapData">
       <section class="panel">
-        <div class="section-head"><div><h2>区域热力统计</h2><p class="muted"></p></div></div>
+        <div class="section-head"><div><h2>区域热力统计</h2><p v-if="heatmapData.metric === 'MONTHLY_PER_100'" class="muted">月均每百台故障次数 = 故障事件数 ÷ 在用设施数 × 100 × 30 ÷ 统计天数</p></div></div>
         <div class="heat-summary">
-          <div><span>{{ heatmapData.summary.metricLabel }}</span><strong>{{ heatmapData.summary.totalMetricValue ?? '小样本已抑制' }}</strong></div>
-          <div><span>被抑制区域</span><strong>{{ heatmapData.summary.suppressedRegionCount }}</strong></div>
+          <div><span>{{ heatmapData.summary.metricLabel }}</span><strong>{{ heatmapData.summary.totalMetricValue ?? '数据不足' }}</strong></div>
+          <div><span>样本不足区域</span><strong>{{ heatmapData.summary.suppressedRegionCount }}</strong></div>
           <div v-if="isAdmin"><span>坐标有效率</span><strong>{{ heatmapData.summary.coordinateCoveragePercent ?? '—' }}%</strong></div>
           <div><span>统计口径</span><strong>{{ heatmapData.summary.unit }}</strong></div>
         </div>
         <div class="gis-charts">
           <div><h3>故障事件趋势</h3><div ref="trendElement" class="echart-canvas" role="img" aria-label="故障事件趋势图"></div>
             <p v-if="!heatmapData.trend.length" class="muted chart-empty">当前周期暂无趋势数据。</p>
+            <p v-else-if="heatmapData.trend.every(r=>r.eventCount===null)" class="muted">本期没有可公开的单日故障数。</p>
+            <p v-else-if="heatmapData.trend.some(r=>r.eventCount===null)" class="muted">虚线连接公开数据点，期间的单日数量未公开。</p>
           </div>
           <div><h3>故障分类分布</h3><div ref="categoryElement" class="echart-canvas" role="img" aria-label="故障分类分布图"></div>
             <p v-if="!heatmapData.faultCategoryDistribution.length" class="muted chart-empty">当前周期暂无满足展示条件的分类数据。</p>
@@ -913,7 +942,7 @@ onBeforeUnmount(() => {
         </div>
         <h3>区域排行</h3>
         <div class="table-wrap"><RecordSearch><table>
-          <thead><tr><th>区域 / 边界版本</th><th>故障事件</th><th>每百台故障率</th><th>未完成工单</th><th v-if="isAdmin">坐标有效率</th><th>热力等级</th></tr></thead>
+          <thead><tr><th>区域 / 边界版本</th><th>故障事件</th><th>{{ heatmapData.metric === 'MONTHLY_PER_100' ? '月均每百台故障次数' : '周期内每百台故障次数' }}</th><th>未完成工单</th><th v-if="isAdmin">坐标有效率</th><th>热力等级</th></tr></thead>
           <tbody>
             <tr v-for="region in heatmapData.regions" :key="`${region.regionId}:${region.boundaryVersionId ?? 'none'}`" tabindex="0"
               @click="selectRegion(region)" @keydown.enter="selectRegion(region)">
@@ -923,7 +952,7 @@ onBeforeUnmount(() => {
                   · {{ region.currentBoundaryVersion ? (region.boundaryVersionId === null ? '当前无边界' : '当前版本') : '历史版本' }}</small>
               </td>
               <td>{{ region.eventCount === null ? (region.eventCountSuppressed ? '样本量较少' : '—') : region.eventCount }}</td>
-              <td>{{ region.eventRatePer100Facilities === null ? '—' : region.eventRatePer100Facilities.toFixed(2) }}</td>
+              <td>{{ (heatmapData.metric === 'MONTHLY_PER_100' ? region.monthlyPer100 : region.eventRatePer100Facilities)?.toFixed(2) ?? '—' }}</td>
               <td>{{ region.openWorkOrderCount === null ? (region.openWorkOrderCountSuppressed ? '样本量较少' : '—') : region.openWorkOrderCount }}</td>
               <td v-if="isAdmin">{{ region.coordinateCoveragePercent == null ? '—' : region.coordinateCoveragePercent + '%' }}</td>
               <td><span class="heat-tag" :data-level="region.heatLevel">{{ heatLabels[region.heatLevel] ?? '暂无数据' }}</span></td>
@@ -1000,10 +1029,32 @@ onBeforeUnmount(() => {
 .gis-page .dots i{border-radius:50%}
 .gis-page .feature-list-item{background:white;color:#123344}
 .gis-page .feature-list-item.chosen{background:#fff2e6;border-color:#ec6b3b}
+.gis-page .dots i.diamond{border-radius:0;transform:rotate(45deg);border:2px solid #674b05;margin-right:5px}
 .ramp{width:110px;height:10px;border-radius:8px;background:linear-gradient(90deg,#2563eb,#0acba2,#ffd133,#d9122b)}
 .gis-map :deep(.pin-details){display:grid;grid-template-columns:72px 1fr;gap:7px;font-size:13px}
+.gis-map :deep(.pin-details > button){
+  grid-column:1/-1;
+  justify-self:center;
+  min-width:144px;
+  padding:10px 24px;
+  margin-top:10px;
+  white-space:nowrap;
+  font-size:14px;
+}
 .gis-map :deep(.pin-details b){color:#597382}
 .gis-map :deep(.nearby-list){display:grid;gap:8px}
 .gis-map :deep(.nearby-list button){text-align:left;background:#e6f5f2;color:#0f534d}
 .gis-map.picking,.gis-map.picking :deep(canvas){cursor:crosshair}
+.list-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px}.list-heading button{padding:6px 12px}
+
+.map-title-row,.map-position,.gis-map-panel .site-picker{display:flex;align-items:center;gap:14px;flex-wrap:nowrap}
+.map-title-row{margin-bottom:18px}
+.map-title-row h2{margin:0 auto 0 0;font-size:19px;color:var(--ink)}
+.map-title-row button,.map-position button,.map-position select{height:40px;margin:0;white-space:nowrap;padding:0 15px;border-radius:8px;font-size:14px}
+.map-position{border-top:1px solid var(--line);padding-top:16px}
+.map-position .site-picker{flex:1;min-width:0;margin:0;white-space:nowrap;font-size:14px}
+.map-position select{flex:1;min-width:0;padding:0 10px}
+.gis-map-panel .map-layer-controls{align-items:center;gap:10px 12px;padding:14px 0 18px 42px;position:relative}
+.map-layer-controls strong{position:absolute;left:0;top:22px;color:var(--ink);font-size:14px}
+.gis-map-panel .map-layer-controls label{margin:0;min-height:34px;font-size:13px}
 </style>

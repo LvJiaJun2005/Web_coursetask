@@ -71,6 +71,20 @@ public class DispatchService {
             SELECT u.id,
               u.username,
               u.display_name AS "displayName",
+               (SELECT string_agg(DISTINCT t.name,'、' ORDER BY t.name) FROM app.technician_qualification_records q
+                JOIN app.technician_qualifications t ON t.id=q.qualification_id
+                JOIN app.active_region_ancestry a ON a.region_id=? AND a.ancestor_id=q.region_id
+                WHERE q.technician_user_id=u.id AND q.status='VERIFIED' AND q.valid_from<=CURRENT_DATE
+                  AND (q.valid_until IS NULL OR q.valid_until>=CURRENT_DATE)) AS "qualifications",
+              (SELECT string_agg(t.name,'、' ORDER BY t.name)
+               FROM app.fault_category_qualification_requirements r
+               JOIN app.technician_qualifications t ON t.id=r.qualification_id
+               WHERE r.set_id=? AND r.requirement_level='REQUIRED' AND NOT EXISTS(
+                 SELECT 1 FROM app.technician_qualification_records q JOIN app.active_region_ancestry a
+                 ON a.region_id=? AND a.ancestor_id=q.region_id
+                 WHERE q.technician_user_id=u.id AND q.qualification_id=r.qualification_id
+                   AND q.status='VERIFIED' AND q.valid_from<=CURRENT_DATE
+                   AND (q.valid_until IS NULL OR q.valid_until>=CURRENT_DATE))) AS "missing",
               u.status,
               (SELECT count(*) FROM app.work_orders active_order
                WHERE active_order.current_technician_user_id=u.id
@@ -115,8 +129,9 @@ public class DispatchService {
                 WHERE m.user_id=u.id AND m.membership_type='SERVICE_AREA'
               )
             ORDER BY (qualification.matched_required_count=qualification.required_count) DESC,
-              "activeTaskCount",u.display_name,u.id
-            """, order.qualificationRequirementSetId(),order.regionId(),order.regionId(),
+              "activeTaskCount",qualification.matched_preferred_count DESC,u.display_name,u.id
+            """, order.regionId(),order.qualificationRequirementSetId(),order.regionId(),
+            order.qualificationRequirementSetId(),order.regionId(),order.regionId(),
             order.qualificationRequirementSetId(),order.regionId());
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -127,6 +142,11 @@ public class DispatchService {
         result.put("forceDispatchRecommended", normalFailures >= 3);
         result.put("qualificationAssessmentConfigured", order.qualificationRequirementSetId()!=null);
         result.put("qualificationRequirementSetId",order.qualificationRequirementSetId());
+        result.put("requirements",jdbc.queryForList("""
+            SELECT t.name,r.requirement_level AS level FROM app.fault_category_qualification_requirements r
+            JOIN app.technician_qualifications t ON t.id=r.qualification_id
+            WHERE r.set_id=? ORDER BY t.name
+            """,order.qualificationRequirementSetId()));
         result.put("candidates", candidates);
         return result;
     }
@@ -171,6 +191,8 @@ public class DispatchService {
               a.response_deadline AS "responseDeadline",a.note,
               w.work_order_no AS "workOrderNo",w.status AS "workOrderStatus",w.row_version AS "workOrderRowVersion",
               w.priority,w.event_description AS "eventDescription",
+              (SELECT d.rejection_reason FROM app.work_order_acceptance_decisions d
+               WHERE d.work_order_id=w.id AND d.rejection_reason IS NOT NULL ORDER BY d.id DESC LIMIT 1) AS "reworkReason",
               w.facility_no_snapshot AS "facilityNo",w.facility_name_snapshot AS "facilityName",
               w.region_name_snapshot AS "regionName"
             FROM app.work_order_assignments a
@@ -321,8 +343,8 @@ public class DispatchService {
 
         audit(actor.id(), "WORK_ORDER_ASSIGNMENT_CREATE", assignmentId, Map.of(
             "workOrderId", workOrderId, "assignmentMode", mode,
-            "assignedToUserId", body.technicianUserId(),
-            "responseDeadline", deadline == null ? "" : deadline.toString()));
+            "assignedToUserId", body.technicianUserId(), "reason", java.util.Objects.toString(reason,""),
+            "fromStatus",current.status(),"toStatus","DISPATCHED","responseDeadline", deadline == null ? "" : deadline.toString()));
         notifications.notifyAssignmentCreated(body.technicianUserId(), assignmentId, current.workOrderNo(),
             mode, deadline == null ? null : deadline.toString());
         return assignmentResult(assignmentId, expectedVersion + 1, normalFailureCount(workOrderId));
@@ -661,8 +683,8 @@ public class DispatchService {
     private void auditNullable(Long actorId, String action, long resourceId, Map<String, Object> details) {
         jdbc.update("""
             INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-            VALUES (?,?,'WORK_ORDER_ASSIGNMENT',?,'SUCCESS',?::jsonb)
-            """, actorId, action, Long.toString(resourceId), serialize(details));
+            VALUES (?,?,'WORK_ORDER_ASSIGNMENT',?,'SUCCESS',?::jsonb || ?::jsonb)
+            """, actorId, action, Long.toString(resourceId), serialize(details), com.webcoursetask.platform.auth.AuthAuditService.context());
     }
 
     private String assignmentMode(String value) {

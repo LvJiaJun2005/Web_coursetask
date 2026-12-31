@@ -131,9 +131,39 @@ public class NotificationService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> list(AppUserPrincipal actor, boolean unreadOnly, int page, int size) {
+        return list(actor, unreadOnly, page, size, "", "");
+    }
+
+    @Transactional(readOnly=true)
+    public Map<String, Object> list(AppUserPrincipal actor, boolean unreadOnly, int page, int size, String search, String category) {
         authorizeReader(actor);
         if (page < 1 || page > 1000000 || size < 1 || size > 100) throw new IllegalArgumentException("Invalid notification page.");
         int offset = (page - 1) * size;
+        StringBuilder filter = new StringBuilder(" WHERE n.recipient_user_id=? ");
+        var args = new java.util.ArrayList<Object>();
+        args.add(actor.id());
+        if (unreadOnly) filter.append(" AND n.read_at IS NULL ");
+        if (!search.isBlank()) {
+            filter.append(" AND strpos(lower(concat_ws(' ',n.title,n.message,n.resource_id)),lower(?))>0 ");
+            args.add(search.strip());
+        }
+        if (!category.isBlank()) {
+            filter.append("""
+                AND CASE
+                  WHEN n.notification_code='FAULT_REPORT_CREATED' THEN '故障上报'
+                  WHEN ?='CAMPUS_USER' THEN '处理结果'
+                  WHEN ?='ACCEPTOR' AND n.notification_code IN ('ACCEPTANCE_ASSIGNED','REPAIR_SUBMITTED') THEN '验收任务'
+                  WHEN n.notification_code LIKE 'FAULT_ALERT%' THEN '风险预警'
+                  WHEN n.notification_code ~ 'ACCEPTANCE|REWORK|TERMINATION' THEN '验收与返修'
+                  ELSE '派单与维修' END = ?
+                """);
+            args.add(actor.roleCode().name());
+            args.add(actor.roleCode().name());
+            args.add(category);
+        }
+        Long total = jdbc.queryForObject("SELECT count(*) FROM app.user_notifications n"+filter, Long.class, args.toArray());
+        args.add(size);
+        args.add(offset);
         List<Map<String, Object>> items = jdbc.query("""
             SELECT id,category_code,notification_code,title,message,resource_type,resource_id,created_at,read_at,
               CASE WHEN n.resource_type='WORK_ORDER_ASSIGNMENT' THEN
@@ -144,9 +174,7 @@ public class NotificationService {
                  WHERE l.work_order_id=n.resource_id AND l.status='ACTIVE' AND r.reporter_user_id=n.recipient_user_id)
               END AS own_report
             FROM app.user_notifications n
-            WHERE recipient_user_id=? AND (?::boolean=false OR read_at IS NULL)
-            ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?
-            """, (rs, row) -> {
+            """ + filter + " ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?", (rs, row) -> {
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("id", rs.getLong("id"));
                 item.put("categoryCode", rs.getString("category_code"));
@@ -162,13 +190,14 @@ public class NotificationService {
                 item.put("createdAt", created.toInstant().toString());
                 item.put("readAt", read == null ? null : read.toInstant().toString());
                 return item;
-            }, actor.id(), unreadOnly, size, offset);
+            }, args.toArray());
         Long unread = jdbc.queryForObject("""
             SELECT count(*) FROM app.user_notifications
             WHERE recipient_user_id=? AND read_at IS NULL
             """, Long.class, actor.id());
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("items", items);
+        result.put("total", total);
         result.put("unreadCount", unread == null ? 0 : unread);
         result.put("page", page);
         result.put("size", size);

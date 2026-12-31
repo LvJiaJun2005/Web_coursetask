@@ -1,13 +1,13 @@
 # 智慧校园公共设施协同治理平台
 
-面向四校区的设施档案、故障报告、派单维修、验收返修、GIS 和预测预警系统。main 收录当前部署对应的应用源码，包含 V1 至 V25 的 Flyway 迁移。下文 D0 至 D8 为历史开发记录，以当前源码、构建清单及迁移文件为准。
+面向四校区的设施档案、故障报告、派单维修、验收返修、GIS 和预测预警系统。main 收录当前部署对应的应用源码，包含 V1 至 V27 的 Flyway 迁移。下文 D0 至 D7 为历史开发记录，以当前源码、构建清单及迁移文件为准。
 
 ## 构建与配置
 
 - Java 21 和 Maven，根目录执行 `mvn package`。生产数据库使用 PostgreSQL 16 与 PostGIS，本地开发版本见 compose.yaml。
 - Node.js 22.12+（22.x）和 npm 10+，在 frontend 执行 `npm ci` 和 `npm run build`。静态入口为 dist/index.html，反向代理同源 /api 请求。
 - 复制 .env.example 并自行生成独立凭据。运行前设置环境变量，附件存储目录必须在站点静态目录外。仓库不包含部署密钥、生产数据、账号清单或附件。
-- [本地演示说明](docs/d8/README.md) 与 [初始化工具](scripts/seed/README.md) 仅用于隔离的本地环境。请勿向生产数据库执行演示初始化或重置。
+- 仓库保留空库迁移、系统规则、地图底图和界面示例。业务记录、演示数据导入工具、附件和初始账号凭据均不随源码分发。
 
 ## 技术基线
 
@@ -88,12 +88,12 @@ D1-1 不创建固定默认账号。首次运行前，在本地 `.env` 中设置�
 
 ```dotenv
 BOOTSTRAP_ADMIN_ENABLED=true
-BOOTSTRAP_ADMIN_USERNAME=campus-admin
-BOOTSTRAP_ADMIN_PASSWORD=替换为至少12位强随机密码
-BOOTSTRAP_ADMIN_DISPLAY_NAME=校园业务管理员
+BOOTSTRAP_ADMIN_USERNAME=
+BOOTSTRAP_ADMIN_PASSWORD=
+BOOTSTRAP_ADMIN_DISPLAY_NAME=
 ```
 
-首次启动后，系统仅在 `app.users` 为空时创建一个 `BUSINESS_ADMIN` 账号，密码使用 BCrypt 哈希。初始化成功后，立即将 `BOOTSTRAP_ADMIN_ENABLED=false`，并删除 `BOOTSTRAP_ADMIN_PASSWORD` 环境变量。若用户表非空但仍开启引导，应用会拒绝启动，避免误用引导配置。
+首次启动前，请在仓库外配置专用账号、密码和显示名称。生产配置默认关闭初始化，请在受控环境完成一次性初始化。首次启动后，系统仅在 `app.users` 为空时创建一个 `BUSINESS_ADMIN` 账号，密码使用 BCrypt 哈希。初始化成功后，立即将 `BOOTSTRAP_ADMIN_ENABLED=false`，并删除 `BOOTSTRAP_ADMIN_PASSWORD` 环境变量。若用户表非空但仍开启引导，应用会拒绝启动，避免误用引导配置。
 
 ### 5. 启动后端
 

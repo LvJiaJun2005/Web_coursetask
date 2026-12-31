@@ -84,9 +84,9 @@ public class DispatchExpiryScheduler {
 
         jdbc.update("""
             INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-            VALUES (NULL,'WORK_ORDER_ASSIGNMENT_EXPIRE','WORK_ORDER_ASSIGNMENT',?,'SUCCESS',?::jsonb)
+            VALUES (NULL,'WORK_ORDER_ASSIGNMENT_EXPIRE','WORK_ORDER_ASSIGNMENT',?,'SUCCESS',?::jsonb || ?::jsonb)
             """,Long.toString(item.assignmentId()),serialize(Map.of(
-                "workOrderId",item.workOrderId(),"reason",reason,"actorType","SYSTEM")));
+                "workOrderId",item.workOrderId(),"reason",reason,"actorType","SYSTEM")), com.webcoursetask.platform.auth.AuthAuditService.context());
 
         notifications.notifyAssignmentOutcome(item.workOrderId(),item.assignmentId(),item.dispatcherId(),
             item.regionId(),"ASSIGNMENT_EXPIRED","维修派单已超时",

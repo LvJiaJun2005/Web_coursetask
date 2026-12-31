@@ -180,8 +180,8 @@ public class PredictionRuleService {
         try {
             jdbc.update("""
                 INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-                VALUES(?,?,'PREDICTION_RULE_VERSION',?,'SUCCESS',?::jsonb)
-                """, actorId, action, Long.toString(versionId), json.writeValueAsString(details));
+                VALUES(?,?,'PREDICTION_RULE_VERSION',?,'SUCCESS',?::jsonb || ?::jsonb)
+                """, actorId, action, Long.toString(versionId), json.writeValueAsString(details), com.webcoursetask.platform.auth.AuthAuditService.context());
         } catch (Exception ex) {
             throw new IllegalStateException("Unable to write prediction rule audit.", ex);
         }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "./PageHeading.vue"
 import {useRoute} from 'vue-router'
 const number=String(useRoute().query.number??'')
 import RecordSearch from "./RecordSearch.vue"
@@ -15,7 +16,7 @@ onMounted(async()=>{try{records.value=(await personalHistory(repair?'repair':'ac
 </script>
 <template>
   <section class="panel">
-    <h1>{{repair?'维修历史':'验收历史'}}</h1>
+    <PageHeading>{{repair?'维修历史':'验收历史'}}</PageHeading>
     <p v-if="error" class="error">{{error}}</p>
     <RecordSearch><table><thead><tr><th>时间</th><th>工单编号</th><th>校区</th><th>设施</th><th>{{repair?'维修轮次':'验收意见'}}</th><th>结果</th><th>操作</th></tr></thead>
       <tbody><tr v-for="row in records" :key="row.id"><td>{{new Date(row.happened).toLocaleString()}}</td><td>{{row.number}}</td><td>{{row.region}}</td><td>{{row.facility}}</td><td>{{row.note}}</td><td><span class="tag" :data-state="row.outcome">{{outcomes[row.outcome]||'已记录'}}</span></td><td><button class="secondary" @click="selected=row">查看详情</button></td></tr></tbody></table></RecordSearch>

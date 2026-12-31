@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PasswordField from "./PasswordField.vue"
 import {ref,onMounted} from 'vue'
 import QRCode from 'qrcode'
 import {api} from '../api'
@@ -23,7 +24,7 @@ async function submit(){
    window.location.replace('/login')
   }
  }catch{error.value='请检查密码或动态码。二维码 5 分钟内有效，过期后刷新重试。'}
- finally{busy.value=false;code.value=''}
+ finally{busy.value=false}
 }
 </script>
 <template>
@@ -31,7 +32,7 @@ async function submit(){
   <h2>管理员双重验证</h2>
   <p v-if="enabled">已启用验证器。动态码每 30 秒更新，使用后请等待下一组。此账号不使用长期登录。</p>
   <form v-else @submit.prevent="submit">
-   <label v-if="!account">当前密码<input v-model="password" type="password" autocomplete="current-password" required></label>
+   <PasswordField v-if="!account" v-model="password" autocomplete="off" required>当前密码</PasswordField>
    <div v-if="secret"><p>用验证器扫描二维码或手动输入密钥。</p>
     <img :src="qr" alt="绑定验证器二维码"><p>{{secret}}</p>
     <p>请离线保存一次性恢复码。遗失验证器后，可配合密码解除绑定。</p>

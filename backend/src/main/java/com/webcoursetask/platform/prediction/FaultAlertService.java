@@ -351,7 +351,7 @@ public class FaultAlertService {
         if (page < 1 || page > 1000000 || size < 1 || size > 100)
             throw new IllegalArgumentException("Invalid fault-alert page.");
         String selectedStatus = optionalUpper(status,
-            List.of("PENDING_CONFIRMATION","CONFIRMED","PROCESSING","RESOLVED","IGNORED"), "alert status");
+            List.of("TODO","PENDING_CONFIRMATION","CONFIRMED","PROCESSING","RESOLVED","IGNORED"), "alert status");
         String selectedTarget = optionalUpper(targetType, List.of("FACILITY","REGION"), "alert target type");
         String selectedType = optionalUpper(alertType, List.of(
             "FACILITY_HIGH_RISK","FACILITY_REPEAT_FAULT","REGION_TREND_ANOMALY","REGION_HIGH_RATE"),
@@ -378,7 +378,8 @@ public class FaultAlertService {
         StringBuilder where = new StringBuilder("a.target_region_id IN (")
             .append(placeholders(regions.size())).append(")");
         List<Object> args = new ArrayList<>(regions);
-        if (selectedStatus != null) { where.append(" AND a.status=?"); args.add(selectedStatus); }
+        if ("TODO".equals(selectedStatus)) where.append(" AND a.status IN ('PENDING_CONFIRMATION','CONFIRMED','PROCESSING')");
+        else if (selectedStatus != null) { where.append(" AND a.status=?"); args.add(selectedStatus); }
         if (selectedTarget != null) { where.append(" AND a.target_type=?"); args.add(selectedTarget); }
         if (selectedType != null) { where.append(" AND a.alert_type=?"); args.add(selectedType); }
         Long total = jdbc.queryForObject("SELECT count(*) FROM app.fault_alerts a WHERE " + where,
@@ -525,10 +526,10 @@ public class FaultAlertService {
         }
         jdbc.update("""
             INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-            VALUES(?,?,'FAULT_ALERT',?,'SUCCESS',?::jsonb)
+            VALUES(?,?,'FAULT_ALERT',?,'SUCCESS',?::jsonb || ?::jsonb)
             """, actor.id(), "FAULT_ALERT_" + actionType, Long.toString(alertId),
             serialize(Map.of("fromStatus", current.status(), "toStatus", nextStatus,
-                "reason", reason, "actionId", actionId)));
+                "reason", reason, "actionId", actionId,"regionId",current.regionId(),"risk",current.riskLevel(),"note",java.util.Objects.toString(note,""))), com.webcoursetask.platform.auth.AuthAuditService.context());
         if ("ESCALATE".equals(actionType)) {
             notifications.notifyAlertAdmins(current.regionId(), "FAULT_ALERT_ESCALATED",
                 "故障预警已人工升级",

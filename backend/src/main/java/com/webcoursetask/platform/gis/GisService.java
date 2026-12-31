@@ -25,6 +25,7 @@ import java.util.Set;
 @Service
 public class GisService {
     private static final List<Integer> EVENT_THRESHOLDS = List.of(1,3,5,10);
+    private static final List<Double> MONTHLY = List.of(5d,15d,30d,50d);
     private static final List<Double> RATE_THRESHOLDS = List.of(1d,3d,5d,10d);
 
     private final JdbcTemplate jdbc;
@@ -60,8 +61,7 @@ public class GisService {
         Scope scope = scope(actor, filter.regionId());
         List<Map<String,Object>> boundaries = queryBoundaries(scope.boundaryRegions(), filter);
         List<Map<String,Object>> facilities = queryFacilities(actor, scope, filter);
-        List<Map<String,Object>> orders = scope.publicUser()
-            ? List.of() : queryWorkOrders(actor, scope, filter, window);
+        List<Map<String,Object>> orders = queryWorkOrders(actor, scope, filter, window);
         List<Map<String,Object>> quality = scope.administrator()
             ? queryQualityIssues(scope.facilityRegions(), null) : List.of();
 
@@ -98,6 +98,8 @@ public class GisService {
             throw new RegionAuthorizationService.RegionAccessDeniedException("Regional heatmap is not available for this role.");
         String metric = metric(filter.metric());
         Window window = window(filter.from(), filter.to(), filter.period());
+        double monthlyFactor = (double) Duration.ofDays(30).toNanos()
+            / Duration.between(window.from(),window.to()).toNanos();
         Scope scope = scope(actor, filter.regionId());
 
         // Event geometry is selected by the boundary version effective during the event period.
@@ -183,6 +185,7 @@ public class GisService {
             item.put("inServiceFacilityCount",canReadFacilities ? denominator : null);
             item.put("eventRatePer100Facilities",suppressEvents || !canReadOrders || !canReadFacilities
                 || denominator==0 || emptyVersionWithinActiveRegion ? null : round(rate));
+            item.put("monthlyPer100", item.get("eventRatePer100Facilities")==null ? null : round(rate * monthlyFactor));
             item.put("openWorkOrderCount",currentBoundaryVersion && !suppressOpenWorkOrders && canReadOrders ? open : null);
             if (scope.administrator()) {
                 item.put("coordinateCoveragePercent",currentBoundaryVersion && canReadFacilities ? round(coverageRate) : null);
@@ -195,6 +198,7 @@ public class GisService {
             item.put("openWorkOrderCountSuppressed",currentBoundaryVersion && suppressOpenWorkOrders);
             item.put("suppressionLabel",suppressed ? "样本量较少" : null);
             Object value = switch (metric) {
+                case "MONTHLY_PER_100" -> item.get("monthlyPer100");
                 case "EVENT_RATE_PER_100" -> suppressEvents || !canReadOrders || !canReadFacilities
                     || denominator==0 || emptyVersionWithinActiveRegion ? null : round(rate);
                 case "OPEN_WORK_ORDERS" -> !currentBoundaryVersion || suppressOpenWorkOrders || !canReadOrders
@@ -216,11 +220,13 @@ public class GisService {
         boolean suppressEventSummary = scope.publicUser() &&
             (!suppressedEventRegions.isEmpty() || suppressedCategoryBuckets || suppressedTrendBuckets);
         boolean suppressMetricSummary = scope.publicUser() && (!suppressedRegions.isEmpty() ||
-            (("EVENT_COUNT".equals(metric) || "EVENT_RATE_PER_100".equals(metric)) && suppressEventSummary));
+            (!"OPEN_WORK_ORDERS".equals(metric) && suppressEventSummary));
         boolean suppressOpenSummary = scope.publicUser() && !suppressedOpenWorkOrderRegions.isEmpty();
         Object aggregateRate = suppressEventSummary || totalFacilityDenominator==0 ? null :
             round(totalRateEvents*100d/totalFacilityDenominator);
         Object metricValue = suppressMetricSummary ? null : switch(metric) {
+            case "MONTHLY_PER_100" -> aggregateRate == null ? null :
+                round(totalRateEvents*100d/totalFacilityDenominator * monthlyFactor);
             case "EVENT_RATE_PER_100" -> aggregateRate;
             case "OPEN_WORK_ORDERS" -> totalOpenWorkOrders;
             default -> totalEvents;
@@ -259,7 +265,7 @@ public class GisService {
             if("OPEN_WORK_ORDERS".equals(metric))q.append(" AND w.status NOT IN ('CLOSED','TERMINATED')");
             if(scope.administrator()){
                 result.put("density",jdbc.queryForList(q+" GROUP BY 1,2",values.toArray()));
-            } else if(!"EVENT_RATE_PER_100".equals(metric)){
+            } else {
                 String source="SELECT w.region_id_snapshot AS region,w.facility_id AS facility,public.ST_Transform(w.facility_point_snapshot,32651) AS pt "
                     +q.substring(q.indexOf("FROM app.work_orders"));
                 String grid="""
@@ -551,6 +557,14 @@ public class GisService {
         }
         if (filter.facilityCategoryId()!=null) { sql.append(" AND w.facility_category_id=?"); args.add(filter.facilityCategoryId()); }
         if (filter.faultCategoryId()!=null) { sql.append(" AND w.fault_category_id=?"); args.add(filter.faultCategoryId()); }
+        if (scope.publicUser()) {
+            sql.append("""
+                AND EXISTS (SELECT 1 FROM app.work_order_report_links link
+                    JOIN app.fault_reports report ON report.id=link.report_id
+                    WHERE link.work_order_id=w.id AND link.status='ACTIVE' AND report.reporter_user_id=?)
+                """);
+            args.add(actor.id());
+        }
         if (scope.technician()) {
             sql.append(" AND w.current_technician_user_id=? AND w.status IN " +
                 "('DISPATCHED','IN_PROGRESS','PENDING_ACCEPTANCE','REWORKING')");
@@ -852,18 +866,20 @@ public class GisService {
     }
 
     private String metric(String value) {
-        String metric = value==null||value.isBlank()?"EVENT_COUNT":value.trim().toUpperCase();
-        if (!List.of("EVENT_COUNT","EVENT_RATE_PER_100","OPEN_WORK_ORDERS").contains(metric))
+        String metric = value==null||value.isBlank()?"MONTHLY_PER_100":value.trim().toUpperCase();
+        if (!List.of("MONTHLY_PER_100","EVENT_COUNT","EVENT_RATE_PER_100","OPEN_WORK_ORDERS").contains(metric))
             throw new IllegalArgumentException("Invalid GIS heatmap metric.");
         return metric;
     }
 
-    private Object metricThresholds(String metric) {
+    private List<? extends Number> metricThresholds(String metric) {
+        if ("MONTHLY_PER_100".equals(metric)) return MONTHLY;
         return "EVENT_RATE_PER_100".equals(metric)?RATE_THRESHOLDS:EVENT_THRESHOLDS;
     }
     private String metricLabel(String metric) {
         return switch(metric) {
-            case "EVENT_RATE_PER_100" -> "每百台在用设施故障事件";
+            case "EVENT_RATE_PER_100" -> "每百台故障次数";
+            case "MONTHLY_PER_100" -> "月均每百台故障次数";
             case "OPEN_WORK_ORDERS" -> "当前未完成工单";
             default -> "故障事件总量";
         };
@@ -871,6 +887,7 @@ public class GisService {
     private String metricUnit(String metric) {
         return switch(metric) {
             case "EVENT_RATE_PER_100" -> "起/100 台在用设施";
+            case "MONTHLY_PER_100" -> "次/百台·30天";
             case "OPEN_WORK_ORDERS" -> "张工单";
             default -> "起故障事件";
         };
@@ -878,7 +895,7 @@ public class GisService {
     private String heatLevel(String metric,Object raw) {
         if(raw==null)return "NO_DATA";
         double value=((Number)raw).doubleValue();
-        List<? extends Number> thresholds="EVENT_RATE_PER_100".equals(metric)?RATE_THRESHOLDS:EVENT_THRESHOLDS;
+        List<? extends Number> thresholds=metricThresholds(metric);
         int level=0;
         for(Number threshold:thresholds) if(value>=threshold.doubleValue()) level++;
         return switch(level) { case 0 -> "LOW"; case 1 -> "GUARDED"; case 2 -> "ELEVATED"; case 3 -> "HIGH"; default -> "CRITICAL"; };

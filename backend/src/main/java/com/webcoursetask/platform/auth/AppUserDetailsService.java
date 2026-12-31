@@ -22,6 +22,7 @@ public class AppUserDetailsService implements UserDetailsService {
                 WHERE lower(username) = lower(?)
                    OR lower(email) = lower(?)
                    OR phone = ?
+                ORDER BY (lower(username)=lower(?)) DESC, id
                 """,
                 rs -> {
                     if (!rs.next()) {
@@ -37,7 +38,7 @@ public class AppUserDetailsService implements UserDetailsService {
                             rs.getLong("credential_version")
                     );
                 },
-                login, login, login
+                login, login, login, login
         );
     }
 }

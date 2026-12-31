@@ -39,7 +39,7 @@ public class BootstrapAdminInitializer implements ApplicationRunner {
    """,adminId,adminId);
   jdbcTemplate.update("""
    INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-   VALUES (?, 'BOOTSTRAP_ADMIN_CREATED', 'USER', ?, 'SUCCESS', jsonb_build_object('scope','CAMPUS'))
-   """,adminId,adminId.toString());
+   VALUES (?, 'BOOTSTRAP_ADMIN_CREATED', 'USER', ?, 'SUCCESS', jsonb_build_object('scope','CAMPUS') || ?::jsonb)
+   """,adminId,adminId.toString(), com.webcoursetask.platform.auth.AuthAuditService.context());
  }
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageHeading from "./PageHeading.vue"
 import RecordSearch from "./RecordSearch.vue"
 import DetailDialog from "./DetailDialog.vue"
 import { computed, onMounted, ref, watch } from 'vue'
@@ -14,12 +15,7 @@ const confirmed = ref(false)
 const form = ref({ userId: '', regionId: '', from: '', to: '', codes: [] as string[], reason: '' })
 const choices=ref<Awaited<ReturnType<typeof api.grantChoices>>>([])
 const regions=ref<RegionEntry[]>([])
-const captions:Record<string,string>={
- AUTH_SESSION_READ:'查看会话',USER_READ:'查看用户',USER_CREATE:'创建用户',USER_UPDATE_SELF:'编辑本人资料',USER_UPDATE_MANAGED:'编辑用户资料',USER_STATUS_MANAGE:'调整账号状态',USER_ROLE_MANAGE:'管理角色与服务区域',
- REGION_GRANT_READ:'查看区域授权',REGION_GRANT_CREATE:'新增区域授权',REGION_GRANT_REVOKE:'撤销区域授权',REPORT_READ_SCOPED:'查看区域报表',WORK_ORDER_READ_SCOPED:'查看工单',AUDIT_READ_SCOPED:'查看审计记录',
- REGION_READ:'查看区域',REGION_MANAGE:'维护区域',REGION_BOUNDARY_MANAGE:'发布区域边界',FACILITY_CATEGORY_MANAGE:'管理设施分类',FACILITY_READ:'查看设施',FACILITY_CREATE:'新增设施',FACILITY_UPDATE:'编辑设施',FACILITY_LOCATION_MANAGE:'变更位置',FACILITY_STATUS_MANAGE:'变更设施状态',FACILITY_REPLACE:'更换设施',FACILITY_IMPORT:'批量导入设施',
- FAULT_CATEGORY_MANAGE:'维护故障分类',FAULT_REPORT_READ:'查看故障报告',FAULT_REPORT_REVIEW:'审核故障报告',WORK_ORDER_CREATE:'创建工单',WORK_ORDER_LINK:'关联报告',WORK_ORDER_CORRECT:'纠正关联',WORK_ORDER_PRIORITY_MANAGE:'调整优先级',WORK_ORDER_DISPATCH:'维修派单',NOTIFICATION_READ:'查看消息',TECHNICIAN_QUALIFICATION_REVIEW:'审核维修资质',WORK_ORDER_ACCEPTANCE_MANAGE:'管理验收',GIS_READ:'查看校园地图',PREDICTION_READ:'查看预测',PREDICTION_RUN:'运行预测',PREDICTION_RULE_MANAGE:'管理预测规则',ALERT_READ:'查看预警',ALERT_MANAGE:'处置预警'
-}
+import {captions} from '../permissions'
 const names=computed(()=>new Map(choices.value.map(x=>[x.code,captions[x.code]||x.label])))
 const available=computed(()=>{
  const rows=choices.value.filter(x=>x.regionId===Number(form.value.regionId)&&x.sourceId!=null&&(!x.validTo||(form.value.to&&Date.parse(form.value.to)<=Date.parse(x.validTo))))
@@ -48,7 +44,27 @@ async function load() {
     regions.value=await catalog.regions() } catch (e) { error.value = localError(e) }
   finally { busy.value = false }
 }
+import {useAuth} from '../auth'
+const account=useAuth()
+const admins=ref<import('../api').User[]>([])
+const adminSearch=ref('')
+const haveDirectory=ref(false)
+async function chooseAdmins(){
+ adminSearch.value=''
+ if(!account.session.permissions?.includes('USER_READ'))return
+ const rows:import('../api').User[]=[]
+ try{
+  for(let page=1;;page++){
+   const result=await api.users(page,undefined,'BUSINESS_ADMIN')
+   rows.push(...result.items)
+   if(!result.items.length||rows.length>=result.total)break
+  }
+  admins.value=rows.filter(u=>u.roleCode==='BUSINESS_ADMIN'&&u.status==='ACTIVE'&&u.id!==account.session.userId)
+  haveDirectory.value=admins.value.length>0
+ }catch{haveDirectory.value=false}
+}
 function openCreate() {
+  void chooseAdmins()
   revokeTarget.value = null; create.value = true; success.value = ''; error.value = ''; confirmed.value = false
   form.value = { userId: '', regionId: '', from: '', to: '', codes: [] as string[], reason: '' }
 }
@@ -84,7 +100,7 @@ onMounted(load)
 <template>
   <section class="panel">
     <div class="section-head">
-      <div><span class="eyebrow">账号与权限</span><h1>区域授权</h1></div>
+      <div><span class="eyebrow">账号与权限</span><PageHeading>区域授权</PageHeading></div>
       <div class="actions"><button class="secondary" :disabled="busy" @click="load">刷新授权</button><button :disabled="busy" @click="openCreate">新增授权</button></div>
     </div>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -108,10 +124,14 @@ onMounted(load)
       <h2>{{ create ? '新增区域授权' : '撤销授权 #' + revokeTarget?.id }}</h2>
       <form @submit.prevent="submit">
         <template v-if="create">
-          <label>接收管理员编号<input v-model="form.userId" required inputmode="numeric"></label>
-          <label>授权区域<select v-model="form.regionId" required><option value="">选择区域</option><option v-for="r in regions" :key="r.id" :value="String(r.id)">{{r.name}}</option></select></label>
-          <label>生效时间（留空立即生效）<input v-model="form.from" type="datetime-local"></label>
-          <label>失效时间（留空无指定截止）<input v-model="form.to" type="datetime-local"></label>
+          <template v-if="haveDirectory">
+          <label>查找管理员<input v-model.trim="adminSearch" type="search" placeholder="姓名或账号" @input="form.userId=''"></label>
+          <label>接收管理员<select required v-model="form.userId"><option value="">请选择管理员</option><option v-for="u in admins.filter(u=>(u.displayName+u.username).toLowerCase().includes(adminSearch.toLowerCase()))" :key="u.id" :value="String(u.id)">{{u.displayName}} · {{u.username}}</option></select></label>
+          </template>
+          <label v-else>接收管理员编号<input v-model="form.userId" required inputmode="numeric"></label>
+          <label>授权区域<select data-guide-area v-model="form.regionId" required><option value="">选择区域</option><option v-for="r in regions" :key="r.id" :value="String(r.id)">{{r.name}}</option></select></label>
+          <label>生效时间（留空立即生效）<input data-start v-model="form.from" type="datetime-local"></label>
+          <label>失效时间（留空无指定截止）<input data-end v-model="form.to" type="datetime-local"></label>
           <fieldset><legend>授予权限 · 已选 {{form.codes.length}} 项</legend>
           <div class="chips"><button v-for="a in available" :key="a.code" type="button" :aria-pressed="form.codes.includes(a.code)" :disabled="!a.enabled" @click="toggle(a.code)">{{form.codes.includes(a.code)?'✓ ':''}}{{names.get(a.code)}}</button></div>
           <p v-if="!available.length">{{form.regionId?'当前区域和有效期内没有可授予的权限':'请先选择授权区域'}}</p></fieldset>

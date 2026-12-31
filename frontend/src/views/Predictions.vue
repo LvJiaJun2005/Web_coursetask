@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import {errorMessage,catalog,type RegionEntry,type Facility} from "../api"
+import PageHeading from "./PageHeading.vue"
+import {useAuth} from '../auth'
+const permissions=useAuth().session.permissions??[]
+const manageRules=permissions.includes('PREDICTION_RULE_MANAGE')
 import Pager from "./Pager.vue"
 import RecordSearch from "./RecordSearch.vue"
 import { computed, onMounted, ref } from 'vue'
@@ -36,7 +41,38 @@ const regionId = ref('')
 const facilityCategoryId = ref('')
 const cutoffAt = ref('')
 const simulation = ref(false)
+const kinds=ref<RegionEntry[]>([])
+onMounted(()=>catalog.categories().then(r=>kinds.value=r.filter(c=>c.status==='ACTIVE')).catch(e=>error.value=errorMessage(e)))
+const regionOptions=ref<RegionEntry[]>([])
+const matches=ref<Facility[]>([])
+const facilitySearch=ref('')
 const facilityId = ref('')
+let searchSeq=0
+const more=ref(false)
+async function lookup(){
+ more.value=false;facility.value=null
+ const seq=++searchSeq
+ facilityId.value=''
+ const q=facilitySearch.value.trim()
+ matches.value=[]
+ if(!q)return
+ try{
+   const data=await catalog.facilities(new URLSearchParams({view:'management',q,page:'1',size:'20'}))
+   if(seq!==searchSeq)return
+   matches.value=data.items;more.value=data.total>matches.value.length
+   const exact=data.items.find(f=>f.facilityNo.toLowerCase()===q.toLowerCase())
+   if(exact||data.total===1)facilityId.value=String((exact||data.items[0]).id)
+ }catch(e){if(seq===searchSeq)error.value=errorMessage(e)}
+}
+async function loadMore(){
+ const seq=++searchSeq
+ const q=facilitySearch.value.trim()
+ try{
+  const data=await catalog.facilities(new URLSearchParams({view:'management',q,page:String(1+matches.value.length/20),size:'20'}))
+  if(seq===searchSeq){matches.value.push(...data.items);more.value=data.total>matches.value.length}
+ }catch(e){if(seq===searchSeq)error.value=errorMessage(e)}
+}
+onMounted(()=>catalog.regions().then(data=>regionOptions.value=data).catch(e=>error.value=errorMessage(e)))
 const facility = ref<FacilityPrediction | null>(null)
 const activeRule = ref<PredictionRuleVersion | null>(null)
 const ruleItems = ref<PredictionRuleVersion[]>([])
@@ -79,7 +115,7 @@ function targetLabel(snapshot: PredictionSnapshot) {
   return '—'
 }
 function formatScope(run: PredictionRun) {
-  if (run.scopeType === 'REGION') return '区域 #' + (run.scopeRegionId ?? '—')
+  if (run.scopeType === 'REGION') return regionOptions.value.find(r=>r.id===run.scopeRegionId)?.name||'未命名区域'
   if (run.scopeType === 'FACILITY_CATEGORY') return '设施分类 #' + (run.scopeFacilityCategoryId ?? '—')
   return '全校'
 }
@@ -157,7 +193,7 @@ async function loadAll() {
   loading.value = true
   error.value = ''
   try {
-    await Promise.all([loadRuns(), loadRules(rulePage.value)])
+    await Promise.all([loadRuns(), manageRules && loadRules(rulePage.value)])
   } catch (err) {
     error.value = messageOf(err)
   } finally {
@@ -203,7 +239,7 @@ async function createRun() {
 async function searchFacility() {
   error.value = ''
   if (!facilityId.value || Number(facilityId.value) < 1) {
-    error.value = '请输入有效的设施 ID。'
+    error.value = '请搜索并选择设施。'
     return
   }
   facilityBusy.value = true
@@ -297,22 +333,20 @@ const expanded=ref(true)
   <section class="predictions-page">
     <header class="page-heading">
       <div>
-        <span class="eyebrow">PREDICTION CENTER</span>
-        <h1>预测中心</h1>
-        <p>管理设施风险预测、区域趋势预测、规则版本与历史批次。</p>
+        <PageHeading>预测中心</PageHeading>
       </div>
       <button class="secondary" type="button" :disabled="loading" @click="loadAll">{{ loading ? '刷新中…' : '刷新数据' }}</button>
     </header>
     <p v-if="notice" class="notice" role="status">{{ notice }}</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
 
-    <section class="card">
-      <div class="section-heading"><div><h2>发起预测</h2><p>手动预测与每日计划共用同一计算流程，批次会保留规则版本和数据截止时间。</p></div></div>
+    <section v-if="permissions.includes('PREDICTION_RUN')" class="card">
+      <div class="section-heading"><div><h2>发起预测</h2></div></div>
       <form class="run-form" @submit.prevent="createRun">
         <label>预测类型<select v-model="runType"><option value="FACILITY_RISK">设施风险评分</option><option value="REGION_FORECAST">区域趋势预测</option></select></label>
         <label>预测范围<select v-model="scopeType"><option value="ALL">全校范围</option><option value="REGION">指定区域</option><option value="FACILITY_CATEGORY">指定设施分类</option></select></label>
-        <label v-if="scopeType === 'REGION'">区域 ID<input v-model="regionId" type="number" min="1" placeholder="输入区域 ID"></label>
-        <label v-if="scopeType === 'FACILITY_CATEGORY'">设施分类 ID<input v-model="facilityCategoryId" type="number" min="1" placeholder="输入分类 ID"></label>
+        <label v-if="scopeType === 'REGION'">校区<select v-model="regionId"><option value="">请选择校区</option><option v-for="r in regionOptions" :key="r.id" :value="String(r.id)">{{r.name}}</option></select></label>
+        <label v-if="scopeType === 'FACILITY_CATEGORY'">设施分类<select v-model="facilityCategoryId"><option value="">请选择分类</option><option v-for="c in kinds" :value="String(c.id)" :key="c.id">{{c.name}}</option></select></label>
         <label>数据截止时间（可选）<input v-model="cutoffAt" type="datetime-local"></label>
         <label class="check-field"><input v-model="simulation" type="checkbox"> 模拟运行（不作为正式业务结果）</label>
         <div class="form-actions"><button type="submit" :disabled="runBusy">{{ runBusy ? '提交中…' : '提交预测任务' }}</button></div>
@@ -350,10 +384,8 @@ const expanded=ref(true)
         <div><span>数据截止</span><strong>{{ formatDate(selectedRun.dataCutoffAt) }}</strong></div>
       </div>
       <p v-if="selectedRun.errorSummary" class="error">{{ selectedRun.errorSummary }}</p>
-      <div v-if="selectedRun.runType==='REGION_FORECAST'" class="muted">预测故障数为近三个完整周期的平均值。趋势异常和故障率升高同时出现为高风险，出现一项为中风险，均未出现为低风险。</div>
       <div v-else class="risk-counts"><span v-for="[level, count] in sortedRiskCounts" :key="level" class="risk-pill" :class="riskClass(String(level))">{{ statusText(String(level)) }}：{{ count }}</span></div>
       <h3>预测快照</h3>
-      <p v-if="snapshots.some(item => item.riskLevel === 'OBSERVING' && item.snapshotType === 'FACILITY_RISK')" class="muted">观察期从设施建档日开始计算，未满规则要求的观察天数时暂不评分。</p>
       <div v-if="!snapshots.length" class="empty">该批次尚无可展示的预测快照。</div>
       <div v-else class="table-wrap">
         <RecordSearch><table><thead><tr><th>对象</th><th>类型</th><th>{{selectedRun.runType==='REGION_FORECAST'?'预测故障数（起）':'风险分'}}</th><th>风险等级</th><th>数据质量</th><th>样本数</th><th>观察天数</th><th>周期</th></tr></thead>
@@ -390,19 +422,20 @@ const expanded=ref(true)
     </section>
 
     <section class="card">
-      <div class="section-heading"><div><h2>设施风险历史</h2><p>按设施 ID 查询最近风险快照及当前风险状态。</p></div></div>
-      <form class="inline-form" @submit.prevent="searchFacility"><label>设施 ID<input v-model="facilityId" type="number" min="1" placeholder="输入设施 ID"></label><button type="submit" :disabled="facilityBusy">{{ facilityBusy ? '查询中…' : '查询风险历史' }}</button></form>
+      <div class="section-heading"><div><h2>设施风险历史</h2></div></div>
+      <form class="inline-form" @submit.prevent="searchFacility"><label>查找设施<input v-model="facilitySearch" placeholder="设施名称或编号" @input="lookup"></label>
+      <label>匹配设施<select v-model="facilityId" required><option value="">{{matches.length?'请选择设施':facilitySearch?'未找到设施':'请先输入名称或编号'}}</option><option v-for="f in matches" :key="f.id" :value="String(f.id)">{{f.name}} · {{f.facilityNo}} · {{f.regionName}}</option></select></label><button v-if="more" class="secondary" type="button" @click="loadMore">更多匹配</button><button type="submit" :disabled="facilityBusy||!facilityId">{{ facilityBusy ? '查询中…' : '查询风险历史' }}</button></form>
       <div v-if="facility" class="facility-result">
         <h3>{{ facility.name }} <small>{{ facility.facilityNo }}</small></h3>
-        <p>设施 ID：{{ facility.facilityId }} · 区域 ID：{{ facility.regionId }} · 状态：{{ facility.status }}</p>
+        <p>校区：{{regionOptions.find(r=>r.id===facility?.regionId)?.name||'—'}} · 状态：{{facility.status==='ACTIVE'?'在用':facility.status==='RETIRED'?'已退役':'停用'}}</p>
         <div v-if="facility.latestRisk" class="latest-risk"><strong>最新风险：{{ facility.latestRisk.riskScore === null ? '—' : facility.latestRisk.riskScore.toFixed(2) }}</strong><span class="risk-pill" :class="riskClass(facility.latestRisk.riskLevel)">{{ facility.latestRisk.riskLevel ? statusText(facility.latestRisk.riskLevel) : '—' }}</span></div>
         <div v-else class="empty">尚无该设施的预测快照。</div>
         <p>历史快照：{{ facility.riskHistory.length }} 条</p>
       </div>
     </section>
 
-    <section class="card">
-      <div class="section-heading"><div><h2>规则版本管理</h2><p>规则版本不可覆盖；创建草稿后需二次确认才能激活。</p></div><span v-if="activeRule" class="active-rule">当前生效：V{{ activeRule.versionNo }} · {{ activeRule.name }}</span></div>
+    <section v-if="manageRules" class="card">
+      <div class="section-heading"><div><h2>规则版本管理</h2></div><span v-if="activeRule" class="active-rule">当前生效：V{{ activeRule.versionNo }} · {{ activeRule.name }}</span></div>
       <div class="rule-layout">
         <div>
           <label>规则版本<select v-model.number="selectedRuleId" @change="chooseRule"><option v-for="item in ruleItems" :key="item.id" :value="item.id">V{{ item.versionNo }} · {{ item.name }}{{ item.active ? '（生效中）' : '' }}</option></select></label>

@@ -264,8 +264,8 @@ public class FaultReportAttachmentService {
         try {
             jdbc.update("""
                 INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-                VALUES (?,?,'FAULT_REPORT',?,'SUCCESS',?::jsonb)
-                """, actorId, action, Long.toString(reportId), json.writeValueAsString(details));
+                VALUES (?,?,'FAULT_REPORT',?,'SUCCESS',?::jsonb || ?::jsonb)
+                """, actorId, action, Long.toString(reportId), json.writeValueAsString(details), com.webcoursetask.platform.auth.AuthAuditService.context());
         } catch (Exception e) {
             throw new IllegalStateException("Could not record attachment audit event.", e);
         }

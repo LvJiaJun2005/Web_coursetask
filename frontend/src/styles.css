@@ -77,3 +77,21 @@ body .tag[data-state=TERMINATED],body .tag[data-state=DISABLED],body .tag[data-s
 .tag[data-level="普通"]{background:#deefff;color:#184e88}
 .tag[data-level="较低"]{background:#e4f6ee;color:#186440}
 
+
+form .field-invalid[aria-invalid=true] {
+  border-color:#bf3346 !important;
+  box-shadow:0 0 0 2px rgba(191,51,70,.13) !important;
+  outline-color:#bf3346;
+}
+form small.field-hint {
+  display:block; grid-column:1/-1; color:#ab2239; font-size:13px;
+  line-height:1.45; font-weight:500; margin:4px 0 0; white-space:normal;
+}
+
+.quick-terms,.step-track{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+.quick-terms button,.step-track button{font-size:14px;padding:7px 12px}
+.step-track .complete{background:#def3e9;color:#235c4e}
+.rework-note{padding:16px;background:#fff3df;border-left:4px solid #c87921;color:#84470d;border-radius:8px}
+.evidence-compare{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.evidence-compare>div{padding:15px;background:#f4f8f7;border-radius:12px;min-width:0}
+.evidence-compare small{display:block;margin:6px 0 12px;overflow-wrap:anywhere}
