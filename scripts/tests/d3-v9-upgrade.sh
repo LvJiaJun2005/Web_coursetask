@@ -30,7 +30,7 @@ snapshot() {
   query -c "SELECT md5(string_agg(row_to_json(a)::text,'|' ORDER BY id)) FROM app.fault_report_attachments a"
 }
 before="$(snapshot)"
-mvn -B -pl backend flyway:migrate
+mvn -B -pl backend flyway:migrate -Dflyway.target=9
 [[ "$(snapshot)" == "$before" ]]
 
 query <<'SQL' | grep -qx t
@@ -113,3 +113,4 @@ END $$;
 SQL
 
 echo 'D3 V8-to-V9 populated upgrade passed: report and attachment history unchanged; work-order tables, link constraints, priority audit and column-level runtime privileges verified.'
+D1_SECURITY_CI=1 bash scripts/tests/d4-v10-upgrade.sh

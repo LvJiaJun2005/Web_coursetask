@@ -2,8 +2,20 @@ import { test, expect } from '@playwright/test'
 
 async function login(page: import('@playwright/test').Page, username: string, password: string) {
   await page.goto('/login')
-  await page.getByLabel('账号', { exact: true }).fill(username)
-  await page.getByLabel('密码', { exact: true }).fill(password)
+  const usernameInput = page.locator('input[autocomplete="username"]')
+  try {
+    await usernameInput.waitFor({ state: 'visible', timeout: 10_000 })
+  } catch {
+    const currentPath = new URL(page.url()).pathname
+    if (currentPath === '/admin') {
+      console.log('[D3_BROWSER_LOGIN] existing authenticated administrator session detected')
+      return
+    }
+    const body = await page.locator('body').innerText().catch(() => '(页面内容不可读取)')
+    throw new Error(`管理员登录页未显示账号输入框。当前地址：${page.url()}；页面内容：${body}`)
+  }
+  await usernameInput.fill(username)
+  await page.locator('input[autocomplete="current-password"]').fill(password)
   await page.getByRole('button', { name: '登录', exact: true }).click()
 }
 

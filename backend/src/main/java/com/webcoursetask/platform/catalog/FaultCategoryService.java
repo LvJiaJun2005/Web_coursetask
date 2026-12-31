@@ -287,7 +287,7 @@ public class FaultCategoryService {
     @Transactional(readOnly=true)
     public List<Map<String,Object>> reportRegions() {
         return jdbc.queryForList("""
-            SELECT r.id,r.region_code AS code,r.region_name AS name,r.parent_id AS "parentId"
+            SELECT DISTINCT r.id,r.region_code AS code,r.region_name AS name,r.parent_id AS "parentId"
             FROM app.regions r JOIN app.active_region_ancestry a ON a.region_id=r.id
             WHERE NOT EXISTS(SELECT 1 FROM app.regions child WHERE child.parent_id=r.id AND child.status='ACTIVE')
             ORDER BY r.id

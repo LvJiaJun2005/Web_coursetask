@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
+const baseURL = `http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`
 async function login(page: Page, username: string, password: string) {
   await page.goto('/login')
   await page.getByLabel('账号', { exact: true }).fill(username)
@@ -12,7 +13,7 @@ test('real backend: session, user CRUD, role replacement, disable, grants and lo
   const adminPassword = process.env.BOOTSTRAP_ADMIN_PASSWORD
   if (!region || !grantee || !adminPassword) throw new Error('Integration fixture environment is required.')
   const password = 'Browser-Test-Only-2026!'
-  await login(page, 'ci-admin', adminPassword)
+  await login(page, process.env.BOOTSTRAP_ADMIN_USERNAME!, adminPassword)
   await expect(page).toHaveURL(/\/admin$/)
   await page.getByRole('link', { name: '用户管理' }).click()
   await expect(page.getByRole('heading', { name: '用户管理' })).toBeVisible()
@@ -36,7 +37,7 @@ test('real backend: session, user CRUD, role replacement, disable, grants and lo
   await page.getByLabel('我确认执行上述变更').check()
   await page.getByRole('button', { name: '提交操作' }).click()
   await expect(row).toContainText('验收人员')
-  const other = await page.context().browser()!.newPage({ baseURL: 'http://127.0.0.1:5173' })
+  const other = await page.context().browser()!.newPage({ baseURL })
   try {
     await login(other, 'ci-browser-user', password)
     await expect(other).toHaveURL(/\/acceptor$/)
@@ -77,7 +78,7 @@ test('real backend: session, user CRUD, role replacement, disable, grants and lo
 test('real backend: catalog pages, lifecycle, replacement, history and public projection', async ({ page }) => {
   const password=process.env.BOOTSTRAP_ADMIN_PASSWORD
   if(!password)throw new Error('Integration fixture environment required.')
-  await login(page,'ci-admin',password)
+  await login(page,process.env.BOOTSTRAP_ADMIN_USERNAME!,password)
   await page.getByRole('link',{name:'区域与分类'}).click()
   await expect(page.getByRole('heading',{name:'区域与设施分类'})).toBeVisible()
   const root=page.getByRole('row').filter({hasText:'CAMPUS_ROOT'})

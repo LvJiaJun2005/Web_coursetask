@@ -24,14 +24,15 @@ public class LoginAttemptService {
                 || isKeyBlocked(hash("IP:" + safeIp(remoteAddress)), now);
     }
 
+    @org.springframework.transaction.annotation.Transactional(propagation=org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void recordFailure(String login, String remoteAddress) {
-        record(hash("ACCOUNT:" + normalize(login)));
-        record(hash("IP:" + safeIp(remoteAddress)));
+        record(hash("ACCOUNT:" + normalize(login)),MAX_FAILURES);
+        record(hash("IP:" + safeIp(remoteAddress)),60);
     }
 
     public void recordSuccess(String login, String remoteAddress) {
-        jdbcTemplate.update("DELETE FROM app.auth_login_attempts WHERE key_hash IN (?, ?)",
-                hash("ACCOUNT:" + normalize(login)), hash("IP:" + safeIp(remoteAddress)));
+        jdbcTemplate.update("DELETE FROM app.auth_login_attempts WHERE key_hash=?",
+                hash("ACCOUNT:" + normalize(login)));
     }
 
     private boolean isKeyBlocked(String keyHash, Instant now) {
@@ -43,7 +44,7 @@ public class LoginAttemptService {
         return Boolean.TRUE.equals(blocked);
     }
 
-    private void record(String keyHash) {
+    private void record(String keyHash,int threshold) {
         jdbcTemplate.update("""
                 INSERT INTO app.auth_login_attempts(key_hash, failure_count, window_started_at, locked_until, updated_at)
                 VALUES (?, 1, CURRENT_TIMESTAMP, NULL, CURRENT_TIMESTAMP)
@@ -61,11 +62,11 @@ public class LoginAttemptService {
                         THEN CURRENT_TIMESTAMP + INTERVAL '15 minutes'
                         ELSE app.auth_login_attempts.locked_until END,
                     updated_at = CURRENT_TIMESTAMP
-                """, keyHash, MAX_FAILURES);
+                """, keyHash, threshold);
     }
 
     private static String normalize(String value) {
-        return value == null ? "" : value.trim().toLowerCase();
+        return value == null ? "" : value.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
     private static String safeIp(String value) {

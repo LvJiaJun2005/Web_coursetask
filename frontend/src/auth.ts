@@ -18,7 +18,7 @@ export const useAuth = defineStore('auth', () => {
   function accept(s: Session) {
     if (s.authenticated && s.roleCode && roles.includes(s.roleCode) && s.userId !== null) {
       // Only display fields are kept in memory; CSRF and session cookies remain browser-managed.
-      session.value = { authenticated: true, userId: s.userId, displayName: s.displayName, roleCode: s.roleCode, expiresAt: s.expiresAt }
+      session.value = { authenticated: true, permissions:s.permissions??[], userId: s.userId, displayName: s.displayName, roleCode: s.roleCode, expiresAt: s.expiresAt }
     } else session.value = empty()
   }
   async function restore() {
@@ -39,12 +39,12 @@ export const useAuth = defineStore('auth', () => {
     })()
     return pending
   }
-  async function login(username: string, password: string) {
+  async function login(username: string, password: string,remember=false,code='' ) {
     if (busy.value) return
     busy.value = true; notice.value = ''; generation++
     try {
       await api.csrf()
-      await api.login(username, password)
+      await api.login(username, password,remember,code)
       accept(await api.session())
       if (!authenticated.value) throw new ApiError(401, 'AUTHENTICATION_FAILED')
       unavailable.value = false

@@ -18,6 +18,13 @@ public class FaultReportController {
         this.reports = reports;
     }
 
+    @GetMapping("/related")
+    @PreAuthorize("hasRole('CAMPUS_USER')")
+    public Map<String,Object> related(@AuthenticationPrincipal AppUserPrincipal actor,
+            @RequestParam long facilityId) {
+        return Map.of("data",reports.related(actor,facilityId));
+    }
+
     @PostMapping
     @PreAuthorize("hasRole('CAMPUS_USER')")
     public ResponseEntity<?> create(@AuthenticationPrincipal AppUserPrincipal actor,

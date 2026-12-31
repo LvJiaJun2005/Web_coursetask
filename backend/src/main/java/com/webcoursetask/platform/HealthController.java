@@ -15,11 +15,15 @@ public class HealthController {
         this.jdbc = jdbc;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.core.env.Environment environment;
+
     @GetMapping("/api/health")
     public Map<String, Object> health() {
         // PostGIS is installed in the public schema; qualify it because the app search_path is app.
         String postgis = jdbc.queryForObject("SELECT public.postgis_lib_version()", String.class);
         String schema = jdbc.queryForObject("SELECT current_schema()", String.class);
+        if(environment.matchesProfiles("prod")) return Map.of("data",Map.of("application","UP"));
         return Map.of(
                 "data",
                 Map.of(

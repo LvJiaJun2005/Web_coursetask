@@ -4,6 +4,8 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
+const baseURL = `http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? '5174'}`
+
 async function login(page:Page,username:string,password:string){
   await page.goto('/login')
   await page.getByLabel('账号',{exact:true}).fill(username)
@@ -48,7 +50,7 @@ test('real backend: facility import authorization, validation, idempotency and b
   const adminPassword=process.env.BOOTSTRAP_ADMIN_PASSWORD
   if(!adminPassword)throw new Error('Isolated integration fixture environment required.')
   const fixturePassword='CI-Only-Import-2026!'
-  await login(page,'ci-admin',adminPassword)
+  await login(page,process.env.BOOTSTRAP_ADMIN_USERNAME!,adminPassword)
   const regions=await json(await page.request.get('/api/regions'))
   const a=regions.find((r:{code:string})=>r.code==='D2_A').id as number
   const b=regions.find((r:{code:string})=>r.code==='D2_B').id as number
@@ -66,9 +68,9 @@ test('real backend: facility import authorization, validation, idempotency and b
   await create('ci-import-other','BUSINESS_ADMIN',[b],['FACILITY_IMPORT','FACILITY_CREATE','FACILITY_READ'])
   await create('ci-import-student','CAMPUS_USER',[],[])
   const browser=page.context().browser()!
-  const owner=await browser.newPage({baseURL:'http://127.0.0.1:5173'})
-  const other=await browser.newPage({baseURL:'http://127.0.0.1:5173'})
-  const student=await browser.newPage({baseURL:'http://127.0.0.1:5173'})
+  const owner=await browser.newPage({baseURL})
+  const other=await browser.newPage({baseURL})
+  const student=await browser.newPage({baseURL})
   try{
     await login(owner,'ci-import-owner',fixturePassword)
     await login(other,'ci-import-other',fixturePassword)

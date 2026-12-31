@@ -1,0 +1,19 @@
+server:
+  address: 127.0.0.1
+  port: 8081
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      internal-proxies: '127[.]0[.]0[.]1'
+      remote-ip-header: X-Forwarded-For
+      protocol-header: X-Forwarded-Proto
+  servlet:
+    session:
+      cookie:
+        secure: true
+  error:
+    include-message: never
+    include-stacktrace: never
+bootstrap:
+  admin:
+    enabled: false

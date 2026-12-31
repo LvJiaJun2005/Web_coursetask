@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import PageHeading from "./PageHeading.vue"
+import RecordSearch from "./RecordSearch.vue"
+import DetailDialog from "./DetailDialog.vue"
 import { computed, onMounted, ref, watch } from 'vue'
 import { catalog, faultReports, errorMessage, ApiError, type RegionEntry, type FaultCategoryManaged, type FaultCategoryOption } from '../api'
 
@@ -70,57 +73,57 @@ watch(regionId,()=>{if(regions.value.length)void loadRegional()})
 <template>
 <section class="panel">
   <div class="section-head">
-    <div><span class="eyebrow">故障分类 · 版本管理</span><h1>故障分类管理</h1>
-      <p class="muted">全局一级、二级分类作为统一字典；区域可建立三级映射分类。每个区域分类版本只映射一个全局版本，多个区域分类可以共用同一全局分类。</p>
+    <div><span class="eyebrow">故障分类 · 版本管理</span><PageHeading>故障分类管理</PageHeading>
+      
     </div>
     <button :disabled="busy" @click="load">刷新目录</button>
   </div>
   <p v-if="error" class="error" role="alert">{{error}}</p>
   <p v-if="notice" class="notice" role="status">{{notice}}</p>
   <div class="section-head"><h2>全局故障分类</h2><button :disabled="busy" @click="open('globalCreate')">新增全局分类</button></div>
-  <div class="table-wrap"><table><thead><tr><th>分类</th><th>编码 / 层级</th><th>当前版本</th><th>状态</th><th>严重程度参考</th><th>操作</th></tr></thead>
+  <div class="table-wrap"><RecordSearch><table><thead><tr><th>分类</th><th>编码 / 层级</th><th>当前版本</th><th>状态</th><th>严重程度参考</th><th>操作</th></tr></thead>
     <tbody><tr v-for="item in globalItems" :key="item.id">
       <td :style="{paddingLeft:(12+Math.max(0,item.level-1)*22)+'px'}">{{item.name}}</td>
       <td>{{item.code}} / L{{item.level}}</td><td>v{{item.currentVersion}} · #{{globalOptions.find(x=>x.id===item.id)?.categoryVersionId??'—'}}</td>
-      <td>{{item.status==='ACTIVE'?'启用':'停用'}}</td><td>{{item.severityReference||'—'}}</td>
+      <td><span class="tag" :data-state="item.status">{{item.status==='ACTIVE'?'启用':'停用'}}</span></td><td><span class="tag" :data-level="item.severityReference">{{item.severityReference||'—'}}</span></td>
       <td><button class="secondary" :disabled="busy" @click="open('globalVersion',item)">发布新版本</button></td>
-    </tr><tr v-if="!globalItems.length"><td colspan="6">暂无全局分类</td></tr></tbody></table></div>
+    </tr><tr v-if="!globalItems.length"><td colspan="6">暂无全局分类</td></tr></tbody></table></RecordSearch></div>
 
-  <div class="section-head regional-heading"><div><h2>区域故障分类</h2><p class="muted">仅能管理服务器授权区域；修改版本不会改写已提交报告的历史分类快照。</p></div>
+  <div class="section-head regional-heading"><div><h2>区域故障分类</h2></div>
     <div class="region-picker"><label>管理区域<select v-model="regionId"><option value="">请选择</option><option v-for="r in regions" :key="r.id" :value="String(r.id)">{{r.name}} · {{r.code}}</option></select></label>
       <button :disabled="busy||!regionId" @click="open('regionalCreate')">新增区域分类</button></div>
   </div>
   <p v-if="selectedRegion" class="muted">当前区域：{{selectedRegion.name}}（{{selectedRegion.code}}，ID {{selectedRegion.id}}）</p>
-  <div class="table-wrap"><table><thead><tr><th>分类</th><th>编码 / 层级</th><th>当前版本</th><th>全局映射</th><th>状态</th><th>操作</th></tr></thead>
+  <div class="table-wrap"><RecordSearch><table><thead><tr><th>分类</th><th>编码 / 层级</th><th>当前版本</th><th>全局映射</th><th>状态</th><th>操作</th></tr></thead>
     <tbody><tr v-for="item in regionalItems" :key="item.id">
       <td :style="{paddingLeft:(12+Math.max(0,item.level-1)*22)+'px'}">{{item.name}}</td><td>{{item.code}} / L{{item.level}}</td>
       <td>v{{item.currentVersion}}</td>
       <td>{{globalOptions.find(x=>x.categoryVersionId===item.globalCategoryVersionId)?.name||('全局版本 #'+item.globalCategoryVersionId)}}</td>
-      <td>{{item.status==='ACTIVE'?'启用':'停用'}}</td><td><button class="secondary" :disabled="busy" @click="open('regionalVersion',item)">发布新版本</button></td>
-    </tr><tr v-if="!regionalItems.length"><td colspan="6">{{regionId?'该区域暂无可管理分类':'请先选择授权区域'}}</td></tr></tbody></table></div>
+      <td><span class="tag" :data-state="item.status">{{item.status==='ACTIVE'?'启用':'停用'}}</span></td><td><button class="secondary" :disabled="busy" @click="open('regionalVersion',item)">发布新版本</button></td>
+    </tr><tr v-if="!regionalItems.length"><td colspan="6">{{regionId?'该区域暂无可管理分类':'请先选择授权区域'}}</td></tr></tbody></table></RecordSearch></div>
 
-  <section v-if="mode" class="editor" aria-label="分类版本编辑">
+  <DetailDialog v-if="mode" @close="close()"><section class="section-head" style="padding:14px 22px"><p class="error" v-if="error">{{error}}</p><button type="button" class="secondary" @click="close()">关闭</button></section><section v-if="mode" class="editor" aria-label="分类版本编辑">
     <h2>{{mode==='globalCreate'?'新增全局分类':mode==='globalVersion'?'发布全局分类版本':mode==='regionalCreate'?'新增区域分类':'发布区域分类版本'}}{{selected?' · '+selected.code:''}}</h2>
     <form @submit.prevent="submit">
       <template v-if="mode==='globalCreate'||mode==='regionalCreate'">
-        <label>分类编码<input v-model="form.code" required pattern="[A-Z][A-Z0-9_]{1,63}" maxlength="64"></label>
-        <label>父级分类<select v-model="form.parentId"><option value="">一级分类</option>
+        <label>分类编码<input data-guide-field="form-code" v-model="form.code" required pattern="[A-Z][A-Z0-9_]{1,63}" maxlength="64"></label>
+        <label>父级分类<select data-guide-field="form-parentId" v-model="form.parentId"><option value="">一级分类</option>
           <option v-for="x in (mode==='globalCreate'?globalOptions.filter(x=>x.level===1):regionalItems.filter(x=>x.level<3&&x.status==='ACTIVE'))" :key="x.id" :value="String(x.id)">{{x.name}} · {{x.code}}</option>
         </select></label>
       </template>
-      <label>分类名称<input v-model="form.name" required maxlength="120"></label>
-      <label v-if="mode==='globalCreate'||mode==='globalVersion'">严重程度参考<input v-model="form.severityReference" maxlength="40"></label>
+      <label>分类名称<input data-guide-field="form-name" v-model="form.name" required maxlength="120"></label>
+      <label v-if="mode==='globalCreate'||mode==='globalVersion'">严重程度参考<input data-guide-field="form-severityReference" v-model="form.severityReference" maxlength="40"></label>
       <label v-if="mode==='regionalCreate'||mode==='regionalVersion'">映射的全局分类版本<select v-model="form.globalCategoryVersionId" required>
         <option value="">请选择当前启用的全局版本</option>
         <option v-for="x in globalOptions" :key="x.categoryVersionId" :value="String(x.categoryVersionId)">{{x.name}} · {{x.code}} · v{{x.version}}</option>
       </select></label>
       <label v-if="mode==='globalVersion'||mode==='regionalVersion'">版本状态<select v-model="form.status"><option value="ACTIVE">启用</option><option value="DISABLED">停用</option></select></label>
       <label v-if="(mode==='globalVersion'||mode==='regionalVersion')&&form.status==='DISABLED'" class="check"><input v-model="form.confirmed" type="checkbox" required>我确认停用该分类版本，并理解相关上报入口可能受到影响</label>
-      <label>变更原因<textarea v-model="form.reason" required maxlength="1000"></textarea></label>
-      <p class="muted">版本发布使用当前记录版本进行 If-Match 校验，并要求 Idempotency-Key；历史版本不会覆盖。</p>
+      <label>变更原因<textarea data-guide-field="form-reason" v-model="form.reason" required maxlength="1000"></textarea></label>
+      
       <div class="actions"><button :disabled="busy">提交分类变更</button><button type="button" class="secondary" :disabled="busy" @click="close">取消</button></div>
     </form>
-  </section>
+  </section></DetailDialog>
 </section>
 </template>
 <style scoped>

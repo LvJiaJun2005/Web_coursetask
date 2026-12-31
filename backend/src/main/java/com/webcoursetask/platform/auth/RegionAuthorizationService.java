@@ -172,8 +172,8 @@ public class RegionAuthorizationService {
         jdbc.update("""
             INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
             VALUES(?,'REGION_GRANT_CREATE','REGION_GRANT',?,'SUCCESS',
-              jsonb_build_object('granteeAdminUserId',?,'regionId',?,'permissionCount',?,'parentGrantId',?))
-            """,grantorId,id.toString(),granteeId,regionId,codes.length,parents.getFirst());
+              jsonb_build_object('granteeAdminUserId',?,'regionId',?,'permissionCount',?,'parentGrantId',?,'reason',?,'permissions',?::text,'validFrom',?::text,'validUntil',?::text) || ?::jsonb)
+            """,grantorId,id.toString(),granteeId,regionId,codes.length,parents.getFirst(),reason.trim(),String.join("、",codes),from.toString(),to==null?null:to.toString(), com.webcoursetask.platform.auth.AuthAuditService.context());
         return findGrant(id);
     }
 
@@ -200,8 +200,8 @@ public class RegionAuthorizationService {
         jdbc.update("""
             INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
             VALUES(?,'REGION_GRANT_REVOKE','REGION_GRANT',?,'SUCCESS',
-              jsonb_build_object('granteeAdminUserId',?,'regionId',?,'reason',?))
-            """,actor.id(),Long.toString(grantId),grant.granteeAdminUserId(),grant.regionId(),reason.trim());
+              jsonb_build_object('granteeAdminUserId',?,'regionId',?,'reason',?) || ?::jsonb)
+            """,actor.id(),Long.toString(grantId),grant.granteeAdminUserId(),grant.regionId(),reason.trim(), com.webcoursetask.platform.auth.AuthAuditService.context());
         return findGrant(grantId);
     }
 
@@ -234,4 +234,21 @@ public class RegionAuthorizationService {
     public static class RegionScopeDeniedException extends RuntimeException {}
     public static class RegionNotFoundException extends RuntimeException {}
     public static class RegionGrantConflictException extends RuntimeException {}
+
+    public List<java.util.Map<String,Object>> choices(long actor) {
+        if (!hasPermission(actor,"REGION_GRANT_READ")) throw new RegionAccessDeniedException("Grant read required");
+        return jdbc.queryForList("""
+            SELECT DISTINCT d.permission_code AS code,d.description AS label,p.grant_id AS "sourceId",
+              a.region_id AS "regionId",p.effective_until AS "validTo"
+            FROM app.permissions d
+            JOIN app.role_permissions rp ON rp.permission_code=d.permission_code AND rp.role_code='BUSINESS_ADMIN'
+            LEFT JOIN app.effective_region_permissions p ON p.permission_code=d.permission_code AND p.user_id=? AND p.delegable
+            LEFT JOIN app.active_region_ancestry a ON (p.region_id IS NULL OR p.region_id=a.ancestor_id)
+              AND p.grant_id IS NOT NULL AND EXISTS (
+                SELECT 1 FROM app.effective_region_permissions g JOIN app.active_region_ancestry ar
+                ON g.region_id IS NULL OR g.region_id=ar.ancestor_id
+                WHERE g.user_id=? AND g.permission_code='REGION_GRANT_CREATE' AND ar.region_id=a.region_id)
+            ORDER BY 1
+            """,actor,actor);
+    }
 }

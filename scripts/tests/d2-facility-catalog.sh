@@ -6,7 +6,7 @@ set -Eeuo pipefail
 : "${BOOTSTRAP_ADMIN_USERNAME:?}" "${BOOTSTRAP_ADMIN_PASSWORD:?}" "${PGPASSWORD:?}"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-base=http://localhost:8080
+base="${BACKEND_BASE_URL:-http://localhost:8080}"
 fixture_password='D2TestOnly-2026-Strong!'
 count=0
 request() {

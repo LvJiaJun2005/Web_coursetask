@@ -6,7 +6,7 @@ set -Eeuo pipefail
 : "${BOOTSTRAP_ADMIN_USERNAME:?}" "${BOOTSTRAP_ADMIN_PASSWORD:?}" "${DB_PASSWORD:?}"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-base=http://localhost:8080
+base="${BACKEND_BASE_URL:-http://localhost:8080}"
 fixture_password='D2TestOnly-2026-Strong!'
 count=0
 
@@ -50,11 +50,17 @@ uid() { jq -er '.data.id' "$work/response.json"; }
 login root "$BOOTSTRAP_ADMIN_USERNAME" "$BOOTSTRAP_ADMIN_PASSWORD"
 region_a1=$(sql "SELECT id FROM app.regions WHERE region_code='D2_A1'")
 region_b1=$(sql "SELECT id FROM app.regions WHERE region_code='D2_B1'")
-facility_id=$(sql "SELECT id FROM app.facilities WHERE name='D2 replacement light' AND status='ACTIVE' AND public_visible=true LIMIT 1")
+[[ -n "$region_a1" && -n "$region_b1" ]]
+# Resolve a current public facility by region, not by a mutable display name.
+facility_id=$(sql "SELECT id FROM app.facilities WHERE region_id=$region_a1 AND status='ACTIVE' AND public_visible=true ORDER BY id LIMIT 1")
+if [[ -z "$facility_id" ]]; then
+  echo "FAIL: no active public facility is available in D2_A1." >&2
+  exit 1
+fi
 facility_category=$(sql "SELECT category_id FROM app.facilities WHERE id=$facility_id")
 regional_leaf_version=$(sql "SELECT v.id FROM app.region_fault_category_versions v JOIN app.region_fault_categories c ON c.id=v.category_id WHERE c.code='D23_REGION_LEAF' AND c.region_id=$region_a1 AND v.version=c.current_version")
 global_report_id=$(sql "SELECT r.id FROM app.fault_reports r WHERE r.description='Global fallback is allowed when no regional taxonomy exists' ORDER BY r.id DESC LIMIT 1")
-[[ -n "$region_a1" && -n "$region_b1" && -n "$facility_id" && -n "$facility_category" && -n "$regional_leaf_version" && -n "$global_report_id" ]]
+[[ -n "$facility_category" && -n "$regional_leaf_version" && -n "$global_report_id" ]]
 
 # Create one acceptance user in A1 and one delegated A1 administrator with D3 permissions.
 acceptor_body=$(jq -nc --arg p "$fixture_password" --argjson r "$region_a1" \

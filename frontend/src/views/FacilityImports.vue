@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import PageHeading from "./PageHeading.vue"
+import Pager from "./Pager.vue"
+import RecordSearch from "./RecordSearch.vue"
+import DetailDialog from "./DetailDialog.vue"
 import { onMounted, ref } from 'vue'
 import { facilityImports, importHeaders, errorMessage, type ImportBatch, type ImportDetail, type ImportConfirmation } from '../api'
 
@@ -75,55 +79,55 @@ onMounted(()=>run(()=>load()))
 
 <template>
 <section class="panel import-panel">
-  <div class="section-head"><div><span class="eyebrow">设施档案 · 数据维护</span><h1>设施档案批量导入</h1><p class="muted">仅新增设施，不覆盖或更换旧档案。编号由服务端生成，坐标需后续核实。</p></div>
+  <div class="section-head"><div><span class="eyebrow">设施档案 · 数据维护</span><PageHeading>设施档案批量导入</PageHeading></div>
     <button :disabled="busy" @click="download">下载 Excel 模板</button></div>
   <p v-if="error" class="error" role="alert">{{error}}</p>
   <p v-if="notice" class="notice" role="status">{{notice}}</p>
   <div class="import-flow" aria-label="导入步骤"><span>1 上传</span><span>2 预校验</span><span>3 核对与确认</span><span>4 事务导入</span></div>
   <section class="editor">
     <h2>上传新批次</h2>
-    <p class="muted">使用 V1 标准单表模板；每批最多 500 行、2 MiB。不要修改表头或填写正式设施编号，不接受公式、宏、超链接或其他嵌入内容。分类与区域填写系统编码；安装日期 YYYY-MM-DD，采集时间含时区。默认不公开、在用；停用需要相应权限。</p>
+    
     <form @submit.prevent="upload">
       <label>Excel 导入文件<input ref="fileInput" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @change="choose"></label>
       <button :disabled="busy||!file">上传并暂存</button>
     </form>
   </section>
   <h2>我的导入批次</h2>
-  <div class="table-wrap"><table><thead><tr><th>批次 / 时间</th><th>状态</th><th>行数</th><th>错误 / 警告</th><th>成功数</th><th>操作</th></tr></thead>
+  <div class="table-wrap"><RecordSearch><table><thead><tr><th>批次 / 时间</th><th>状态</th><th>行数</th><th>错误 / 警告</th><th>成功数</th><th>操作</th></tr></thead>
     <tbody><tr v-for="b in batches" :key="b.id"><td>#{{b.id}}<br><small>{{date(b.createdAt)}}</small></td><td>{{statusText[b.status]}}</td><td>{{b.rowCount}}</td><td>{{b.errorCount}} / {{b.warningCount}}</td><td>{{b.successCount}}</td><td><button class="secondary" :disabled="busy" @click="open(b.id)">查看批次</button></td></tr><tr v-if="!batches.length"><td colspan="6">暂无批次</td></tr></tbody>
-  </table></div>
-  <div class="pagination"><button class="secondary" :disabled="busy||page<=1" @click="run(()=>load(page-1))">上一页</button><span>第 {{page}} 页 · 共 {{total}} 批</span><button class="secondary" :disabled="busy||page*20>=total" @click="run(()=>load(page+1))">下一页</button></div>
-  <section v-if="selected" class="editor">
+  </table></RecordSearch></div>
+  <Pager :page="page" :total="total" :busy="busy" @change="n=>run(()=>load(n))" />
+  <DetailDialog v-if="selected" @close="selected=null"><section class="section-head" style="padding:14px 22px"><p class="error" v-if="error">{{error}}</p><button type="button" class="secondary" @click="selected=null">关闭</button></section><section v-if="selected" class="editor">
     <div class="section-head"><div><h2>批次 #{{selected.batch.id}} · {{statusText[selected.batch.status]}}</h2>
       <p>共 {{selected.batch.rowCount}} 行 · {{selected.batch.errorCount}} 个阻断错误 · {{selected.batch.warningCount}} 个警告 · 成功 {{selected.batch.successCount}} 条</p></div>
       <button v-if="selected.batch.status!=='COMMITTED'" :disabled="busy" @click="validate">执行预校验</button></div>
     <p class="muted digest">文件 SHA-256：{{selected.batch.fileDigest}}</p>
     <p v-if="selected.batch.status==='UPLOADED'" class="muted">尚未进行预校验；暂存不会写入设施档案。</p>
     <div v-if="selected.preview.length" class="table-wrap">
-      <table><thead><tr><th>Excel 行号</th><th>设施及输入</th><th>区域 / 分类</th><th>状态 / 公开</th><th>逐行校验结果</th></tr></thead>
+      <RecordSearch><table><thead><tr><th>Excel 行号</th><th>设施及输入</th><th>区域 / 分类</th><th>状态 / 公开</th><th>逐行校验结果</th></tr></thead>
         <tbody><tr v-for="r in selected.preview" :key="r.rowNumber">
           <td>{{r.rowNumber}}</td><td><strong>{{r.name||'（空）'}}</strong><br>{{r.locationText}}
             <details><summary>完整输入</summary><dl><template v-for="(label,index) in importHeaders" :key="label"><dt>{{label}}</dt><dd>{{r.suppliedValues[index]||'—'}}</dd></template></dl></details>
           </td><td>{{r.regionCode||'（空）'}}<br>{{r.categoryCode||'（空）'}}</td><td>{{r.status}} / {{r.publicVisible}}</td>
           <td><span v-if="!r.issues.length" class="ok">通过</span><div v-for="(i,index) in r.issues" :key="index" :class="i.severity==='ERROR'?'issue-error':'issue-warning'">{{i.severity==='ERROR'?'错误':'警告'}} · {{i.field}}：{{i.message}}</div></td>
-        </tr></tbody></table>
+        </tr></tbody></table></RecordSearch>
     </div>
     <p v-if="selected.batch.status==='INVALID'" class="error">存在阻断错误：不能提交本批次。请修正 Excel 后重新上传。</p>
     <form v-if="selected.batch.status==='READY'" class="confirmation" @submit.prevent="commit">
-      <p class="muted">校验版本 {{selected.batch.validationRevision}}。确认后服务器会在同一事务内重新校验权限、目录和数据；任一行失败则不写入整批。</p>
-      <label>导入原因<input v-model="reason" maxlength="900" required></label>
-      <label v-if="selected.batch.warningCount>0" class="check"><input v-model="warningsAccepted" type="checkbox" required>我已核对并接受全部非阻断警告</label>
-      <label class="check"><input v-model="confirmed" type="checkbox" required>我确认提交本批次并新增设施档案</label>
+      
+      <label>导入原因<input data-guide-field="reason" v-model="reason" maxlength="900" required></label>
+      <label v-if="selected.batch.warningCount>0" class="check"><input data-guide-field="warningsAccepted" v-model="warningsAccepted" type="checkbox" required>我已核对并接受全部非阻断警告</label>
+      <label class="check"><input data-guide-field="confirmed" v-model="confirmed" type="checkbox" required>我确认提交本批次并新增设施档案</label>
       <button :disabled="busy||!confirmed||!reason.trim()||(selected.batch.warningCount>0&&!warningsAccepted)">确认整批导入</button>
     </form>
     <template v-if="selected.batch.status==='COMMITTED'">
       <p class="notice">已导入 {{selected.batch.successCount}} 条 · {{date(selected.batch.committedAt)}}<br>原因：{{selected.batch.commitReason}}</p>
-      <h3>生成的设施编号</h3><p class="muted">只展示当前仍具有读取权限的设施结果。</p>
-      <div class="table-wrap"><table><thead><tr><th>Excel 行号</th><th>设施 ID</th><th>生成编号</th></tr></thead><tbody><tr v-for="r in selected.results" :key="r.rowNumber"><td>{{r.rowNumber}}</td><td>{{r.facilityId}}</td><td>{{r.facilityNo}}</td></tr></tbody></table></div>
+      <h3>生成的设施编号</h3>
+      <div class="table-wrap"><RecordSearch><table><thead><tr><th>Excel 行号</th><th>设施 ID</th><th>生成编号</th></tr></thead><tbody><tr v-for="r in selected.results" :key="r.rowNumber"><td>{{r.rowNumber}}</td><td>{{r.facilityId}}</td><td>{{r.facilityNo}}</td></tr></tbody></table></RecordSearch></div>
     </template>
     <h3>预校验历史</h3>
-    <div class="table-wrap"><table><thead><tr><th>版本</th><th>阻断错误</th><th>警告</th><th>时间</th></tr></thead><tbody><tr v-for="v in selected.validationHistory" :key="v.revision"><td>{{v.revision}}</td><td>{{v.errorCount}}</td><td>{{v.warningCount}}</td><td>{{date(v.recordedAt)}}</td></tr></tbody></table></div>
-  </section>
+    <div class="table-wrap"><RecordSearch><table><thead><tr><th>版本</th><th>阻断错误</th><th>警告</th><th>时间</th></tr></thead><tbody><tr v-for="v in selected.validationHistory" :key="v.revision"><td>{{v.revision}}</td><td>{{v.errorCount}}</td><td>{{v.warningCount}}</td><td>{{date(v.recordedAt)}}</td></tr></tbody></table></RecordSearch></div>
+  </section></DetailDialog>
 </section>
 </template>
 <style scoped>

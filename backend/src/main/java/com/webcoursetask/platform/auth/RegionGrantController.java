@@ -33,6 +33,11 @@ public class RegionGrantController {
         return authorizationService.listVisibleGrants(principal.id());
     }
 
+    @GetMapping("/choices")
+    public List<java.util.Map<String,Object>> choices(Authentication authentication) {
+        return authorizationService.choices(((AppUserPrincipal)authentication.getPrincipal()).id());
+    }
+
     @PostMapping
     public ResponseEntity<?> create(
             Authentication authentication,

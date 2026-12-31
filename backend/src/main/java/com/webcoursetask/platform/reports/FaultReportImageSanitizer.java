@@ -38,6 +38,8 @@ public class FaultReportImageSanitizer {
         public AttachmentRejectedException(String message) { super(message); }
     }
 
+    private static final java.util.regex.Pattern SCRIPT = java.util.regex.Pattern.compile(
+        "(?i)<(?:script(?:[ >\\s/])|\\?php|iframe[ >]|svg[ >]|!doctype html)|javascript:|<%[@=]");
     public synchronized SanitizedImage sanitize(byte[] input, String originalFileName) {
         if (input == null || input.length == 0 || input.length > MAX_INPUT_BYTES) {
             throw rejected("图片为空或超过 10 MiB。");
@@ -81,6 +83,8 @@ public class FaultReportImageSanitizer {
                     }
                 }
                 byte[] clean = reencode(normalized, detected);
+                String payload = new String(clean, java.nio.charset.StandardCharsets.ISO_8859_1);
+                if (SCRIPT.matcher(payload).find()) throw rejected("图片含有可执行脚本标记。");
                 if (clean.length == 0 || clean.length > MAX_OUTPUT_BYTES) {
                     throw rejected("规范化后的图片超过 10 MiB。");
                 }

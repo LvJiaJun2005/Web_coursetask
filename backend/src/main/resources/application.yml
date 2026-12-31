@@ -33,3 +33,10 @@ bootstrap:
 
 attachments:
   storage-root: ${ATTACHMENT_STORAGE_ROOT:./var/private-attachments}
+
+prediction:
+  scheduler:
+    enabled: ${PREDICTION_SCHEDULER_ENABLED:true}
+    poll-interval-ms: ${PREDICTION_SCHEDULER_POLL_INTERVAL_MS:30000}
+    catch-up-window: ${PREDICTION_SCHEDULER_CATCH_UP_WINDOW:PT24H}
+    stale-run-timeout: ${PREDICTION_SCHEDULER_STALE_RUN_TIMEOUT:PT15M}

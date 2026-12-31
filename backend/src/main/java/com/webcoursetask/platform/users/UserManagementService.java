@@ -31,7 +31,7 @@ public class UserManagementService {
     }
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
-    public UserPage listUsers(AppUserPrincipal actor,int page,int size,Long regionId) {
+    public UserPage listUsers(AppUserPrincipal actor,int page,int size,Long regionId,RoleCode role) {
         validatePage(page,size);
         regions.assertCurrentActor(actor);
         requireAdminPermission(actor,"USER_READ");
@@ -45,6 +45,7 @@ public class UserManagementService {
         if (regionId!=null) {
             predicate+=" AND "+scopedUserPredicate(List.of(regionId),args);
         }
+        if(role!=null){predicate+=" AND u.role_code=?";args.add(role.name());}
         String from=" FROM app.users u WHERE "+predicate;
         Long total=jdbc.queryForObject("SELECT count(*)"+from,Long.class,args.toArray());
         List<Object> queryArgs=new ArrayList<>(args);
@@ -96,13 +97,14 @@ public class UserManagementService {
         // Contact data are not a region-level account management entitlement.
         if (!self && !regions.hasCampusPermission(actor.id(),"USER_UPDATE_MANAGED")
             && (request.email()!=null || request.phone()!=null)) throw new UserAccessDeniedException();
+        var oldName=findUser(targetId).displayName();
         int changed=jdbc.update("""
             UPDATE app.users SET display_name=COALESCE(?,display_name),email=COALESCE(?,email),
               phone=COALESCE(?,phone),updated_at=CURRENT_TIMESTAMP,row_version=row_version+1
             WHERE id=? AND row_version=?
             """,blankToNull(request.displayName()),blankToNull(request.email()),blankToNull(request.phone()),targetId,expected);
         if (changed==0) throw new UserVersionConflictException();
-        audit(actor.id(),"USER_PROFILE_UPDATE",targetId,"SUCCESS",self?"SELF":"MANAGED");
+        audit(actor.id(),"USER_PROFILE_UPDATE",targetId,"SUCCESS",(self?"本人修改":"管理员修改")+" · 原姓名 "+oldName+(request.email()!=null?" · 提交邮箱字段":"")+(request.phone()!=null?" · 提交电话字段":""));
         return projectMutation(actor,findUser(targetId));
     }
 
@@ -114,12 +116,13 @@ public class UserManagementService {
         if (request==null || !request.confirmed() || !StringUtils.hasText(request.reason())
             || !StringUtils.hasText(request.status()) || !Set.of("ACTIVE","DISABLED").contains(request.status()))
             throw new IllegalArgumentException("A valid status, reason and explicit confirmation are required.");
+        String previous=jdbc.queryForObject("select status from app.users where id=? for update",String.class,targetId);
         int changed=jdbc.update("""
             UPDATE app.users SET status=?,credential_version=credential_version+1,
               updated_at=CURRENT_TIMESTAMP,row_version=row_version+1 WHERE id=?
             """,request.status(),targetId);
         if (changed==0) throw new UserScopeDeniedException();
-        audit(actor.id(),"USER_STATUS_CHANGE",targetId,"SUCCESS",request.status()+":"+request.reason());
+        audit(actor.id(),"USER_STATUS_CHANGE",targetId,"SUCCESS",previous+" → "+request.status()+" · "+request.reason());
         return projectMutation(actor,findUser(targetId));
     }
 
@@ -151,11 +154,67 @@ public class UserManagementService {
               AND revoked_at IS NULL AND NOT is_bootstrap_grant
             """,actor.id(),targetId,targetId);
         jdbc.update("DELETE FROM app.user_region_memberships WHERE user_id=?",targetId);
+        if(request.newRoleCode()!=RoleCode.BUSINESS_ADMIN)jdbc.update("DELETE FROM app.admin_totp WHERE user_id=?",targetId);
         assignRoleScope(actor,targetId,request.newRoleCode(),scope,request.permissionCodes(),"Controlled role replacement");
-        audit(actor.id(),"USER_ROLE_CHANGE",targetId,"SUCCESS",before.roleCode()+"->"+request.newRoleCode());
+        audit(actor.id(),"USER_ROLE_CHANGE",targetId,"SUCCESS",before.roleCode()+"->"+request.newRoleCode()+" · "+request.reason().trim());
         return projectMutation(actor,findUser(targetId));
     }
 
+    @Transactional(readOnly=true)
+    public List<Long> technicianAreas(AppUserPrincipal actor,long id) {
+        if(!Set.of("TECHNICIAN","ACCEPTOR").contains(requireManagedUser(actor,id,"USER_ROLE_MANAGE").roleCode()))
+            throw new UserScopeDeniedException();
+        return jdbc.queryForList("SELECT region_id FROM app.user_region_memberships WHERE user_id=? AND membership_type='SERVICE_AREA' ORDER BY region_id",Long.class,id);
+    }
+
+    @Transactional
+    public void setTechnicianAreas(AppUserPrincipal actor,long id,String match,List<Long> ids) {
+        beginWrite(actor);
+        var old=technicianAreas(actor,id);
+        var role=RoleCode.valueOf(requireManagedUser(actor,id,"USER_ROLE_MANAGE").roleCode());
+        var selected=validateRoleScope(actor,role,ids,"USER_ROLE_MANAGE",List.of());
+        if(!StringUtils.hasText(match))throw new PreconditionRequiredException();
+        if(!selected.containsAll(old)&&Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT EXISTS(SELECT 1 FROM app.work_orders w
+              LEFT JOIN app.work_order_acceptance_current c ON c.work_order_id=w.id AND c.status='ACTIVE'
+              LEFT JOIN app.work_order_acceptance_assignments a ON a.id=c.assignment_id
+              WHERE ? IN (w.current_technician_user_id,a.acceptor_user_id)
+              AND w.status NOT IN ('CLOSED','CANCELLED','TERMINATED'))
+            """,Boolean.class,id)))throw new IllegalArgumentException("请先交接未结工单，再缩小服务区域。");
+        if(jdbc.update("UPDATE app.users SET row_version=row_version+1,updated_at=now() WHERE id=? AND row_version=?",id,parseVersion(match))!=1)
+            throw new UserVersionConflictException();
+        for(long area:old)if(!selected.contains(area))
+            jdbc.update("DELETE FROM app.user_region_memberships WHERE user_id=? AND region_id=? AND membership_type='SERVICE_AREA'",id,area);
+        selected.removeAll(old);
+        assignRoleScope(actor,id,role,selected,List.of(),"调整服务区域");
+        audit(actor.id(),"USER_PROFILE_UPDATE",id,"SUCCESS","SERVICE_AREA "+old+" -> "+ids);
+    }
+
+    @Transactional
+    public void editSelf(AppUserPrincipal actor, String name, String current, String replacement,String ip,String code) {
+        beginWrite(actor);
+        boolean change=replacement!=null;
+        if(change) {
+            if(attempts.isBlocked(actor.username(),ip)||replacement.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72||replacement.isBlank())throw new IllegalArgumentException("Password policy");
+
+            String hash=jdbc.queryForObject("SELECT password_hash FROM app.users WHERE id=? FOR UPDATE",String.class,actor.id());
+            if(current==null || !passwordEncoder.matches(current,hash) || replacement.equals(current)||!factors.verify(actor.id(),code)){
+                attempts.recordFailure(actor.username(),ip);
+                throw new IllegalArgumentException("请核对当前密码并使用不同的新密码。");
+            }
+        }
+        int count=jdbc.update("""
+            UPDATE app.users SET display_name=?, password_hash=coalesce(?,password_hash),
+            credential_version=credential_version+?,row_version=row_version+1,updated_at=now()
+            WHERE id=? AND credential_version=? AND status='ACTIVE'
+            """,name.strip(),change?passwordEncoder.encode(replacement):null,change?1:0,actor.id(),actor.credentialVersion());
+        if(count!=1)throw new UserVersionConflictException();
+        if(change)jdbc.update("DELETE FROM app.remember_devices WHERE user_id=?",actor.id());
+        audit(actor.id(),"USER_PROFILE_UPDATE",actor.id(),"SUCCESS",change?"SELF_PASSWORD_CHANGE":"SELF_NAME");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired private com.webcoursetask.platform.auth.LoginAttemptService attempts;
+    @org.springframework.beans.factory.annotation.Autowired private com.webcoursetask.platform.auth.FactorController factors;
     private void beginWrite(AppUserPrincipal actor) {
         regions.lockIdentityWrites();
         regions.assertCurrentActor(actor);
@@ -251,8 +310,8 @@ public class UserManagementService {
     private void audit(long actor,String action,long target,String outcome,String details) {
         jdbc.update("""
             INSERT INTO app.audit_events(actor_user_id,action_code,resource_type,resource_id,outcome,details)
-            VALUES (?,?,'USER',?,?,jsonb_build_object('details',?))
-            """,actor,action,Long.toString(target),outcome,details);
+            VALUES (?,?,'USER',?,?,jsonb_build_object('details',?) || (select jsonb_build_object('targetAccount',username,'targetName',display_name,'status',status) from app.users where id=?) || ?::jsonb)
+            """,actor,action,Long.toString(target),outcome,details,target, com.webcoursetask.platform.auth.AuthAuditService.context());
     }
 
     private long parseVersion(String value) {
@@ -265,9 +324,9 @@ public class UserManagementService {
         if (page<1 || page>10000 || size<1 || size>100) throw new IllegalArgumentException("Invalid pagination values.");
     }
     private void validateCreateRequest(CreateUserRequest r) {
-        if (r==null || !StringUtils.hasText(r.username()) || r.username().trim().length()<3 || r.username().trim().length()>80
+        if (r==null || !StringUtils.hasText(r.username()) || !r.username().matches("[A-Za-z0-9_]{4,20}")
             || !StringUtils.hasText(r.displayName()) || r.displayName().trim().length()>80 || r.password()==null
-            || r.password().length()<12 || r.password().length()>128 || r.roleCode()==null)
+            || r.password().length()<12 || r.password().isBlank() || r.password().getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72 || r.roleCode()==null)
             throw new IllegalArgumentException("Username, display name, role and a 12-128 character password are required.");
     }
 

@@ -26,15 +26,26 @@ public class UserManagementController {
         this.users = users;
     }
 
+    public record Profile(@NotBlank @Size(max=80) String displayName,
+        @Size(max=128) String currentPassword,@Size(min=12,max=128) String newPassword,@Size(max=6) String code) {}
+
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PostMapping("/me/profile")
+    public void profile(Authentication auth,@Valid @RequestBody Profile body,jakarta.servlet.http.HttpServletRequest request) {
+        users.editSelf((AppUserPrincipal)auth.getPrincipal(),body.displayName(),body.currentPassword(),body.newPassword(),request.getRemoteAddr(),body.code());
+        if(body.newPassword()!=null && request.getSession(false)!=null)request.getSession(false).invalidate();
+    }
+
     @GetMapping
     @PreAuthorize("hasRole('BUSINESS_ADMIN')")
     public UserManagementService.UserPage list(
             Authentication authentication,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size,
-            @RequestParam(required = false) Long regionId
+            @RequestParam(required = false) Long regionId,
+            @RequestParam(required=false) RoleCode role
     ) {
-        return users.listUsers((AppUserPrincipal) authentication.getPrincipal(), page, size, regionId);
+        return users.listUsers((AppUserPrincipal) authentication.getPrincipal(), page, size, regionId, role);
     }
 
     @PostMapping
@@ -44,6 +55,19 @@ public class UserManagementController {
                 new UserManagementService.CreateUserRequest(body.username(), body.email(), body.phone(),
                         body.displayName(), body.password(), body.roleCode(), body.regionIds(), body.permissionCodes()));
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("data", created));
+    }
+
+    @GetMapping("/{id}/service-areas")
+    @PreAuthorize("hasRole('BUSINESS_ADMIN')")
+    public List<Long> areas(Authentication auth,@PathVariable long id){
+        return users.technicianAreas((AppUserPrincipal)auth.getPrincipal(),id);
+    }
+    @PatchMapping("/{id}/service-areas")
+    @PreAuthorize("hasRole('BUSINESS_ADMIN')")
+    public Map<String,Boolean> updateAreas(Authentication auth,@PathVariable long id,
+        @RequestHeader("If-Match") String version,@RequestBody List<Long> ids){
+        users.setTechnicianAreas((AppUserPrincipal)auth.getPrincipal(),id,version,ids);
+        return Map.of("updated",true);
     }
 
     @PatchMapping("/{id}")
