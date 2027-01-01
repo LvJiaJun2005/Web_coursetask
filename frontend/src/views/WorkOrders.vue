@@ -233,7 +233,7 @@ function describeEvent(code:string,raw:unknown){
   </div>
   <p v-if="error" class="error" role="alert">{{error}}</p>
   <p v-if="notice" class="notice" role="status">{{notice}}</p>
-  <form class="filters" @submit.prevent="loadList(1)">
+  <form class="filters order-filters" @submit.prevent="loadList(1)">
     <label>授权区域<select v-model="filterRegion"><option value="">全部授权区域</option>
       <option v-for="r in regions" :key="r.id" :value="String(r.id)">{{r.name}}</option></select></label>
     <label>工单状态<select v-model="filterStatus"><option  value="TODO_DISPATCH">待派单与返修</option><option value="">全部状态</option>
@@ -433,6 +433,9 @@ function describeEvent(code:string,raw:unknown){
 </template>
 
 <style scoped>
+.filters.order-filters{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(13em,1.45fr) auto auto}
+.order-filters label,.order-filters button{white-space:nowrap}
+.order-filters select,.order-filters input{min-width:0;width:100%}
 .dispatch-heading,.dispatch-title{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .dispatch-heading small,.dispatch-log dt{color:#587282;font-weight:400;font-size:13px}
 .dispatch-log{list-style:none;margin:12px 0;padding:0;display:grid;gap:12px}

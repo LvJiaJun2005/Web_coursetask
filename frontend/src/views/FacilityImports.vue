@@ -131,6 +131,6 @@ onMounted(()=>run(()=>load()))
 </section>
 </template>
 <style scoped>
-.import-flow{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}.import-flow span{background:#e8f2fd;color:#205a96;padding:8px 12px;border-radius:7px;font-size:13px;font-weight:600}
+.import-flow{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}.import-flow span{background:#def3e9;color:#235c4e;padding:8px 12px;border-radius:7px;font-size:13px;font-weight:600}
 .import-panel .editor{max-width:none}.digest{overflow-wrap:anywhere}.issue-error,.issue-warning{margin-bottom:6px;max-width:420px;overflow-wrap:anywhere}.issue-error{color:#a82430}.issue-warning{color:#935a13}.ok{color:#176b38}details{margin-top:8px;max-width:360px}summary{cursor:pointer}dl{font-size:12px}dt{color:#61758a}dd{margin:0 0 6px;overflow-wrap:anywhere}.confirmation{margin:20px 0;padding:16px;border:1px solid #cbdbea;border-radius:8px}
 </style>
