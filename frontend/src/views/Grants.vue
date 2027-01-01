@@ -113,7 +113,7 @@ onMounted(load)
             <td>{{ g.id }}</td><td>{{ g.grantorAdminUserId }} → {{ g.granteeAdminUserId }}</td>
             <td>{{ g.regionName || '全校范围' }} </td>
             <td class="codes"><div class="chips"><span v-for="code in g.permissionCodes" :key="code">{{names.get(code)||'未归类权限'}}</span></div></td>
-            <td>{{ date(g.validFrom) }} 至 {{ date(g.validTo) }}<br><strong class="grant-state">{{ state(g) }}</strong><span v-if="g.revokedAt"> · {{ date(g.revokedAt) }}</span></td>
+            <td>{{ date(g.validFrom) }} 至 {{ date(g.validTo) }}<br><strong class="grant-state" :class="{revoked:!!g.revokedAt}">{{ state(g) }}</strong><span v-if="g.revokedAt"> · {{ date(g.revokedAt) }}</span></td>
             <td>{{ g.reason==='Initial account authorization'?'账号初始授权':g.regionId===null?'全校基础授权':g.reason }}<template v-if="g.revocationReason"><br>撤销原因：{{ g.revocationReason }}</template><br><button class="secondary" :disabled="busy || !!g.revokedAt || g.regionId === null" @click="openRevoke(g)">撤销授权</button></td>
           </tr>
           <tr v-if="!grants.length"><td colspan="6">{{ busy ? '正在加载…' : '没有可显示记录' }}</td></tr>
@@ -147,6 +147,7 @@ onMounted(load)
 </template>
 
 <style scoped>
+.grant-state.revoked{background:#fde7e9;border-color:#f5c8ce;color:#ae2536;white-space:nowrap}
 .codes{width:35%}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips span,.chips button,.grant-state{border:1px solid #cfe2dd;background:#eff7f5;color:#275d54;padding:4px 10px;border-radius:18px;font-size:13px;white-space:normal;line-height:1.5}

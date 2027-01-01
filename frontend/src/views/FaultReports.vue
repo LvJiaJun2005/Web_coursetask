@@ -458,7 +458,7 @@ onMounted(async()=>{await init();const id=Number(route.query.report);if(Number.i
     <label>报告编号 / 描述<input data-guide-field="query" v-model="query" maxlength="120"></label>
     <button :disabled="busy">查询</button>
   <button type="button" class="secondary" @click="filterRegion=filterStatus=query='';loadList(1)">重置筛选</button></form>
-  <div class="table-wrap"><table><thead><tr><th>报告编号 / 时间</th><th>区域 / 位置</th><th>分类</th><th>报告内容</th><th>状态</th><th>操作</th></tr></thead>
+  <div class="table-wrap"><table><thead><tr><th>报告编号 / 时间</th><th>区域 / 位置</th><th class="report-category">分类</th><th>报告内容</th><th>状态</th><th>操作</th></tr></thead>
     <tbody><tr v-for="r in items" :key="r.id"><td><strong>{{r.reportNo}}</strong><br><small>{{date(r.submittedAt)}}</small></td>
       <td>{{r.originalRegionName}}<br>{{r.locationText||r.originalFacilityName||'设施位置待核实'}}</td>
       <td>{{r.regionCategoryName||r.globalCategoryName}}<br><small>{{r.facilityCategoryName||'设施类型待核实'}}</small></td>
@@ -561,6 +561,7 @@ onMounted(async()=>{await init();const id=Number(route.query.report);if(Number.i
 </section>
 </template>
 <style scoped>
+.report-category{width:14%;min-width:9em}
 .linked-order{display:inline-flex;align-items:center;min-height:38px;padding:0 16px;border:1px solid #b9cec9;border-radius:8px;background:#fff;color:#265f57;text-decoration:none;font-weight:600}
 .linked-order:hover{background:#edf6f3}
 
